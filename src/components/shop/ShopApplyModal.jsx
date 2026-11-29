@@ -72,18 +72,51 @@ export default function ShopApplyModal({ isOpen, onClose, accountId, onSuccess }
         setDaysOff((prev) => (prev.includes(id) ? prev.filter((d) => d !== id) : [...prev, id]));
     };
 
-    const handleGetLocation = () => {
+   const handleGetLocation = () => {
         if (!navigator.geolocation) return setError('เบราว์เซอร์นี้ไม่รองรับการดึงพิกัด GPS');
         setLocating(true);
         setError('');
         navigator.geolocation.getCurrentPosition(
-            (pos) => {
-                setForm((prev) => ({
-                    ...prev,
-                    lat: pos.coords.latitude.toFixed(6),
-                    lng: pos.coords.longitude.toFixed(6)
-                }));
-                setLocating(false);
+            async (pos) => {
+                const lat = pos.coords.latitude.toFixed(6);
+                const lng = pos.coords.longitude.toFixed(6);
+
+                // อัปเดตพิกัดก่อนทันที
+                setForm((prev) => ({ ...prev, lat, lng }));
+
+                // แปลงพิกัดเป็นชื่อที่อยู่ภาษาไทยอัตโนมัติ (Reverse Geocoding)
+                try {
+                    const geoRes = await fetch(
+                        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=th`
+                    );
+                    const geoData = await geoRes.json();
+                    if (geoData?.display_name) {
+                        const a = geoData.address || {};
+                        const cleanParts = [
+                            a.house_number ? `เลขที่ ${a.house_number}` : '',
+                            a.road || '',
+                            a.village || a.hamlet || a.suburb || '',
+                            a.town || a.city_district || '',
+                            a.county || a.city || '',
+                            a.state || '',
+                            a.postcode || ''
+                        ].filter(Boolean);
+
+                        const resolvedAddr = cleanParts.length > 0 ? cleanParts.join(' ') : geoData.display_name;
+
+                        // เติมลงช่อง "ที่อยู่ร้านใหม่" อัตโนมัติ (และแก้ไขเพิ่มเติมได้)
+                        setForm((prev) => ({
+                            ...prev,
+                            lat,
+                            lng,
+                            new_address: resolvedAddr
+                        }));
+                    }
+                } catch {
+                    // ถ้าแปลงที่อยู่ไม่สำเร็จ ยังคงใช้พิกัดที่ดึงมาได้ปกติ
+                } finally {
+                    setLocating(false);
+                }
             },
             () => {
                 setError('ไม่สามารถดึงพิกัดได้ กรุณาเปิดอนุญาตตำแหน่ง (Location) ณ ที่ตั้งร้านค้าของคุณ');
@@ -309,6 +342,16 @@ export default function ShopApplyModal({ isOpen, onClose, accountId, onSuccess }
                         <div className="grid grid-cols-2 gap-2">
                             <input type="text" readOnly placeholder="ละติจูด (Lat)" value={form.lat} className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-[11px] text-slate-600" />
                             <input type="text" readOnly placeholder="ลองจิจูด (Lng)" value={form.lng} className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-[11px] text-slate-600" />
+                                {form.lat && form.lng && (
+                            <div className="rounded-lg overflow-hidden border border-amber-300 bg-white">
+                                <iframe
+                                    title="Shop Pin Preview"
+                                    src={`https://maps.google.com/maps?q=${form.lat},${form.lng}&z=16&output=embed`}
+                                    className="w-full h-36 border-0"
+                                    loading="lazy"
+                                />
+                            </div>
+                        )}
                         </div>
                     </div>
 
