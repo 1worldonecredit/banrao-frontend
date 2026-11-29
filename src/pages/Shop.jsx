@@ -530,130 +530,80 @@ export default function Shop() {
                         </div>
                     </div>
                 )}
-
-       {/* 5. แยกการแสดงผลตามแท็บที่เลือก */}
-                {activeTab === 'NEARBY' ? (
-                    <div className="space-y-3">
-                        {/* แถบพิกัดพื้นที่ปัจจุบัน */}
-                        <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 text-[11px]">
-                            <div className="flex items-center gap-1.5 text-slate-700 font-bold min-w-0">
-                                <MapPin size={14} className="text-emerald-600 shrink-0" />
-                                <span className="truncate">
-                                    {userCoords
-                                        ? `พื้นที่ปัจจุบัน: รัศมี ${radiusKm} กม. (พบ ${nearbyShops.length} ร้าน)`
-                                        : locatingGps
-                                        ? 'กำลังค้นหาพิกัดปัจจุบันของคุณ...'
-                                        : 'ยังไม่ได้เปิดสิทธิ์ตำแหน่ง GPS'}
-                                </span>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                                <select
-                                    value={radiusKm}
-                                    onChange={(e) => setRadiusKm(Number(e.target.value))}
-                                    className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-700"
-                                >
-                                    <option value={5}>5 กม.</option>
-                                    <option value={10}>10 กม.</option>
-                                    <option value={25}>25 กม.</option>
-                                </select>
-                                <button
-                                    type="button"
-                                    onClick={refreshCurrentLocation}
-                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700"
-                                >
-                                    อัปเดตจุดนี้
-                                </button>
-                            </div>
-                        </div>
-
-                        {/* การ์ดร้านค้าในพื้นที่ปัจจุบัน */}
-                        {nearbyShops.length === 0 ? (
-                            <div className="bg-white border border-slate-200/80 rounded-2xl py-12 px-4 text-center space-y-2">
-                                <MapPin size={28} className="mx-auto text-slate-400" />
-                                <div className="font-extrabold text-slate-700 text-sm">
-                                    ไม่พบร้านค้าในรัศมี {radiusKm} กม.
-                                </div>
-                                <p className="text-xs text-slate-500">ลองขยายรัศมีเป็น 10 หรือ 25 กม. เพื่อดูร้านใกล้เคียง</p>
-                            </div>
-                        ) : (
-                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
-                                {nearbyShops.map((shop) => (
-                                    <div
-                                        key={shop.shop_id}
-                                        onClick={() => setSelectedShop(shop)}
-                                        className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition cursor-pointer flex flex-col"
-                                    >
-                                        <div className="relative aspect-[16/10] bg-slate-100">
-                                            <img
-                                                src={shop.cover_image_url || 'https://placehold.co/400x250?text=Shop'}
-                                                alt={shop.shop_name}
-                                                className="w-full h-full object-cover"
-                                            />
-                                            <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-bold">
-                                                {shop.shop_type_name}
-                                            </span>
-                                            <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
-                                                {shop.distance_km} กม.
-                                            </span>
-                                        </div>
-                                        <div className="p-2 flex-1 flex flex-col justify-between gap-1.5 text-xs">
-                                            <div>
-                                                <div className="font-extrabold text-slate-800 truncate">{shop.shop_name}</div>
-                                                <div className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5">
-                                                    <Clock size={11} />
-                                                    <span>
-                                                        {shop.operating_hours?.open_time || '08:00'} - {shop.operating_hours?.close_time || '18:00'} น.
-                                                    </span>
-                                                </div>
-                                                <div className="flex flex-wrap gap-1 mt-1">
-                                                    {shop.has_dine_in && (
-                                                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
-                                                            มีที่นั่งกิน
-                                                        </span>
-                                                    )}
-                                                    {shop.has_delivery && (
-                                                        <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[9px] font-bold">
-                                                            มีบริการส่ง
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            </div>
-                                            <a
-                                                href={`https://www.google.com/maps/dir/?api=1&destination=${shop.lat},${shop.lng}`}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                onClick={(e) => e.stopPropagation()}
-                                                className="w-full py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-emerald-600 hover:text-white transition"
-                                            >
-                                                <MapPin size={12} /> ดูแผนที่ / นำทาง
-                                            </a>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
+                
+        {/* 5. Bento Grid การ์ดสินค้า: มือถือ 3 ช่อง (ร้านจ่ายเงินขยาย 2 ช่องเด่นกว่า) | คอม 6-8 ช่อง */}
+        {products.length === 0 ? (
+          <div className="bg-white border border-slate-200/80 rounded-2xl py-12 px-4 text-center space-y-2.5">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow">
+              <ShoppingBag size={24} />
+            </div>
+            <div className="font-extrabold text-slate-800 text-sm">
+              ตลาดสินค้าชุมชนอัจฉริยะ Banrao
+            </div>
+            <p className="text-xs text-slate-500 max-w-sm mx-auto">
+              พร้อมคัดสรรสินค้าตามความสนใจ เพศ อายุ อาชีพ
+              และคำค้นหาของคุณแบบเรียลไทม์ทันทีที่ร้านค้าลงสินค้า
+            </p>
+          </div>
+        ) : (
+          <div
+            key={pulseTick}
+            className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-1.5 sm:gap-2.5 transition-all duration-500"
+          >
+            {products.map((item) => {
+              const isFeatured = Boolean(item.is_paid_boost);
+              return (
+                <div
+                  key={item.product_id}
+                  className={`group rounded-xl overflow-hidden transition duration-300 flex flex-col cursor-pointer ${
+                    isFeatured
+                      ? "col-span-2 bg-gradient-to-br from-amber-50 to-orange-50 border-2 border-amber-400 shadow-md"
+                      : "col-span-1 bg-white border border-slate-200/80 shadow-xs hover:shadow-md"
+                  }`}
+                >
+                  <div
+                    className={`relative w-full bg-slate-100 overflow-hidden ${isFeatured ? "aspect-[2/1]" : "aspect-square"}`}
+                  >
+                    <img
+                      src={item.image_url}
+                      alt={item.name}
+                      loading="lazy"
+                      className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                    />
+                    {isFeatured && (
+                      <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 text-white text-[9px] font-black shadow flex items-center gap-0.5">
+                        <Megaphone size={10} /> ร้านแนะนำ
+                      </span>
+                    )}
+                    {item.discount_percent > 0 && (
+                      <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-black shadow">
+                        -{item.discount_percent}%
+                      </span>
+                    )}
+                  </div>
+                  <div className="p-1.5 sm:p-2 flex-1 flex flex-col justify-between gap-1">
+                    <h3 className="text-[11px] sm:text-xs font-bold text-slate-800 line-clamp-2 leading-tight">
+                      {item.name}
+                    </h3>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs sm:text-sm font-black text-emerald-700">
+                        ฿{Number(item.price || 0).toLocaleString()}
+                      </span>
+                      <span className="flex items-center gap-0.5 text-[9px] text-slate-400">
+                        <Star
+                          size={10}
+                          className="fill-amber-400 text-amber-400"
+                        />
+                        {item.rating || "5.0"}
+                      </span>
                     </div>
-                ) : (
-                    /* แท็บอื่นๆ (แนะนำสำหรับคุณ / ขายดี / ลดเวลาจำกัด) -> แสดง Bento Grid สินค้า */
-                    products.length === 0 ? (
-                        <div className="bg-white border border-slate-200/80 rounded-2xl py-12 px-4 text-center space-y-2.5">
-                            <div className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow">
-                                <ShoppingBag size={24} />
-                            </div>
-                            <div className="font-extrabold text-slate-800 text-sm">ตลาดสินค้าชุมชนอัจฉริยะ Banrao</div>
-                            <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                                พร้อมคัดสรรสินค้าตามความสนใจ เพศ อายุ อาชีพ และคำค้นหาของคุณแบบเรียลไทม์ทันทีที่ร้านค้าลงสินค้า
-                            </p>
-                        </div>
-                    ) : (
-                        <div
-                            key={pulseTick}
-                            className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-1.5 sm:gap-2.5 transition-all duration-500"
-                        >
-                            {/* ... โค้ด products.map(...) เดิมของคุณ ... */}
-                        </div>
-                    )
-                )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* โฆษณาเด้งแทรก (ตั้งค่าโดยแอดมิน / ร้านที่จ่ายเงิน ปิดเองได้และนับถอยหลังหายเอง) */}
       {popupAd && (
