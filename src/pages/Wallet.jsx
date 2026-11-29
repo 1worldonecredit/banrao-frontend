@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import TopNavbar from '../components/TopNavbar';
 import BottomNavbar from '../components/BottomNavbar';
+import PremiumNumberShop from '../components/PremiumNumberShop';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 
@@ -1468,51 +1469,19 @@ export default function Wallet() {
                                 ))}
                             </div>
 
-                            {loadingNumbers ? (
-                                <div className="py-10 text-center text-xs text-slate-400">กำลังโหลดคลังเลขสวย...</div>
-                            ) : premiumNumbers.length === 0 ? (
-                                <div className="py-10 text-center text-xs text-slate-400">ยังไม่มีเลขสวยในหมวดหมู่นี้</div>
-                            ) : (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    {premiumNumbers.map((num) => {
-                                        const canAfford = availableBalance >= Number(num.price || 0);
-                                        return (
-                                            <div
-                                                key={num.number_id}
-                                                className="p-3.5 rounded-xl border border-slate-200 bg-gradient-to-br from-white to-amber-50/40 flex items-center justify-between gap-3"
-                                            >
-                                                <div className="min-w-0">
-                                                    <div className="flex items-center gap-1.5 mb-1">
-                                                        <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">
-                                                            {num.tier_label_th}
-                                                        </span>
-                                                        <span className="text-[11px] text-slate-500 truncate">{num.pattern_note || ''}</span>
-                                                    </div>
-                                                    <div className="font-mono text-base font-black text-slate-900 tracking-wide">
-                                                        {num.public_code}
-                                                    </div>
-                                                    <div className="text-xs font-extrabold text-emerald-700 mt-0.5">
-                                                        ฿{Number(num.price || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                                                    </div>
-                                                </div>
-
-                                                <button
-                                                    type="button"
-                                                    disabled={changingNumber}
-                                                    onClick={() => handleBuyPremiumNumber(num)}
-                                                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex-shrink-0 transition ${
-                                                        canAfford
-                                                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                                            : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
-                                                    }`}
-                                                >
-                                                    {canAfford ? 'ซื้อและเปลี่ยน' : 'ยอดไม่พอ'}
-                                                </button>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            )}
+                                    <PremiumNumberShop
+                                    accountId={accountId}
+                                    wallet={{
+                                     ...activeWallet,
+                                    id: activeWallet?.wallet_id || activeWallet?.id
+                                     }}
+                                    onPurchased={() => {
+                                 loadWalletData();
+                                 if (activeWallet?.wallet_id) {
+                                 loadWalletDetails(activeWallet.wallet_id);
+                                  }
+                                    }}
+                                />
                         </div>
                     </div>
                 )}
