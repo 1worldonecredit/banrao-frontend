@@ -43,7 +43,7 @@ export default function Shop() {
     }, [checkMyShopStatus]);
 
     return (
-        <div className="max-w-3xl mx-auto px-3 py-4 pb-24 space-y-4">
+        <div className="max-w-3xl mx-auto px-3 pt-24 pb-24 space-y-4">
           <TopNavbar />
           {/* <TopNavbar />  <-- ถ้าหน้าอื่น import ไว้ในไฟล์ ให้เปิดใช้บรรทัดนี้ */}
             {/* แบนเนอร์คำขอเปิดร้าน: ซ่อนตลอดไปทันทีเมื่อมีร้านที่อนุมัติแล้ว */}
