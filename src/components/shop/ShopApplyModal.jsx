@@ -18,6 +18,10 @@ export default function ShopApplyModal({ isOpen, onClose, accountId, onSuccess }
 
     const [coverFile, setCoverFile] = useState(null);
     const [coverPreview, setCoverPreview] = useState('');
+
+    const [galleryFiles, setGalleryFiles] = useState([]);
+    const [galleryPreviews, setGalleryPreviews] = useState([]);
+
     const [openTime, setOpenTime] = useState('08:00');
     const [closeTime, setCloseTime] = useState('18:00');
     const [daysOff, setDaysOff] = useState([]);
@@ -62,7 +66,7 @@ export default function ShopApplyModal({ isOpen, onClose, accountId, onSuccess }
 
     if (!isOpen) return null;
 
-    const registeredAddress = profile?.house_no ? `บ้านเลขที่ ${profile.house_no}` : 'ยังไม่มีข้อมูลที่อยู่ในระบบ';
+   const registeredAddress = profile?.full_address || (profile?.house_no ? `บ้านเลขที่ ${profile.house_no}` : 'ยังไม่มีข้อมูลที่อยู่ในระบบ');
 
     const toggleDayOff = (id) => {
         setDaysOff((prev) => (prev.includes(id) ? prev.filter((d) => d !== id) : [...prev, id]));
@@ -112,6 +116,18 @@ export default function ShopApplyModal({ isOpen, onClose, accountId, onSuccess }
                 if (!upRes.ok || !upData.success) throw new Error(upData.message || 'อัปโหลดรูปปกร้านไม่สำเร็จ');
                 coverImageUrl = upData.imageUrl;
             }
+            
+                const galleryUrls = [];
+            for (const gf of galleryFiles) {
+                const gfd = new FormData();
+                gfd.append('image', gf);
+                gfd.append('folder', 'shops/gallery');
+                const gRes = await fetch(`${API_BASE}/api/upload-image`, { method: 'POST', body: gfd });
+                const gData = await gRes.json();
+                if (gRes.ok && gData.success && gData.imageUrl) {
+                    galleryUrls.push(gData.imageUrl);
+                }
+            }
 
             const res = await fetch(`${API_BASE}/api/shops/apply`, {
                 method: 'POST',
@@ -131,7 +147,10 @@ export default function ShopApplyModal({ isOpen, onClose, accountId, onSuccess }
                     description: form.description.trim(),
                     vat_registered: form.vat_registered,
                     tax_id: form.tax_id.trim(),
-                    branch_name: form.branch_name.trim() || 'สำนักงานใหญ่'
+                    branch_name: form.branch_name.trim() || 'สำนักงานใหญ่',branch_name: form.branch_name.trim() || 'สำนักงานใหญ่',
+                    has_dine_in: form.has_dine_in,
+                    has_delivery: form.has_delivery,
+                    gallery_urls: galleryUrls
                 })
             });
             const data = await res.json();
