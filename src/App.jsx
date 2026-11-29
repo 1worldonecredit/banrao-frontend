@@ -53,6 +53,7 @@ import MyWaterBills from './pages/MyWaterBills';
 import VillageAccessGuard from './components/VillageAccessGuard';
 import ParkgatePackages from './pages/ParkgatePackages';
 import BankAccountsPage from './pages/BankAccountsPage';
+import Shop from './pages/Shop';
 function App() {
   return (
     <BrowserRouter>
@@ -114,6 +115,7 @@ function App() {
         <Route path="/manage-area" element={<ManageAreaStructure />} />
         <Route path="/packages" element={<ParkgatePackages />} />
         <Route path="/bank-accounts" element={<BankAccountsPage/>} />
+        <Route path="/shop" element={<Shop />} />
 
         <Route
           path="/water-users"

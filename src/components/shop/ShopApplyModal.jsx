@@ -107,7 +107,7 @@ export default function ShopApplyModal({ isOpen, onClose, accountId, onSuccess }
     };
 
     return (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
+        <div className="fixed inset-0 z-100 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
             <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden my-auto">
                 {/* Header */}
                 <div className="flex items-center justify-between px-4 py-3 bg-emerald-700 text-white">
