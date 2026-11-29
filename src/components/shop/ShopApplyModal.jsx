@@ -473,7 +473,8 @@ export default function ShopApplyModal({
               <div className="rounded-lg overflow-hidden border border-amber-300 bg-white">
                 <iframe
                   title="Shop Pin Preview"
-                  src={`https://maps.google.com/maps?q=${form.lat},${form.lng}&z=16&output=embed`}
+                  //src={`https://maps.google.com/maps?q=${form.lat},${form.lng}&z=16&output=embed`} แผนที่ถนน อันล่าเป็นแผนที่ดาวเทียมเห็นหลังคาบ้าน
+                  src={`https://maps.google.com/maps?q=${form.lat},${form.lng}&t=h&z=18&output=embed`}
                   className="w-full h-36 border-0"
                   loading="lazy"
                 />
