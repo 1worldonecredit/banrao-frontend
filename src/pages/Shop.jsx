@@ -64,6 +64,48 @@ export default function Shop() {
         }
     }, [accountId]);
 
+
+
+
+    // วางเพิ่มในส่วน State ของ Shop.jsx
+const [userCoords, setUserCoords] = useState(null);
+const [radiusKm, setRadiusKm] = useState(5);
+const [nearbyShops, setNearbyShops] = useState([]);
+const [locatingGps, setLocatingGps] = useState(false);
+
+const refreshCurrentLocation = useCallback(() => {
+    if (!navigator.geolocation) return;
+    setLocatingGps(true);
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            setUserCoords({
+                lat: Number(pos.coords.latitude.toFixed(6)),
+                lng: Number(pos.coords.longitude.toFixed(6))
+            });
+            setLocatingGps(false);
+        },
+        () => setLocatingGps(false),
+        { enableHighAccuracy: true, timeout: 10000 }
+    );
+}, []);
+
+// ดึงพิกัดทันทีเมื่อเข้าหน้า /shop
+useEffect(() => {
+    refreshCurrentLocation();
+}, [refreshCurrentLocation]);
+
+// โหลดร้านค้าในพื้นที่ใหม่ทุกครั้งที่ พิกัดเปลี่ยน / เปลี่ยนรัศมี / เปลี่ยนหมวดหมู่
+useEffect(() => {
+    if (!userCoords) return;
+    const url = `${API_BASE}/api/shops/nearby?lat=${userCoords.lat}&lng=${userCoords.lng}&radius_km=${radiusKm}&shop_type_id=${selectedTypeId}`;
+    fetch(url)
+        .then((r) => r.json())
+        .then((d) => {
+            if (d.success) setNearbyShops(d.items || []);
+        })
+        .catch(() => {});
+}, [userCoords, radiusKm, selectedTypeId]);
+
     useEffect(() => {
         checkMyShopStatus();
         fetch(`${API_BASE}/api/shop-types`)
