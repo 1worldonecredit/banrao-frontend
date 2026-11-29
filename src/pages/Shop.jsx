@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Store, Clock, CheckCircle2 } from 'lucide-react';
 import ShopApplyModal from '../components/shop/ShopApplyModal';
+import TopNavbar from '../components/TopNavbar';
+import BottomNavbar from '../components/BottomNavbar';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 
