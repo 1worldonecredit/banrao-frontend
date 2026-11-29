@@ -1425,49 +1425,7 @@ export default function Wallet() {
                             </button>
                         </div>
 
-                        <div className="bg-white rounded-2xl border border-amber-200 p-5 space-y-4 shadow-xs">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                    <div className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-                                        <Crown size={18} className="text-amber-500" />
-                                        เลือกซื้อ / เปลี่ยนเป็นเลขสวย (Banrao ID)
-                                    </div>
-                                    <div className="text-[11px] text-amber-800 font-semibold mt-0.5">
-                                        ชำระด้วยยอดเงินในกระเป๋าเงินเท่านั้น • เปลี่ยนรหัสให้ทันทีหลังชำระ
-                                    </div>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setActiveTab('TOPUP')}
-                                    className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold"
-                                >
-                                    + เติมเงินเข้ากระเป๋า
-                                </button>
-                            </div>
-
-                            <div className="flex flex-wrap gap-1.5">
-                                {[
-                                    { key: 'ALL', label: 'ทั้งหมด' },
-                                    { key: 'VIP', label: 'เลข VIP' },
-                                    { key: 'SUPER_NICE', label: 'สวยมาก' },
-                                    { key: 'NICE_TIER_2', label: 'สวยรอง' },
-                                    { key: 'NICE', label: 'สวย' },
-                                    { key: 'LUCKY', label: 'เลขมงคล' }
-                                ].map((t) => (
-                                    <button
-                                        key={t.key}
-                                        type="button"
-                                        onClick={() => setPremiumTier(t.key)}
-                                        className={`px-3 py-1.5 rounded-full text-xs font-bold border transition ${
-                                            premiumTier === t.key
-                                                ? 'bg-amber-500 text-white border-amber-500'
-                                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-amber-50'
-                                        }`}
-                                    >
-                                        {t.label}
-                                    </button>
-                                ))}
-                            </div>
+                       
 
                                     <PremiumNumberShop
                                     accountId={accountId}
@@ -1483,7 +1441,7 @@ export default function Wallet() {
                                     }}
                                 />
                         </div>
-                    </div>
+                    
                 )}
 
                 {/* ================= TAB 5: QR รับเงิน & แชท ================= */}
