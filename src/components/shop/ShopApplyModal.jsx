@@ -342,7 +342,9 @@ export default function ShopApplyModal({ isOpen, onClose, accountId, onSuccess }
                         <div className="grid grid-cols-2 gap-2">
                             <input type="text" readOnly placeholder="ละติจูด (Lat)" value={form.lat} className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-[11px] text-slate-600" />
                             <input type="text" readOnly placeholder="ลองจิจูด (Lng)" value={form.lng} className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-[11px] text-slate-600" />
-                                {form.lat && form.lng && (
+                        </div>
+
+                             {form.lat && form.lng && (
                             <div className="rounded-lg overflow-hidden border border-amber-300 bg-white">
                                 <iframe
                                     title="Shop Pin Preview"
@@ -352,7 +354,6 @@ export default function ShopApplyModal({ isOpen, onClose, accountId, onSuccess }
                                 />
                             </div>
                         )}
-                        </div>
                     </div>
 
                     {/* เวลาเปิด-ปิด และวันหยุด */}
