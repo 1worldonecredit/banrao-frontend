@@ -116,7 +116,7 @@ export default function ShopApplyModal({ isOpen, onClose, accountId, onSuccess }
                 if (!upRes.ok || !upData.success) throw new Error(upData.message || 'อัปโหลดรูปปกร้านไม่สำเร็จ');
                 coverImageUrl = upData.imageUrl;
             }
-            
+
                 const galleryUrls = [];
             for (const gf of galleryFiles) {
                 const gfd = new FormData();
@@ -147,7 +147,7 @@ export default function ShopApplyModal({ isOpen, onClose, accountId, onSuccess }
                     description: form.description.trim(),
                     vat_registered: form.vat_registered,
                     tax_id: form.tax_id.trim(),
-                    branch_name: form.branch_name.trim() || 'สำนักงานใหญ่',branch_name: form.branch_name.trim() || 'สำนักงานใหญ่',
+                    branch_name: form.branch_name.trim() || 'สำนักงานใหญ่',
                     has_dine_in: form.has_dine_in,
                     has_delivery: form.has_delivery,
                     gallery_urls: galleryUrls
