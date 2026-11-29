@@ -1,45 +1,54 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
     Store, Clock, Search, MapPin, Flame, Sparkles, Tag,
-    SlidersHorizontal, ShoppingBag, Star, ChevronRight
+    SlidersHorizontal, ShoppingBag, Star, X, Megaphone, Zap
 } from 'lucide-react';
+import Layout from '../components/Layout';
 import ShopApplyModal from '../components/shop/ShopApplyModal';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 
 const FEED_TABS = [
-    { id: 'RECOMMENDED', label: 'แนะนำ', icon: Sparkles },
+    { id: 'RECOMMENDED', label: 'แนะนำสำหรับคุณ', icon: Sparkles },
     { id: 'BEST_SELLER', label: 'ขายดี', icon: Flame },
     { id: 'NEARBY', label: 'ใกล้ฉัน 5 กม.', icon: MapPin },
     { id: 'FLASH_DEAL', label: 'ลดเวลาจำกัด', icon: Tag }
+];
+
+// โทนสี Bento สดใส ไม่น่าเบื่อ สำหรับหมวดหมู่/การ์ดไฮไลต์
+const BENTO_GRADIENTS = [
+    'from-rose-500 to-pink-600',
+    'from-amber-500 to-orange-600',
+    'from-emerald-500 to-teal-600',
+    'from-sky-500 to-indigo-600',
+    'from-violet-500 to-purple-600'
 ];
 
 export default function Shop() {
     const userData = JSON.parse(localStorage.getItem('userData') || '{}');
     const accountId = userData.account_id || userData.id || '';
 
-    const [shopStatus, setShopStatus] = useState({
-        loading: true,
-        has_approved_shop: false,
-        has_pending_shop: false
-    });
+    const [shopStatus, setShopStatus] = useState({ loading: true, has_approved_shop: false, has_pending_shop: false });
     const [showApplyModal, setShowApplyModal] = useState(false);
 
-    // ข้อมูลกลางจากฐานข้อมูล (ไม่ฝังโค้ด)
     const [shopTypes, setShopTypes] = useState([]);
     const [selectedTypeId, setSelectedTypeId] = useState('ALL');
     const [activeTab, setActiveTab] = useState('RECOMMENDED');
     const [searchQuery, setSearchQuery] = useState('');
+    const [todayKeywords, setTodayKeywords] = useState([]);
 
-    // รายการสินค้า (พร้อมเชื่อม API สินค้าจริงในขั้นถัดไป)
+    // ข่าวส่วนลด & โฆษณาเด้งแทรก (ตั้งค่าจากหลังบ้านแอดมิน / ร้านที่จ่ายเงิน)
+    const [heroBanners, setHeroBanners] = useState([]);
+    const [bannerIdx, setBannerIdx] = useState(0);
+    const [popupAd, setPopupAd] = useState(null);
+    const [popupCountdown, setPopupCountdown] = useState(0);
+
+    // รายการสินค้า + สลับการ์ดอัตโนมัติแบบมีหลักการ (ไม่แสดงนิ่งๆ)
     const [products, setProducts] = useState([]);
-    const [loadingProducts, setLoadingProducts] = useState(false);
+    const [pulseTick, setPulseTick] = useState(0);
 
     const checkMyShopStatus = useCallback(async () => {
-        if (!accountId) {
-            setShopStatus((prev) => ({ ...prev, loading: false }));
-            return;
-        }
+        if (!accountId) return setShopStatus((p) => ({ ...p, loading: false }));
         try {
             const res = await fetch(`${API_BASE}/api/shops/my?account_id=${encodeURIComponent(accountId)}`);
             const data = await res.json();
@@ -51,7 +60,7 @@ export default function Shop() {
                 });
             }
         } catch {
-            setShopStatus((prev) => ({ ...prev, loading: false }));
+            setShopStatus((p) => ({ ...p, loading: false }));
         }
     }, [accountId]);
 
@@ -59,103 +68,210 @@ export default function Shop() {
         checkMyShopStatus();
         fetch(`${API_BASE}/api/shop-types`)
             .then((r) => r.json())
-            .then((data) => {
-                if (data.success && Array.isArray(data.items)) {
-                    setShopTypes(data.items);
+            .then((d) => d.success && setShopTypes(d.items || []))
+            .catch(() => {});
+
+        fetch(`${API_BASE}/api/shop/ads/active?account_id=${encodeURIComponent(accountId)}`)
+            .then((r) => r.json())
+            .then((d) => {
+                if (d.success) {
+                    setHeroBanners(d.hero_banners || []);
+                    if (d.popup_ad) {
+                        setPopupAd(d.popup_ad);
+                        setPopupCountdown(d.popup_ad.auto_close_seconds || 8);
+                    }
                 }
             })
             .catch(() => {});
-    }, [checkMyShopStatus]);
+
+        if (accountId) {
+            fetch(`${API_BASE}/api/shop/user-context?account_id=${encodeURIComponent(accountId)}`)
+                .then((r) => r.json())
+                .then((d) => d.success && setTodayKeywords(d.today_keywords || []))
+                .catch(() => {});
+        }
+    }, [accountId, checkMyShopStatus]);
+
+    // สไลด์ข่าวส่วนลดอัตโนมัติทุก 5 วินาที
+    useEffect(() => {
+        if (heroBanners.length <= 1) return;
+        const t = setInterval(() => setBannerIdx((i) => (i + 1) % heroBanners.length), 5000);
+        return () => clearInterval(t);
+    }, [heroBanners.length]);
+
+    // นับถอยหลังปิดโฆษณาเด้งแทรกอัตโนมัติ
+    useEffect(() => {
+        if (!popupAd || popupCountdown <= 0) {
+            if (popupAd && popupCountdown <= 0) setPopupAd(null);
+            return;
+        }
+        const t = setTimeout(() => setPopupCountdown((c) => c - 1), 1000);
+        return () => clearTimeout(t);
+    }, [popupAd, popupCountdown]);
+
+    // สลับตำแหน่งการ์ดแบบนุ่มนวลทุก 20 วินาที (แยกกลุ่มร้านจ่ายเงินขึ้นก่อน แต่สลับภายในกลุ่ม)
+    useEffect(() => {
+        if (products.length <= 3) return;
+        const t = setInterval(() => {
+            setPulseTick((n) => n + 1);
+            setProducts((prev) => {
+                const paid = prev.filter((p) => p.is_paid_boost);
+                const normal = prev.filter((p) => !p.is_paid_boost);
+                if (paid.length > 1) paid.push(paid.shift());
+                if (normal.length > 1) normal.push(normal.shift());
+                return [...paid, ...normal];
+            });
+        }, 20000);
+        return () => clearInterval(t);
+    }, [products.length]);
+
+    const handleSearchSubmit = (e) => {
+        e.preventDefault();
+        const kw = searchQuery.trim();
+        if (!kw || !accountId) return;
+        fetch(`${API_BASE}/api/shop/track-search`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                account_id: accountId,
+                keyword: kw,
+                shop_type_id: selectedTypeId !== 'ALL' ? Number(selectedTypeId) : null
+            })
+        }).catch(() => {});
+        setTodayKeywords((prev) => [kw, ...prev.filter((k) => k !== kw)].slice(0, 5));
+    };
+
+    const currentBanner = heroBanners[bannerIdx];
 
     return (
-        <div className="w-full max-w-[1440px] mx-auto px-2 sm:px-4 lg:px-6 pt-3 pb-8 space-y-3">
-            {/* 1. แถบค้นหา + ตัวกรอง (Sticky ด้านบนของพื้นที่เลื่อน) */}
-            <div className="sticky top-0 z-20 bg-[#f8fafc]/95 backdrop-blur-md py-1.5 -mx-2 px-2 sm:-mx-4 sm:px-4 lg:-mx-6 lg:px-6">
-                <div className="flex items-center gap-2">
-                    <div className="relative flex-1">
-                        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                        <input
-                            type="text"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="ค้นหาสินค้า ร้านค้า หรือบริการใกล้คุณ..."
-                            className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-full shadow-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                        />
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab('NEARBY')}
-                        className="shrink-0 flex items-center gap-1 px-3 py-2 rounded-full bg-white border border-slate-200 text-slate-700 text-xs font-bold shadow-sm hover:border-emerald-500 hover:text-emerald-700"
-                    >
-                        <SlidersHorizontal size={14} />
-                        <span className="hidden sm:inline">ตัวกรอง</span>
-                    </button>
-                </div>
-            </div>
-
-            {/* 2. แบนเนอร์ขอเปิดร้านค้า: ซ่อนถาวรทันทีเมื่อมีร้านที่อนุมัติแล้ว */}
-            {!shopStatus.loading && !shopStatus.has_approved_shop && (
-                <div className="bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-600 text-white rounded-xl sm:rounded-2xl px-3.5 py-3 shadow-sm flex items-center justify-between gap-3">
-                    <div className="min-w-0 space-y-0.5">
-                        <div className="flex items-center gap-1.5 font-extrabold text-xs sm:text-sm">
-                            <Store size={16} className="shrink-0" />
-                            <span className="truncate">เปิดร้านค้าชุมชนบน Banrao</span>
-                        </div>
-                        {shopStatus.has_pending_shop ? (
-                            <div className="flex items-center gap-1 text-[11px] sm:text-xs text-amber-200 font-medium">
-                                <Clock size={13} className="shrink-0" />
-                                <span className="truncate">ส่งคำขอเปิดร้านแล้ว กำลังรอแอดมินตรวจสอบอนุมัติ</span>
-                            </div>
-                        ) : (
-                            <p className="text-[11px] sm:text-xs text-emerald-100 line-clamp-1">
-                                ขายได้ทั้งหน้าร้าน ออนไลน์ แผนที่ใกล้ฉัน และปักตะกร้าในวิดีโอ
-                            </p>
-                        )}
-                    </div>
-
-                    {!shopStatus.has_pending_shop && (
-                        <button
-                            onClick={() => setShowApplyModal(true)}
-                            className="shrink-0 px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg bg-white text-emerald-800 font-extrabold text-[11px] sm:text-xs shadow hover:bg-emerald-50 transition"
-                        >
-                            ขอเปิดร้านค้า
-                        </button>
-                    )}
-                </div>
-            )}
-
-            {/* 3. แถบหมวดหมู่ร้านค้า (ดึงจาก master_shop_types ไม่ฝังโค้ด) */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-                <button
-                    type="button"
-                    onClick={() => setSelectedTypeId('ALL')}
-                    className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-bold transition border ${
-                        selectedTypeId === 'ALL'
-                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                            : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-400'
-                    }`}
+        <Layout>
+            <div className="w-full max-w-[1440px] mx-auto px-2 sm:px-4 lg:px-6 pt-3 pb-8 space-y-3">
+                {/* 1. แถบค้นหาอัจฉริยะ (บันทึกคำค้นหาวันนี้) */}
+                <form
+                    onSubmit={handleSearchSubmit}
+                    className="sticky top-0 z-20 bg-[#f8fafc]/95 backdrop-blur-md py-1.5 -mx-2 px-2 sm:-mx-4 sm:px-4 lg:-mx-6 lg:px-6"
                 >
-                    ทั้งหมด
-                </button>
-                {shopTypes.map((t) => (
+                    <div className="flex items-center gap-2">
+                        <div className="relative flex-1">
+                            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                            <input
+                                type="text"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                placeholder="ค้นหาสินค้า ร้านค้า หรือบริการใกล้คุณ..."
+                                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-full shadow-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                            />
+                        </div>
+                        <button
+                            type="submit"
+                            className="shrink-0 flex items-center gap-1 px-3.5 py-2 rounded-full bg-emerald-600 text-white text-xs font-bold shadow-sm hover:bg-emerald-700"
+                        >
+                            <span>ค้นหา</span>
+                        </button>
+                    </div>
+
+                    {/* แท็กคำค้นหาล่าสุดของวันนี้ */}
+                    {todayKeywords.length > 0 && (
+                        <div className="flex items-center gap-1.5 mt-1.5 overflow-x-auto no-scrollbar">
+                            <span className="text-[10px] font-bold text-slate-400 shrink-0">ค้นหาวันนี้:</span>
+                            {todayKeywords.map((kw) => (
+                                <button
+                                    key={kw}
+                                    type="button"
+                                    onClick={() => setSearchQuery(kw)}
+                                    className="shrink-0 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold"
+                                >
+                                    {kw}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </form>
+
+                {/* 2. แบนเนอร์ข่าวส่วนลด / โปรโมชั่น (สไลด์อัตโนมัติ ไม่นิ่ง) */}
+                {currentBanner ? (
+                    <div className="relative rounded-2xl overflow-hidden shadow-md h-32 sm:h-44 bg-gradient-to-r from-rose-600 to-amber-500 text-white">
+                        <img src={currentBanner.image_url} alt={currentBanner.title} className="w-full h-full object-cover opacity-85" />
+                        <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/30 to-transparent p-4 flex flex-col justify-between">
+                            <div className="flex items-center gap-1.5">
+                                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[10px] font-black flex items-center gap-1">
+                                    <Zap size={11} /> {currentBanner.badge_text || 'ข่าวส่วนลด'}
+                                </span>
+                            </div>
+                            <div>
+                                <div className="font-black text-sm sm:text-lg leading-tight">{currentBanner.title}</div>
+                                {currentBanner.subtitle && (
+                                    <div className="text-[11px] sm:text-xs text-white/90 line-clamp-1">{currentBanner.subtitle}</div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                ) : (
+                    /* แบนเนอร์ขอเปิดร้านค้า: ซ่อนถาวรทันทีเมื่อมีร้านที่อนุมัติแล้ว */
+                    !shopStatus.loading && !shopStatus.has_approved_shop && (
+                        <div className="bg-gradient-to-r from-emerald-700 via-teal-600 to-sky-600 text-white rounded-2xl px-4 py-3.5 shadow-sm flex items-center justify-between gap-3">
+                            <div className="min-w-0 space-y-0.5">
+                                <div className="flex items-center gap-1.5 font-extrabold text-xs sm:text-sm">
+                                    <Store size={16} className="shrink-0" />
+                                    <span className="truncate">เปิดร้านค้าชุมชนบน Banrao</span>
+                                </div>
+                                {shopStatus.has_pending_shop ? (
+                                    <div className="flex items-center gap-1 text-[11px] sm:text-xs text-amber-200 font-medium">
+                                        <Clock size={13} className="shrink-0" />
+                                        <span className="truncate">ส่งคำขอเปิดร้านแล้ว กำลังรอแอดมินตรวจสอบอนุมัติ</span>
+                                    </div>
+                                ) : (
+                                    <p className="text-[11px] sm:text-xs text-emerald-50 line-clamp-1">
+                                        ขายหน้าร้าน ออนไลน์ แผนที่ใกล้ฉัน และลงโฆษณาโปรโมตร้านได้ทันที
+                                    </p>
+                                )}
+                            </div>
+                            {!shopStatus.has_pending_shop && (
+                                <button
+                                    onClick={() => setShowApplyModal(true)}
+                                    className="shrink-0 px-3.5 py-2 rounded-xl bg-white text-emerald-800 font-extrabold text-[11px] sm:text-xs shadow hover:bg-emerald-50 transition"
+                                >
+                                    ขอเปิดร้านค้า
+                                </button>
+                            )}
+                        </div>
+                    )
+                )}
+
+                {/* 3. หมวดหมู่สีสันสดใสแบบ Bento Pill (ดึงจาก master_shop_types ไม่ฝังโค้ด) */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                     <button
-                        key={t.shop_type_id}
                         type="button"
-                        onClick={() => setSelectedTypeId(String(t.shop_type_id))}
-                        className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-bold transition border ${
-                            selectedTypeId === String(t.shop_type_id)
-                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                                : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-400'
+                        onClick={() => setSelectedTypeId('ALL')}
+                        className={`shrink-0 px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold transition ${
+                            selectedTypeId === 'ALL'
+                                ? 'bg-slate-900 text-white shadow'
+                                : 'bg-white text-slate-600 border border-slate-200'
                         }`}
                     >
-                        {t.name_th}
+                        ทั้งหมด
                     </button>
-                ))}
-            </div>
+                    {shopTypes.map((t, idx) => {
+                        const active = selectedTypeId === String(t.shop_type_id);
+                        return (
+                            <button
+                                key={t.shop_type_id}
+                                type="button"
+                                onClick={() => setSelectedTypeId(String(t.shop_type_id))}
+                                className={`shrink-0 px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold transition ${
+                                    active
+                                        ? `bg-gradient-to-r ${BENTO_GRADIENTS[idx % BENTO_GRADIENTS.length]} text-white shadow`
+                                        : 'bg-white text-slate-700 border border-slate-200 hover:border-emerald-400'
+                                }`}
+                            >
+                                {t.name_th}
+                            </button>
+                        );
+                    })}
+                </div>
 
-            {/* 4. แท็บฟีดอัจฉริยะ (แนะนำสุ่มทุก 1 ชม. / ขายดี / ใกล้ฉัน / ลดเวลาจำกัด) */}
-            <div className="flex items-center justify-between border-b border-slate-200">
-                <div className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar">
+                {/* 4. แท็บฟีดอัจฉริยะ */}
+                <div className="flex items-center gap-1 sm:gap-2 overflow-x-auto border-b border-slate-200 no-scrollbar">
                     {FEED_TABS.map((tab) => {
                         const Icon = tab.icon;
                         const active = activeTab === tab.id;
@@ -164,10 +280,8 @@ export default function Shop() {
                                 key={tab.id}
                                 type="button"
                                 onClick={() => setActiveTab(tab.id)}
-                                className={`shrink-0 flex items-center gap-1 px-2.5 sm:px-4 py-2 text-[11px] sm:text-xs font-extrabold border-b-2 transition ${
-                                    active
-                                        ? 'border-emerald-600 text-emerald-700'
-                                        : 'border-transparent text-slate-500 hover:text-slate-700'
+                                className={`shrink-0 flex items-center gap-1 px-3 sm:px-4 py-2 text-[11px] sm:text-xs font-extrabold border-b-2 transition ${
+                                    active ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-slate-500'
                                 }`}
                             >
                                 <Icon size={14} />
@@ -176,83 +290,93 @@ export default function Shop() {
                         );
                     })}
                 </div>
-            </div>
 
-            {/* 5. ตารางการ์ดสินค้า (มือถือ 3 การ์ดเต็มขอบ | แท็บเล็ต 4-5 | คอม 6-8 ไม่ยืดภาพ) */}
-            {loadingProducts ? (
-                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-1.5 sm:gap-2.5">
-                    {Array.from({ length: 12 }).map((_, i) => (
-                        <div key={i} className="bg-white rounded-lg border border-slate-100 overflow-hidden animate-pulse">
-                            <div className="aspect-square bg-slate-200" />
-                            <div className="p-2 space-y-1.5">
-                                <div className="h-2.5 bg-slate-200 rounded w-4/5" />
-                                <div className="h-3 bg-slate-200 rounded w-1/2" />
-                            </div>
+                {/* 5. Bento Grid การ์ดสินค้า: มือถือ 3 ช่อง (ร้านจ่ายเงินขยาย 2 ช่องเด่นกว่า) | คอม 6-8 ช่อง */}
+                {products.length === 0 ? (
+                    <div className="bg-white border border-slate-200/80 rounded-2xl py-12 px-4 text-center space-y-2.5">
+                        <div className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow">
+                            <ShoppingBag size={24} />
                         </div>
-                    ))}
-                </div>
-            ) : products.length === 0 ? (
-                <div className="bg-white border border-slate-200/80 rounded-2xl py-12 px-4 text-center space-y-2.5">
-                    <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                        <ShoppingBag size={24} />
+                        <div className="font-extrabold text-slate-800 text-sm">ตลาดสินค้าชุมชนอัจฉริยะ Banrao</div>
+                        <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                            พร้อมคัดสรรสินค้าตามความสนใจ เพศ อายุ อาชีพ และคำค้นหาของคุณแบบเรียลไทม์ทันทีที่ร้านค้าลงสินค้า
+                        </p>
                     </div>
-                    <div className="font-extrabold text-slate-800 text-sm">ยังไม่มีสินค้าในหมวดหมู่นี้</div>
-                    <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                        เมื่อร้านค้าได้รับอนุมัติและลงขายสินค้า รายการสินค้าจะแสดงที่นี่แบบสุ่มอัจฉริยะทุก 1 ชั่วโมง
-                    </p>
-                </div>
-            ) : (
-                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-1.5 sm:gap-2.5">
-                    {products.map((item) => (
-                        <div
-                            key={item.product_id}
-                            className="group bg-white rounded-lg sm:rounded-xl border border-slate-200/80 overflow-hidden shadow-xs hover:shadow-md hover:border-emerald-300 transition flex flex-col cursor-pointer"
-                        >
-                            {/* รูปสินค้า 1:1 ไม่ยืดเต็มจอ */}
-                            <div className="relative aspect-square w-full bg-slate-100 overflow-hidden">
-                                <img
-                                    src={item.image_url}
-                                    alt={item.name}
-                                    loading="lazy"
-                                    className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                                />
-                                {item.is_paid_boost && (
-                                    <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-amber-500 text-white text-[9px] font-extrabold shadow">
-                                        แนะนำ
-                                    </span>
-                                )}
-                                {item.discount_percent > 0 && (
-                                    <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-extrabold shadow">
-                                        -{item.discount_percent}%
-                                    </span>
-                                )}
-                            </div>
-
-                            {/* รายละเอียดการ์ดแบบกระชับ อ่านง่ายทั้ง 3 การ์ดบนมือถือ */}
-                            <div className="p-1.5 sm:p-2 flex-1 flex flex-col justify-between gap-1">
-                                <h3 className="text-[11px] sm:text-xs font-semibold text-slate-800 line-clamp-2 leading-tight">
-                                    {item.name}
-                                </h3>
-                                <div className="space-y-0.5">
-                                    <div className="flex items-baseline gap-1">
-                                        <span className="text-xs sm:text-sm font-extrabold text-emerald-700">
-                                            ฿{Number(item.price || 0).toLocaleString()}
-                                        </span>
-                                        {item.unit_name && (
-                                            <span className="text-[9px] text-slate-400 truncate">/{item.unit_name}</span>
+                ) : (
+                    <div
+                        key={pulseTick}
+                        className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-1.5 sm:gap-2.5 transition-all duration-500"
+                    >
+                        {products.map((item) => {
+                            const isFeatured = Boolean(item.is_paid_boost);
+                            return (
+                                <div
+                                    key={item.product_id}
+                                    className={`group rounded-xl overflow-hidden transition duration-300 flex flex-col cursor-pointer ${
+                                        isFeatured
+                                            ? 'col-span-2 bg-gradient-to-br from-amber-50 to-orange-50 border-2 border-amber-400 shadow-md'
+                                            : 'col-span-1 bg-white border border-slate-200/80 shadow-xs hover:shadow-md'
+                                    }`}
+                                >
+                                    <div className={`relative w-full bg-slate-100 overflow-hidden ${isFeatured ? 'aspect-[2/1]' : 'aspect-square'}`}>
+                                        <img
+                                            src={item.image_url}
+                                            alt={item.name}
+                                            loading="lazy"
+                                            className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                                        />
+                                        {isFeatured && (
+                                            <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 text-white text-[9px] font-black shadow flex items-center gap-0.5">
+                                                <Megaphone size={10} /> ร้านแนะนำ
+                                            </span>
+                                        )}
+                                        {item.discount_percent > 0 && (
+                                            <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-black shadow">
+                                                -{item.discount_percent}%
+                                            </span>
                                         )}
                                     </div>
-                                    <div className="flex items-center justify-between text-[9px] sm:text-[10px] text-slate-400">
-                                        <span className="flex items-center gap-0.5">
-                                            <Star size={10} className="fill-amber-400 text-amber-400" />
-                                            {item.rating || '5.0'}
-                                        </span>
-                                        <span className="truncate">ขายแล้ว {item.sold_count || 0}</span>
+                                    <div className="p-1.5 sm:p-2 flex-1 flex flex-col justify-between gap-1">
+                                        <h3 className="text-[11px] sm:text-xs font-bold text-slate-800 line-clamp-2 leading-tight">
+                                            {item.name}
+                                        </h3>
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-xs sm:text-sm font-black text-emerald-700">
+                                                ฿{Number(item.price || 0).toLocaleString()}
+                                            </span>
+                                            <span className="flex items-center gap-0.5 text-[9px] text-slate-400">
+                                                <Star size={10} className="fill-amber-400 text-amber-400" />
+                                                {item.rating || '5.0'}
+                                            </span>
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
+                            );
+                        })}
+                    </div>
+                )}
+            </div>
+
+            {/* โฆษณาเด้งแทรก (ตั้งค่าโดยแอดมิน / ร้านที่จ่ายเงิน ปิดเองได้และนับถอยหลังหายเอง) */}
+            {popupAd && (
+                <div className="fixed inset-0 z-[110] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="relative bg-white rounded-2xl max-w-xs w-full overflow-hidden shadow-2xl animate-bounce-once">
+                        <button
+                            onClick={() => setPopupAd(null)}
+                            className="absolute top-2 right-2 z-10 px-2 py-1 rounded-full bg-black/70 text-white text-[10px] font-bold flex items-center gap-1"
+                        >
+                            <span>ปิด ({popupCountdown}s)</span>
+                            <X size={12} />
+                        </button>
+                        <img src={popupAd.image_url} alt={popupAd.title} className="w-full h-48 object-cover" />
+                        <div className="p-3.5 space-y-1.5">
+                            <span className="inline-block px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-black">
+                                {popupAd.badge_text || 'โปรโมชั่นพิเศษ'}
+                            </span>
+                            <div className="font-extrabold text-sm text-slate-900">{popupAd.title}</div>
+                            {popupAd.subtitle && <p className="text-xs text-slate-600">{popupAd.subtitle}</p>}
                         </div>
-                    ))}
+                    </div>
                 </div>
             )}
 
@@ -262,6 +386,6 @@ export default function Shop() {
                 accountId={accountId}
                 onSuccess={() => checkMyShopStatus()}
             />
-        </div>
+        </Layout>
     );
 }
