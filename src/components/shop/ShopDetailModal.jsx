@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { uploadToR2, compressImageToBlob } from "../../utils/uploadToR2";
 import InAppNavigationMap from "./InAppNavigationMap";
+import ShopMenuList from "./ShopMenuList";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -386,7 +387,7 @@ export default function ShopDetailModal({ shop, accountId, userCoords, onClose }
                 </div>
               ) : (
                 <div className="text-center py-8 text-slate-400">
-                  ยังไม่มีรายการอาหาร/สินค้า
+                  <ShopMenuList shop={shop} />
                 </div>
               )}
             </div>
