@@ -21,6 +21,7 @@ const DAYS_OF_WEEK = [
   { id: "sat", label: "ส." },
   { id: "sun", label: "อา." },
 ];
+import { uploadToR2, compressImageToBlob } from '../../utils/uploadToR2';
 
 const TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
   const h = String(Math.floor(i / 2)).padStart(2, "0");
@@ -187,34 +188,20 @@ export default function ShopApplyModal({
     setSubmitting(true);
     try {
       let coverImageUrl = null;
-      if (coverFile) {
-        const fd = new FormData();
-        fd.append("image", coverFile);
-        fd.append("folder", "shops");
-        const upRes = await fetch(`${API_BASE}/api/upload-image`, {
-          method: "POST",
-          body: fd,
-        });
-        const upData = await upRes.json();
-        if (!upRes.ok || !upData.success)
-          throw new Error(upData.message || "อัปโหลดรูปปกร้านไม่สำเร็จ");
-        coverImageUrl = upData.imageUrl;
-      }
+            if (coverFile) {
+                const compressedCover = await compressImageToBlob(coverFile, { maxSide: 1200, quality: 0.8 });
+                coverImageUrl = await uploadToR2(compressedCover, 'shops/covers', 'shop-cover');
+            }
 
-      const galleryUrls = [];
-      for (const gf of galleryFiles) {
-        const gfd = new FormData();
-        gfd.append("image", gf);
-        gfd.append("folder", "shops/gallery");
-        const gRes = await fetch(`${API_BASE}/api/upload-image`, {
-          method: "POST",
-          body: gfd,
-        });
-        const gData = await gRes.json();
-        if (gRes.ok && gData.success && gData.imageUrl) {
-          galleryUrls.push(gData.imageUrl);
-        }
-      }
+            const galleryUrls = [];
+            for (const gf of galleryFiles) {
+                const compressedGallery = await compressImageToBlob(gf, { maxSide: 1200, quality: 0.78 });
+                const gUrl = await uploadToR2(compressedGallery, 'shops/gallery', 'shop-gallery');
+                if (gUrl) {
+                    galleryUrls.push(gUrl);
+                }
+            }
+
 
       const res = await fetch(`${API_BASE}/api/shops/apply`, {
         method: "POST",
