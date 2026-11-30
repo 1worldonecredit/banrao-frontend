@@ -135,8 +135,7 @@ export default function MyShopDashboard() {
       setUploadingCover(false);
     }
   };
-
-  // บันทึกการแก้ไขข้อมูลร้าน
+// บันทึกการแก้ไขข้อมูลร้าน
   const handleSaveShop = async (e) => {
     e.preventDefault();
     if (!shop) return;
@@ -152,7 +151,7 @@ export default function MyShopDashboard() {
           phone: shopForm.phone,
           address: shopForm.address,
           cover_image_url: shopForm.cover_image_url,
-         operating_hours: {
+          operating_hours: {
             ...(shop.operating_hours || {}),
             open_time: shopForm.open_time,
             close_time: shopForm.close_time,
@@ -163,9 +162,6 @@ export default function MyShopDashboard() {
           vat_registered: shopForm.vat_registered,
           tax_id: shopForm.tax_id,
           branch_name: shopForm.branch_name,
-          },
-          has_dine_in: shopForm.has_dine_in,
-          has_delivery: shopForm.has_delivery,
         }),
       });
       const data = await res.json();
