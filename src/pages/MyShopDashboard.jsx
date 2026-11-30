@@ -242,7 +242,7 @@ export default function MyShopDashboard() {
 
   return (
     <Layout>
-      <div className="max-w-4xl mx-auto p-3 sm:p-5 pb-24 space-y-4">
+      <div className="max-w-4xl mx-auto px-3 sm:px-5 pt-20 pb-24 space-y-4">
         {/* หัวข้อหน้า */}
         <div className="bg-gradient-to-r from-emerald-600 to-teal-700 text-white rounded-2xl p-4 shadow-md flex items-center justify-between">
           <div className="flex items-center gap-3">
