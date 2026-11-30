@@ -17,7 +17,6 @@ import {
   UserPlus,
   Utensils,
   Bike,
-
 } from "lucide-react";
 import Layout from "../components/Layout";
 import ShopApplyModal from "../components/shop/ShopApplyModal";
@@ -89,17 +88,16 @@ export default function Shop() {
   }, [accountId]);
 
   // วางเพิ่มในส่วน State ของ Shop.jsx
-// ดึงพิกัดแคชจาก localStorage มาเป็นค่าเริ่มต้นทันที (ไม่ต้องรอ GPS ก่อนยิง API)
+  // ดึงพิกัดแคชจาก localStorage มาเป็นค่าเริ่มต้นทันที (ไม่ต้องรอ GPS ก่อนยิง API)
   const [userCoords, setUserCoords] = useState(() => {
     try {
-      const cached = JSON.parse(localStorage.getItem("lastUserCoords") || "null");
+      const cached = JSON.parse(
+        localStorage.getItem("lastUserCoords") || "null",
+      );
       if (cached?.lat && cached?.lng) return cached;
     } catch {}
     return { lat: 16.264304, lng: 101.09745 };
   });
-
-
-
 
   const [radiusKm, setRadiusKm] = useState(5);
   const [nearbyShops, setNearbyShops] = useState([]);
@@ -131,15 +129,15 @@ export default function Shop() {
           () => {
             // ถ้ายังไม่ได้จริงๆ ให้ดึงพิกัดล่าสุดที่เคยบันทึกไว้มาใช้ก่อน
             const cached = JSON.parse(
-              localStorage.getItem("lastUserCoords") || "null"
+              localStorage.getItem("lastUserCoords") || "null",
             );
             if (cached?.lat && cached?.lng) setUserCoords(cached);
             setLocatingGps(false);
           },
-          { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+          { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
         );
       },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 },
     );
   }, []);
 
@@ -160,11 +158,13 @@ export default function Shop() {
       .catch(() => {});
   }, [userCoords, radiusKm, selectedTypeId]);
 
- useEffect(() => {
+  useEffect(() => {
     if (!accountId) {
       setShopStatus((p) => ({ ...p, loading: false }));
     } else {
-      fetch(`${API_BASE}/api/shops/my?account_id=${encodeURIComponent(accountId)}`)
+      fetch(
+        `${API_BASE}/api/shops/my?account_id=${encodeURIComponent(accountId)}`,
+      )
         .then((r) => r.json())
         .then((data) => {
           if (data.success) {
@@ -185,7 +185,9 @@ export default function Shop() {
       .then((d) => d.success && setShopTypes(d.items || []))
       .catch(() => {});
 
-    fetch(`${API_BASE}/api/shop/ads/active?account_id=${encodeURIComponent(accountId)}`)
+    fetch(
+      `${API_BASE}/api/shop/ads/active?account_id=${encodeURIComponent(accountId)}`,
+    )
       .then((r) => r.json())
       .then((d) => {
         if (d.success) {
@@ -199,7 +201,9 @@ export default function Shop() {
       .catch(() => {});
 
     if (accountId) {
-      fetch(`${API_BASE}/api/shop/user-context?account_id=${encodeURIComponent(accountId)}`)
+      fetch(
+        `${API_BASE}/api/shop/user-context?account_id=${encodeURIComponent(accountId)}`,
+      )
         .then((r) => r.json())
         .then((d) => d.success && setTodayKeywords(d.today_keywords || []))
         .catch(() => {});
@@ -460,130 +464,202 @@ export default function Shop() {
           </div>
         </div>
 
-                {/* การ์ดร้านค้าในพื้นที่ปัจจุบัน */}
-                {nearbyShops.length > 0 && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
-                        {nearbyShops.map((shop) => (
-                            <div
-                                key={shop.shop_id}
-                                onClick={() => setSelectedShop(shop)}
-                                className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition cursor-pointer flex flex-col"
-                            >
-                                <div className="relative aspect-[16/10] bg-slate-100">
-                                    <img
-                                        src={shop.cover_image_url || 'https://placehold.co/400x250?text=Shop'}
-                                        alt={shop.shop_name}
-                                        className="w-full h-full object-cover"
-                                    />
-                                    <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-bold">
-                                        {shop.shop_type_name}
-                                    </span>
-                                    <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
-                                        {shop.distance_km} กม.
-                                    </span>
-                                </div>
-                                <div className="p-2 flex-1 flex flex-col justify-between gap-1.5 text-xs">
-                                    <div>
-                                        <div className="font-extrabold text-slate-800 truncate">{shop.shop_name}</div>
-                                        <div className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5">
-                                            <Clock size={11} />
-                                            <span>
-                                                {shop.operating_hours?.open_time || '08:00'} - {shop.operating_hours?.close_time || '18:00'} น.
-                                            </span>
-                                        </div>
-                                        <div className="flex flex-wrap gap-1 mt-1">
-                                            {shop.has_dine_in && (
-                                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
-                                                    มีที่นั่งกิน
-                                                </span>
-                                            )}
-                                            {shop.has_delivery && (
-                                                <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[9px] font-bold">
-                                                    มีบริการส่ง
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <a
-                                        href={`https://www.google.com/maps/dir/?api=1&destination=${shop.lat},${shop.lng}`}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        onClick={(e) => e.stopPropagation()}
-                                        className="w-full py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-emerald-600 hover:text-white transition"
-                                    >
-                                        <MapPin size={12} /> ดูแผนที่ / นำทาง
-                                    </a>
-                                </div>
-                            </div>
-                        ))}
+        {/* การ์ดร้านค้าในพื้นที่ปัจจุบัน */}
+        {nearbyShops.length > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
+            {nearbyShops.map((shop) => (
+              <div
+                key={shop.shop_id}
+                onClick={() => setSelectedShop(shop)}
+                className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition cursor-pointer flex flex-col"
+              >
+                <div className="relative aspect-[16/10] bg-slate-100">
+                  <img
+                    src={
+                      shop.cover_image_url ||
+                      "https://placehold.co/400x250?text=Shop"
+                    }
+                    alt={shop.shop_name}
+                    className="w-full h-full object-cover"
+                  />
+                  <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-bold">
+                    {shop.shop_type_name}
+                  </span>
+                  <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
+                    {shop.distance_km} กม.
+                  </span>
+                </div>
+                <div className="p-2 flex-1 flex flex-col justify-between gap-1.5 text-xs">
+                  <div>
+                    <div className="font-extrabold text-slate-800 truncate">
+                      {shop.shop_name}
                     </div>
-                )}
+                    <div className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5">
+                      <Clock size={11} />
+                      <span>
+                        {shop.operating_hours?.open_time || "08:00"} -{" "}
+                        {shop.operating_hours?.close_time || "18:00"} น.
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {shop.has_dine_in && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                          มีที่นั่งกิน
+                        </span>
+                      )}
+                      {shop.has_delivery && (
+                        <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[9px] font-bold">
+                          มีบริการส่ง
+                        </span>
+                      )}
+                    </div>
 
-                {/* Modal รายละเอียดร้านค้า (คลิกที่การ์ดเพื่อดูรูปเพิ่มเติม + แผนที่) */}
-                {selectedShop && (
-                    <div className="fixed inset-0 z-[120] bg-black/65 backdrop-blur-xs flex items-center justify-center p-3">
-                        <div className="bg-white rounded-2xl max-w-md w-full max-h-[85vh] overflow-y-auto shadow-2xl">
-                            <div className="relative h-48 bg-slate-100">
-                                <img
-                                    src={selectedShop.cover_image_url || 'https://placehold.co/600x350?text=Shop'}
-                                    alt={selectedShop.shop_name}
-                                    className="w-full h-full object-cover"
-                                />
-                                <button
-                                    onClick={() => setSelectedShop(null)}
-                                    className="absolute top-2.5 right-2.5 p-1.5 rounded-full bg-black/60 text-white"
-                                >
-                                    <X size={18} />
-                                </button>
-                            </div>
-                            <div className="p-4 space-y-3 text-xs">
-                                <div>
-                                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                                        {selectedShop.shop_type_name}
-                                    </span>
-                                    <h3 className="font-black text-base text-slate-900 mt-1">{selectedShop.shop_name}</h3>
-                                    <p className="text-slate-600 mt-0.5">{selectedShop.address}</p>
-                                </div>
+                    {/* รูปโปรไฟล์ + ชื่อเจ้าของร้าน + จำนวนสินค้า */}
+                    <div className="flex items-center gap-2 pt-1.5 mt-1.5 border-t border-slate-100">
+                      <img
+                        src={
+                          shop.owner_profile_image_url ||
+                          `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                            shop.owner_name || "U",
+                          )}&background=10b981&color=fff&size=64`
+                        }
+                        alt={shop.owner_name}
+                        className="w-6 h-6 rounded-full object-cover border border-slate-200 shrink-0"
+                      />
+                      <span className="text-[11px] font-bold text-slate-700 truncate flex-1">
+                        {shop.owner_name || "เจ้าของร้านชุมชน"}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold shrink-0">
+                        สินค้า {shop.product_count || 0} รายการ
+                      </span>
+                    </div>
 
-                                <div className="flex flex-wrap gap-2 text-[11px]">
-                                    <span className="px-2 py-1 rounded-lg bg-slate-100 font-bold text-slate-700">
-                                        เวลาทำการ: {selectedShop.operating_hours?.open_time || '08:00'} - {selectedShop.operating_hours?.close_time || '18:00'} น.
-                                    </span>
-                                    {selectedShop.has_dine_in && (
-                                        <span className="px-2 py-1 rounded-lg bg-amber-100 font-bold text-amber-800">มีที่นั่งกิน</span>
-                                    )}
-                                    {selectedShop.has_delivery && (
-                                        <span className="px-2 py-1 rounded-lg bg-sky-100 font-bold text-sky-800">มีบริการส่ง</span>
-                                    )}
-                                </div>
-
-                                {Array.isArray(selectedShop.gallery_urls) && selectedShop.gallery_urls.length > 0 && (
-                                    <div>
-                                        <div className="font-bold text-slate-700 mb-1.5">รูปภาพเพิ่มเติม ({selectedShop.gallery_urls.length})</div>
-                                        <div className="grid grid-cols-3 gap-1.5">
-                                            {selectedShop.gallery_urls.map((url, idx) => (
-                                                <a key={idx} href={url} target="_blank" rel="noreferrer">
-                                                    <img src={url} alt="" className="w-full aspect-square object-cover rounded-lg border" />
-                                                </a>
-                                            ))}
-                                        </div>
-                                    </div>
-                                )}
-
-                                <a
-                                    href={`https://www.google.com/maps/dir/?api=1&destination=${selectedShop.lat},${selectedShop.lng}`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-700"
-                                >
-                                    <MapPin size={16} /> เปิดแผนที่และนำทาง (Google Maps)
-                                </a>
-                            </div>
+                    {/* แถบรูปแกลเลอรีเพิ่มเติม (ถ้ามี) */}
+                    {Array.isArray(shop.gallery_urls) &&
+                      shop.gallery_urls.length > 0 && (
+                        <div className="flex items-center gap-1 pt-1">
+                          {shop.gallery_urls.slice(0, 3).map((imgUrl, idx) => (
+                            <img
+                              key={idx}
+                              src={imgUrl}
+                              alt=""
+                              className="w-8 h-8 rounded-md object-cover border border-slate-200"
+                            />
+                          ))}
+                          {shop.gallery_urls.length > 3 && (
+                            <span className="w-8 h-8 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold flex items-center justify-center">
+                              +{shop.gallery_urls.length - 3}
+                            </span>
+                          )}
+                          
                         </div>
+                      )}
+                  </div>
+                  <a
+                    href={`https://www.google.com/maps/dir/?api=1&destination=${shop.lat},${shop.lng}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-full py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-emerald-600 hover:text-white transition"
+                  >
+                    <MapPin size={12} /> ดูแผนที่ / นำทาง
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Modal รายละเอียดร้านค้า (คลิกที่การ์ดเพื่อดูรูปเพิ่มเติม + แผนที่) */}
+        {selectedShop && (
+          <div className="fixed inset-0 z-[120] bg-black/65 backdrop-blur-xs flex items-center justify-center p-3">
+            <div className="bg-white rounded-2xl max-w-md w-full max-h-[85vh] overflow-y-auto shadow-2xl">
+              <div className="relative h-48 bg-slate-100">
+                <img
+                  src={
+                    selectedShop.cover_image_url ||
+                    "https://placehold.co/600x350?text=Shop"
+                  }
+                  alt={selectedShop.shop_name}
+                  className="w-full h-full object-cover"
+                />
+                <button
+                  onClick={() => setSelectedShop(null)}
+                  className="absolute top-2.5 right-2.5 p-1.5 rounded-full bg-black/60 text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="p-4 space-y-3 text-xs">
+                <div>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                    {selectedShop.shop_type_name}
+                  </span>
+                  <h3 className="font-black text-base text-slate-900 mt-1">
+                    {selectedShop.shop_name}
+                  </h3>
+                  <p className="text-slate-600 mt-0.5">
+                    {selectedShop.address}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  <span className="px-2 py-1 rounded-lg bg-slate-100 font-bold text-slate-700">
+                    เวลาทำการ:{" "}
+                    {selectedShop.operating_hours?.open_time || "08:00"} -{" "}
+                    {selectedShop.operating_hours?.close_time || "18:00"} น.
+                  </span>
+                  {selectedShop.has_dine_in && (
+                    <span className="px-2 py-1 rounded-lg bg-amber-100 font-bold text-amber-800">
+                      มีที่นั่งกิน
+                    </span>
+                  )}
+                  {selectedShop.has_delivery && (
+                    <span className="px-2 py-1 rounded-lg bg-sky-100 font-bold text-sky-800">
+                      มีบริการส่ง
+                    </span>
+                  )}
+                </div>
+
+                {Array.isArray(selectedShop.gallery_urls) &&
+                  selectedShop.gallery_urls.length > 0 && (
+                    <div>
+                      <div className="font-bold text-slate-700 mb-1.5">
+                        รูปภาพเพิ่มเติม ({selectedShop.gallery_urls.length})
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {selectedShop.gallery_urls.map((url, idx) => (
+                          <a
+                            key={idx}
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <img
+                              src={url}
+                              alt=""
+                              className="w-full aspect-square object-cover rounded-lg border"
+                            />
+                          </a>
+                        ))}
+                      </div>
                     </div>
-                )}
-                
-       {/* 5. แยกแท็บ "ใกล้ฉัน 5 กม." ออกจากแท็บสินค้าอื่นๆ อย่างสะอาดตา */}
+                  )}
+
+                <a
+                  href={`https://www.google.com/maps/dir/?api=1&destination=${selectedShop.lat},${selectedShop.lng}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-700"
+                >
+                  <MapPin size={16} /> เปิดแผนที่และนำทาง (Google Maps)
+                </a>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 5. แยกแท็บ "ใกล้ฉัน 5 กม." ออกจากแท็บสินค้าอื่นๆ อย่างสะอาดตา */}
         {activeTab === "NEARBY" ? (
           <div className="space-y-3">
             {/* แถบพิกัดพื้นที่ปัจจุบัน */}
@@ -636,7 +712,10 @@ export default function Shop() {
                   >
                     <div className="relative aspect-[16/10] bg-slate-100">
                       <img
-                        src={shop.cover_image_url || "https://placehold.co/400x250?text=Shop"}
+                        src={
+                          shop.cover_image_url ||
+                          "https://placehold.co/400x250?text=Shop"
+                        }
                         alt={shop.shop_name}
                         className="w-full h-full object-cover"
                       />
@@ -644,14 +723,18 @@ export default function Shop() {
                         {shop.shop_type_name}
                       </span>
                       <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[9px] font-black flex items-center gap-0.5">
-                        <Star size={9} className="fill-slate-900" /> {shop.avg_rating || "0.0"}
+                        <Star size={9} className="fill-slate-900" />{" "}
+                        {shop.avg_rating || "0.0"}
                       </span>
                       <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-bold">
                         {shop.distance_km} กม.
                       </span>
                       {/* รูป Profile เจ้าของร้าน */}
                       <img
-                        src={shop.owner_profile_image_url || "https://placehold.co/80x80?text=O"}
+                        src={
+                          shop.owner_profile_image_url ||
+                          "https://placehold.co/80x80?text=O"
+                        }
                         alt={shop.owner_name}
                         className="absolute bottom-1.5 left-1.5 w-8 h-8 rounded-full object-cover border-2 border-white shadow bg-white"
                       />
@@ -659,14 +742,22 @@ export default function Shop() {
 
                     <div className="p-2 flex-1 flex flex-col justify-between gap-1.5 text-xs">
                       <div>
-                        <div className="font-extrabold text-slate-800 truncate">{shop.shop_name}</div>
+                        <div className="font-extrabold text-slate-800 truncate">
+                          {shop.shop_name}
+                        </div>
                         <div className="flex items-center justify-between text-[10px] text-slate-500 mt-0.5">
                           <span className="flex items-center gap-0.5">
-                            <Clock size={10} /> {shop.operating_hours?.open_time || "08:00"}-{shop.operating_hours?.close_time || "18:00"}
+                            <Clock size={10} />{" "}
+                            {shop.operating_hours?.open_time || "08:00"}-
+                            {shop.operating_hours?.close_time || "18:00"}
                           </span>
                           <span className="flex items-center gap-1.5 font-bold">
-                            <span className="flex items-center gap-0.5 text-rose-500"><Heart size={10} /> {shop.like_count || 0}</span>
-                            <span className="flex items-center gap-0.5 text-emerald-600"><UserPlus size={10} /> {shop.follower_count || 0}</span>
+                            <span className="flex items-center gap-0.5 text-rose-500">
+                              <Heart size={10} /> {shop.like_count || 0}
+                            </span>
+                            <span className="flex items-center gap-0.5 text-emerald-600">
+                              <UserPlus size={10} /> {shop.follower_count || 0}
+                            </span>
                           </span>
                         </div>
                       </div>
@@ -717,7 +808,9 @@ export default function Shop() {
                       : "col-span-1 bg-white border border-slate-200/80 shadow-xs hover:shadow-md"
                   }`}
                 >
-                  <div className={`relative w-full bg-slate-100 overflow-hidden ${isFeatured ? "aspect-[2/1]" : "aspect-square"}`}>
+                  <div
+                    className={`relative w-full bg-slate-100 overflow-hidden ${isFeatured ? "aspect-[2/1]" : "aspect-square"}`}
+                  >
                     <img
                       src={item.image_url}
                       alt={item.name}
@@ -744,7 +837,10 @@ export default function Shop() {
                         ฿{Number(item.price || 0).toLocaleString()}
                       </span>
                       <span className="flex items-center gap-0.5 text-[9px] text-slate-400">
-                        <Star size={10} className="fill-amber-400 text-amber-400" />
+                        <Star
+                          size={10}
+                          className="fill-amber-400 text-amber-400"
+                        />
                         {item.rating || "5.0"}
                       </span>
                     </div>
@@ -755,7 +851,7 @@ export default function Shop() {
           </div>
         )}
       </div>
-          {/* แผนที่ดาวเทียมเต็มจอสำหรับแท็บ "ใกล้ฉัน 5 กม." */}
+      {/* แผนที่ดาวเทียมเต็มจอสำหรับแท็บ "ใกล้ฉัน 5 กม." */}
       {activeTab === "NEARBY" && (
         <NearbyShopsMap
           shops={nearbyShops}
@@ -781,7 +877,6 @@ export default function Shop() {
           onClose={() => setSelectedShop(null)}
         />
       )}
-
 
       {/* โฆษณาเด้งแทรก (ตั้งค่าโดยแอดมิน / ร้านที่จ่ายเงิน ปิดเองได้และนับถอยหลังหายเอง) */}
       {popupAd && (
