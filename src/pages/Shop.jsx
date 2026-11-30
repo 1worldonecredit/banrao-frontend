@@ -13,10 +13,16 @@ import {
   X,
   Megaphone,
   Zap,
+  Heart,
+  UserPlus,
+  Utensils,
+  Bike,
+
 } from "lucide-react";
 import Layout from "../components/Layout";
 import ShopApplyModal from "../components/shop/ShopApplyModal";
 import ShopDetailModal from "../components/shop/ShopDetailModal";
+import NearbyShopsMap from "../components/shop/NearbyShopsMap";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -724,15 +730,33 @@ export default function Shop() {
           </div>
         )}
       </div>
+          {/* แผนที่ดาวเทียมเต็มจอสำหรับแท็บ "ใกล้ฉัน 5 กม." */}
+      {activeTab === "NEARBY" && (
+        <NearbyShopsMap
+          shops={nearbyShops}
+          userCoords={userCoords}
+          radiusKm={radiusKm}
+          onRadiusChange={setRadiusKm}
+          shopTypes={shopTypes}
+          selectedTypeId={selectedTypeId}
+          onSelectType={setSelectedTypeId}
+          locatingGps={locatingGps}
+          onRefreshGps={refreshCurrentLocation}
+          onSelectShop={(shop) => setSelectedShop(shop)}
+          onClose={() => setActiveTab("RECOMMENDED")}
+        />
+      )}
 
       {/* Popup รายละเอียดร้านค้า (เมนู+GP, โพสต์กิจกรรม+คอมเม้นต์, ดาว 4 ด้าน, แผนที่ในแอป) */}
       {selectedShop && (
         <ShopDetailModal
           shop={selectedShop}
           accountId={accountId}
+          userCoords={userCoords}
           onClose={() => setSelectedShop(null)}
         />
       )}
+
 
       {/* โฆษณาเด้งแทรก (ตั้งค่าโดยแอดมิน / ร้านที่จ่ายเงิน ปิดเองได้และนับถอยหลังหายเอง) */}
       {popupAd && (
