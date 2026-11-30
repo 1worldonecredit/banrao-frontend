@@ -19,6 +19,22 @@ import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
+// ตัวเลือกเวลา 24 ชม. แบบไทย (00:00 น. - 23:30 น.)
+const THAI_TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
+  const h = String(Math.floor(i / 2)).padStart(2, "0");
+  const m = i % 2 === 0 ? "00" : "30";
+  return `${h}:${m}`;
+});
+
+const WEEKDAYS = [
+  { id: "MON", label: "หยุด จ." },
+  { id: "TUE", label: "หยุด อ." },
+  { id: "WED", label: "หยุด พ." },
+  { id: "THU", label: "หยุด พฤ." },
+  { id: "FRI", label: "หยุด ศ." },
+  { id: "SAT", label: "หยุด ส." },
+  { id: "SUN", label: "หยุด อา." },
+];
 export default function MyShopDashboard() {
   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
   const accountId = userData.account_id || userData.id || "";
@@ -29,7 +45,7 @@ export default function MyShopDashboard() {
   const [products, setProducts] = useState([]);
 
   // ฟอร์มแก้ไขร้านค้า
-  const [shopForm, setShopForm] = useState({
+ const [shopForm, setShopForm] = useState({
     shop_name: "",
     description: "",
     phone: "",
@@ -37,8 +53,12 @@ export default function MyShopDashboard() {
     cover_image_url: "",
     open_time: "08:00",
     close_time: "18:00",
+    closed_days: [],
     has_dine_in: true,
     has_delivery: true,
+    vat_registered: false,
+    tax_id: "",
+    branch_name: "",
   });
   const [savingShop, setSavingShop] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
@@ -71,7 +91,7 @@ export default function MyShopDashboard() {
       if (data.success && data.shop) {
         setShop(data.shop);
         setProducts(data.products || []);
-        setShopForm({
+       setShopForm({
           shop_name: data.shop.shop_name || "",
           description: data.shop.description || "",
           phone: data.shop.phone || "",
@@ -79,8 +99,14 @@ export default function MyShopDashboard() {
           cover_image_url: data.shop.cover_image_url || "",
           open_time: data.shop.operating_hours?.open_time || "08:00",
           close_time: data.shop.operating_hours?.close_time || "18:00",
+          closed_days: Array.isArray(data.shop.operating_hours?.closed_days)
+            ? data.shop.operating_hours.closed_days
+            : [],
           has_dine_in: Boolean(data.shop.has_dine_in),
           has_delivery: Boolean(data.shop.has_delivery),
+          vat_registered: Boolean(data.shop.vat_registered),
+          tax_id: data.shop.tax_id || "",
+          branch_name: data.shop.branch_name || "",
         });
       }
     } catch (err) {
@@ -126,10 +152,17 @@ export default function MyShopDashboard() {
           phone: shopForm.phone,
           address: shopForm.address,
           cover_image_url: shopForm.cover_image_url,
-          operating_hours: {
+         operating_hours: {
             ...(shop.operating_hours || {}),
             open_time: shopForm.open_time,
             close_time: shopForm.close_time,
+            closed_days: shopForm.closed_days,
+          },
+          has_dine_in: shopForm.has_dine_in,
+          has_delivery: shopForm.has_delivery,
+          vat_registered: shopForm.vat_registered,
+          tax_id: shopForm.tax_id,
+          branch_name: shopForm.branch_name,
           },
           has_dine_in: shopForm.has_dine_in,
           has_delivery: shopForm.has_delivery,
@@ -353,23 +386,108 @@ export default function MyShopDashboard() {
                       className="w-full px-3 py-2 rounded-xl border border-slate-300"
                     />
                   </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">เวลาเปิด</label>
-                    <input
-                      type="time"
-                      value={shopForm.open_time}
-                      onChange={(e) => setShopForm({ ...shopForm, open_time: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                    />
+                        {/* เวลาเปิด-ปิดแบบไทย (24 ชม.) + วันหยุด */}
+                  <div className="sm:col-span-2 p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
+                    <div className="font-bold text-slate-800">เวลาทำการและวันหยุด</div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-bold text-slate-600 mb-1">เวลาเปิด</label>
+                        <select
+                          value={shopForm.open_time}
+                          onChange={(e) => setShopForm({ ...shopForm, open_time: e.target.value })}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"
+                        >
+                          {THAI_TIME_OPTIONS.map((t) => (
+                            <option key={t} value={t}>
+                              {t} น.
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 mb-1">เวลาปิด</label>
+                        <select
+                          value={shopForm.close_time}
+                          onChange={(e) => setShopForm({ ...shopForm, close_time: e.target.value })}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"
+                        >
+                          {THAI_TIME_OPTIONS.map((t) => (
+                            <option key={t} value={t}>
+                              {t} น.
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {WEEKDAYS.map((day) => {
+                        const isClosed = shopForm.closed_days.includes(day.id);
+                        return (
+                          <button
+                            key={day.id}
+                            type="button"
+                            onClick={() =>
+                              setShopForm((prev) => ({
+                                ...prev,
+                                closed_days: isClosed
+                                  ? prev.closed_days.filter((d) => d !== day.id)
+                                  : [...prev.closed_days, day.id],
+                              }))
+                            }
+                            className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition ${
+                              isClosed
+                                ? "bg-rose-600 text-white border-rose-600"
+                                : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100"
+                            }`}
+                          >
+                            {day.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">เวลาปิด</label>
-                    <input
-                      type="time"
-                      value={shopForm.close_time}
-                      onChange={(e) => setShopForm({ ...shopForm, close_time: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                    />
+
+                  {/* ข้อมูลภาษีมูลค่าเพิ่ม (VAT 7%) */}
+                  <div className="sm:col-span-2 p-3 rounded-xl border border-slate-200 space-y-2.5">
+                    <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={shopForm.vat_registered}
+                        onChange={(e) =>
+                          setShopForm({ ...shopForm, vat_registered: e.target.checked })
+                        }
+                      />
+                      จดทะเบียนภาษีมูลค่าเพิ่ม (ออกใบกำกับภาษี VAT 7%)
+                    </label>
+                    {shopForm.vat_registered && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                        <div>
+                          <label className="block font-bold text-slate-600 mb-1">
+                            เลขประจำตัวผู้เสียภาษี
+                          </label>
+                          <input
+                            type="text"
+                            value={shopForm.tax_id}
+                            onChange={(e) => setShopForm({ ...shopForm, tax_id: e.target.value })}
+                            placeholder="13 หลัก"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-600 mb-1">ชื่อสาขา</label>
+                          <input
+                            type="text"
+                            value={shopForm.branch_name}
+                            onChange={(e) =>
+                              setShopForm({ ...shopForm, branch_name: e.target.value })
+                            }
+                            placeholder="สำนักงานใหญ่"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div className="sm:col-span-2">
                     <label className="block font-bold text-slate-700 mb-1">คำอธิบายร้าน</label>
