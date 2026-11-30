@@ -89,7 +89,18 @@ export default function Shop() {
   }, [accountId]);
 
   // วางเพิ่มในส่วน State ของ Shop.jsx
-  const [userCoords, setUserCoords] = useState(null);
+// ดึงพิกัดแคชจาก localStorage มาเป็นค่าเริ่มต้นทันที (ไม่ต้องรอ GPS ก่อนยิง API)
+  const [userCoords, setUserCoords] = useState(() => {
+    try {
+      const cached = JSON.parse(localStorage.getItem("lastUserCoords") || "null");
+      if (cached?.lat && cached?.lng) return cached;
+    } catch {}
+    return { lat: 16.264304, lng: 101.09745 };
+  });
+
+
+
+
   const [radiusKm, setRadiusKm] = useState(5);
   const [nearbyShops, setNearbyShops] = useState([]);
   const [locatingGps, setLocatingGps] = useState(false);
@@ -149,16 +160,32 @@ export default function Shop() {
       .catch(() => {});
   }, [userCoords, radiusKm, selectedTypeId]);
 
-  useEffect(() => {
-    checkMyShopStatus();
+ useEffect(() => {
+    if (!accountId) {
+      setShopStatus((p) => ({ ...p, loading: false }));
+    } else {
+      fetch(`${API_BASE}/api/shops/my?account_id=${encodeURIComponent(accountId)}`)
+        .then((r) => r.json())
+        .then((data) => {
+          if (data.success) {
+            setShopStatus({
+              loading: false,
+              has_approved_shop: Boolean(data.has_approved_shop),
+              has_pending_shop: Boolean(data.has_pending_shop),
+            });
+          } else {
+            setShopStatus((p) => ({ ...p, loading: false }));
+          }
+        })
+        .catch(() => setShopStatus((p) => ({ ...p, loading: false })));
+    }
+
     fetch(`${API_BASE}/api/shop-types`)
       .then((r) => r.json())
       .then((d) => d.success && setShopTypes(d.items || []))
       .catch(() => {});
 
-    fetch(
-      `${API_BASE}/api/shop/ads/active?account_id=${encodeURIComponent(accountId)}`,
-    )
+    fetch(`${API_BASE}/api/shop/ads/active?account_id=${encodeURIComponent(accountId)}`)
       .then((r) => r.json())
       .then((d) => {
         if (d.success) {
@@ -172,14 +199,12 @@ export default function Shop() {
       .catch(() => {});
 
     if (accountId) {
-      fetch(
-        `${API_BASE}/api/shop/user-context?account_id=${encodeURIComponent(accountId)}`,
-      )
+      fetch(`${API_BASE}/api/shop/user-context?account_id=${encodeURIComponent(accountId)}`)
         .then((r) => r.json())
         .then((d) => d.success && setTodayKeywords(d.today_keywords || []))
         .catch(() => {});
     }
-  }, [accountId, checkMyShopStatus]);
+  }, [accountId]);
 
   // สไลด์ข่าวส่วนลดอัตโนมัติทุก 5 วินาที
   useEffect(() => {
