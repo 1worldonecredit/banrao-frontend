@@ -9,6 +9,7 @@ import {
   Loader2,
   ShoppingCart,
 } from "lucide-react";
+import ShopCheckoutModal from "./ShopCheckoutModal";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -17,6 +18,8 @@ export default function ShopMenuList({ shop, onProceedCheckout }) {
   const [loading, setLoading] = useState(true);
   const [detailItem, setDetailItem] = useState(null);
   const [cart, setCart] = useState({}); // { [item_id]: { item, qty } }
+
+  const [showCheckout, setShowCheckout] = useState(false);
 
   useEffect(() => {
     if (!shop?.shop_id) return;
@@ -165,15 +168,7 @@ export default function ShopMenuList({ shop, onProceedCheckout }) {
         <div className="sticky bottom-0 left-0 right-0 pt-2 bg-white">
           <button
             type="button"
-            onClick={() => {
-              if (onProceedCheckout) {
-                onProceedCheckout(cartEntries, totalAmount);
-              } else {
-                alert(
-                  `เลือกสินค้าแล้ว ${totalQty} รายการ ยอดรวม ฿${totalAmount.toLocaleString()} (พร้อมเชื่อมต่อหน้าชำระเงิน Wallet ในเฟส 4)`
-                );
-              }
-            }}
+                onClick={() => setShowCheckout(true)}
             className="w-full py-3 px-4 rounded-xl bg-emerald-600 text-white font-extrabold text-xs flex items-center justify-between shadow-lg hover:bg-emerald-700"
           >
             <span className="flex items-center gap-2">
@@ -268,6 +263,19 @@ export default function ShopMenuList({ shop, onProceedCheckout }) {
             </div>
           </div>
         </div>
+      )}
+      {/* 👇 วางชุดนี้ลงตรงนี้ (หลังบรรทัด 266) 👇 */}
+      {showCheckout && (
+        <ShopCheckoutModal
+          shop={shop}
+          cartEntries={cartEntries}
+          onUpdateQty={updateQty}
+          onClose={() => setShowCheckout(false)}
+          onOrderSuccess={() => {
+            setCart({});
+            setShowCheckout(false);
+          }}
+        />
       )}
     </div>
   );
