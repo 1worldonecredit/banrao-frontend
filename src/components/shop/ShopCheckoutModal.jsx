@@ -1,4 +1,6 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import {
   ChevronLeft,
   MapPin,
@@ -13,9 +15,23 @@ import {
   MessageSquare,
   Loader2,
   CheckCircle2,
+  Clock,
+  Navigation,
 } from "lucide-react";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
+
+function calcDistanceKm(lat1, lng1, lat2, lng2) {
+  if (!lat1 || !lng1 || !lat2 || !lng2) return 0;
+  const R = 6371;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 export default function ShopCheckoutModal({
   shop,
@@ -26,12 +42,25 @@ export default function ShopCheckoutModal({
 }) {
   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
   const accountId = userData.account_id || userData.id || "";
-  const userFullName =
-    `${userData.first_name || ""} ${userData.last_name || ""}`.trim() ||
-    userData.username_phone ||
-    "ลูกค้า Banrao";
-  const userPhone = userData.username_phone || userData.phone || "";
-  const walletBalance = Number(userData.wallet_balance || 0);
+  const cachedCoords = JSON.parse(localStorage.getItem("lastUserCoords") || "null");
+
+  const [loadingCtx, setLoadingCtx] = useState(true);
+  const [feeSettings, setFeeSettings] = useState({
+    buyer_service_fee: 0,
+    delivery_base_fee: 10,
+    delivery_per_km_fee: 10,
+    sla_accept_minutes: 5,
+    sla_prep_minutes: 15,
+    sla_pack_minutes: 5,
+  });
+  const [buyerInfo, setBuyerInfo] = useState({
+    full_name:
+      `${userData.first_name || ""} ${userData.last_name || ""}`.trim() ||
+      userData.username_phone ||
+      "ลูกค้า Banrao",
+    phone: userData.username_phone || userData.phone || "",
+    wallet_balance: Number(userData.wallet_balance || 0),
+  });
 
   // เช็กว่าสินค้าในตะกร้ารองรับวิธีรับแบบไหนบ้าง
   const canDelivery = cartEntries.every((c) => c.item.allow_delivery !== false);
@@ -48,41 +77,188 @@ export default function ShopCheckoutModal({
   const [deliveryAddress, setDeliveryAddress] = useState(
     userData.address || shop?.address || ""
   );
+  const [deliveryPin, setDeliveryPin] = useState({
+    lat: Number(cachedCoords?.lat || shop?.lat || 16.4189),
+    lng: Number(cachedCoords?.lng || shop?.lng || 101.1551),
+  });
   const [buyerNote, setBuyerNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  // คำนวณยอดรวม + ค่าจัดส่ง (10 บาท/กม. ขั้นต่ำ 10 บาท เฉพาะกรณีจัดส่ง)
-  const { totalQty, subtotal, deliveryFee, grandTotal } = useMemo(() => {
+  // Refs สำหรับแผนที่ปักหมุดจุดจัดส่ง
+  const mapElRef = useRef(null);
+  const mapRef = useRef(null);
+  const markerRef = useRef(null);
+
+  // ดึงข้อมูลผู้ซื้อจริง + ยอด Wallet สด + ค่าบริการกลาง
+  useEffect(() => {
+    if (!accountId) return setLoadingCtx(false);
+    setLoadingCtx(true);
+    fetch(
+      `${API_BASE}/api/shops/checkout-context?account_id=${encodeURIComponent(accountId)}`
+    )
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success) {
+          if (d.fee_settings) setFeeSettings(d.fee_settings);
+          if (d.buyer) setBuyerInfo(d.buyer);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoadingCtx(false));
+  }, [accountId]);
+
+  // สร้างแผนที่ดาวเทียมปักหมุดจุดจัดส่ง (เฉพาะเมื่อเลือกจัดส่ง)
+  useEffect(() => {
+    if (fulfillmentType !== "DELIVERY" || !mapElRef.current) {
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+        markerRef.current = null;
+      }
+      return;
+    }
+
+    if (!mapRef.current) {
+      const map = L.map(mapElRef.current, {
+        center: [deliveryPin.lat, deliveryPin.lng],
+        zoom: 16,
+        zoomControl: true,
+      });
+
+      L.tileLayer("https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", {
+        maxZoom: 20,
+        attribution: "Google Satellite",
+      }).addTo(map);
+
+      // หมุดตำแหน่งร้านค้า (สีเขียว)
+      if (shop?.lat && shop?.lng) {
+        L.circleMarker([Number(shop.lat), Number(shop.lng)], {
+          radius: 7,
+          color: "#ffffff",
+          weight: 2,
+          fillColor: "#10b981",
+          fillOpacity: 1,
+        })
+          .bindTooltip(`ร้าน: ${shop.shop_name}`, { direction: "top" })
+          .addTo(map);
+      }
+
+      // หมุดจุดจัดส่งของผู้ซื้อ (ลากได้)
+      const marker = L.marker([deliveryPin.lat, deliveryPin.lng], {
+        draggable: true,
+      }).addTo(map);
+
+      marker.on("dragend", () => {
+        const pos = marker.getLatLng();
+        setDeliveryPin({
+          lat: Number(pos.lat.toFixed(6)),
+          lng: Number(pos.lng.toFixed(6)),
+        });
+      });
+
+      map.on("click", (e) => {
+        marker.setLatLng([e.latlng.lat, e.latlng.lng]);
+        setDeliveryPin({
+          lat: Number(e.latlng.lat.toFixed(6)),
+          lng: Number(e.latlng.lng.toFixed(6)),
+        });
+      });
+
+      mapRef.current = map;
+      markerRef.current = marker;
+
+      setTimeout(() => map.invalidateSize(), 200);
+    }
+
+    return () => {
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+        markerRef.current = null;
+      }
+    };
+  }, [fulfillmentType]);
+
+  // คำนวณระยะทางจริง, ค่าส่ง, ค่าบริการระบบ และเวลาคาดว่าจะได้รับ
+  const {
+    totalQty,
+    subtotal,
+    distanceKm,
+    deliveryFee,
+    buyerServiceFee,
+    grandTotal,
+    estTravelMin,
+    estTotalMin,
+  } = useMemo(() => {
     const qty = cartEntries.reduce((s, c) => s + c.qty, 0);
     const sub = cartEntries.reduce(
       (s, c) => s + Number(c.item.price || 0) * c.qty,
       0
     );
-    const distKm = Number(shop?.distance_km || 0);
-    const fee =
-      fulfillmentType === "DELIVERY"
-        ? Math.max(10, Math.ceil(distKm) * 10)
+    const dist =
+      fulfillmentType === "DELIVERY" && shop?.lat && shop?.lng
+        ? calcDistanceKm(
+            Number(shop.lat),
+            Number(shop.lng),
+            deliveryPin.lat,
+            deliveryPin.lng
+          )
         : 0;
+    const baseFee = Number(feeSettings.delivery_base_fee || 10);
+    const perKmFee = Number(feeSettings.delivery_per_km_fee || 10);
+    const dFee =
+      fulfillmentType === "DELIVERY"
+        ? Math.max(baseFee, Math.ceil(dist) * perKmFee)
+        : 0;
+    const srvFee = Number(feeSettings.buyer_service_fee || 0);
+    const travelMin =
+      fulfillmentType === "DELIVERY"
+        ? Math.max(5, Math.ceil((dist / 30) * 60) + 5)
+        : 0;
+    const prepPackMin =
+      Number(feeSettings.sla_prep_minutes || 15) +
+      Number(feeSettings.sla_pack_minutes || 5);
+
     return {
       totalQty: qty,
       subtotal: sub,
-      deliveryFee: fee,
-      grandTotal: sub + fee,
+      distanceKm: Number(dist.toFixed(2)),
+      deliveryFee: dFee,
+      buyerServiceFee: srvFee,
+      grandTotal: sub + dFee + srvFee,
+      estTravelMin: travelMin,
+      estTotalMin: prepPackMin + travelMin,
     };
-  }, [cartEntries, fulfillmentType, shop?.distance_km]);
+  }, [cartEntries, fulfillmentType, shop?.lat, shop?.lng, deliveryPin, feeSettings]);
+
+  const insufficientBalance = !loadingCtx && buyerInfo.wallet_balance < grandTotal;
+
+  const handleUseCurrentGPS = () => {
+    if (!navigator.geolocation) return alert("อุปกรณ์นี้ไม่รองรับ GPS");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setDeliveryPin({ lat, lng });
+        markerRef.current?.setLatLng([lat, lng]);
+        mapRef.current?.setView([lat, lng], 17);
+      },
+      () => alert("ไม่สามารถดึงพิกัด GPS ปัจจุบันได้"),
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
 
   const handleConfirmOrder = async () => {
     if (cartEntries.length === 0) return;
     if (fulfillmentType === "DELIVERY" && !deliveryAddress.trim()) {
       return alert("กรุณาระบุที่อยู่สำหรับจัดส่ง");
     }
+    if (insufficientBalance) {
+      return alert("ยอดเงินในกระเป๋าไม่เพียงพอ กรุณาเติมเงินก่อนสั่งซื้อ");
+    }
 
     setSubmitting(true);
     try {
-      const lastCoords = JSON.parse(
-        localStorage.getItem("lastUserCoords") || "null"
-      );
-
       const res = await fetch(`${API_BASE}/api/shops/orders/checkout`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -92,14 +268,12 @@ export default function ShopCheckoutModal({
           fulfillment_type: fulfillmentType,
           delivery_address:
             fulfillmentType === "DELIVERY" ? deliveryAddress.trim() : null,
-          delivery_lat: lastCoords?.lat || null,
-          delivery_lng: lastCoords?.lng || null,
+          delivery_lat: fulfillmentType === "DELIVERY" ? deliveryPin.lat : null,
+          delivery_lng: fulfillmentType === "DELIVERY" ? deliveryPin.lng : null,
           buyer_note: buyerNote.trim(),
-          delivery_fee: deliveryFee,
           items: cartEntries.map((c) => ({
             item_id: c.item.item_id,
             item_name: c.item.item_name,
-            unit_price: Number(c.item.price),
             quantity: c.qty,
           })),
         }),
@@ -110,7 +284,19 @@ export default function ShopCheckoutModal({
         throw new Error(data.message || "ส่งคำสั่งซื้อไม่สำเร็จ");
       }
 
-      alert(`สั่งซื้อสำเร็จ! เลขที่ออเดอร์ ${data.order?.order_no || ""}`);
+      // อัปเดตยอดเงินใน localStorage ให้แถบด้านบนอัปเดตตาม
+      if (typeof data.wallet_balance === "number") {
+        localStorage.setItem(
+          "userData",
+          JSON.stringify({ ...userData, wallet_balance: data.wallet_balance })
+        );
+      }
+
+      alert(
+        `สั่งซื้อสำเร็จ!\nเลขที่ออเดอร์: ${data.order?.order_no}\nคิวของคุณ: คิวที่ #${data.order?.queue_number}\nพักเงินกลางแล้ว ฿${Number(
+          data.order?.total_amount
+        ).toLocaleString()} (รอร้านกดรับภายใน ${feeSettings.sla_accept_minutes || 5} นาที)`
+      );
       onOrderSuccess?.(data.order);
     } catch (err) {
       alert(err.message);
@@ -123,7 +309,7 @@ export default function ShopCheckoutModal({
 
   return (
     <div className="fixed inset-0 z-[140] bg-slate-100 flex flex-col max-w-md mx-auto shadow-2xl">
-      {/* 1. Header แบบ TikTok Shop */}
+      {/* 1. Header */}
       <div className="bg-white px-3 py-3 border-b border-slate-200 flex items-center gap-2 shrink-0">
         <button
           type="button"
@@ -135,14 +321,14 @@ export default function ShopCheckoutModal({
         <div className="flex-1 text-center pr-8">
           <div className="font-black text-slate-900 text-sm">สรุปคำสั่งซื้อ</div>
           <div className="text-[10px] text-emerald-600 font-bold">
-            คุ้มครองเงินผ่านระบบกลาง Banrao Escrow
+            พักเงินผ่านระบบกลาง Banrao Escrow • ปลอดภัย 100%
           </div>
         </div>
       </div>
 
       {/* เนื้อหาเลื่อนได้ */}
       <div className="flex-1 overflow-y-auto space-y-2.5 pb-28">
-        {/* 2. เลือกรูปแบบการรับสินค้า */}
+        {/* 2. เลือกรูปแบบการรับสินค้า + ข้อมูลผู้ซื้อ + แผนที่ปักหมุด */}
         <div className="bg-white p-3.5 space-y-2.5">
           <div className="text-xs font-extrabold text-slate-800">
             เลือกรูปแบบการรับสินค้า
@@ -189,26 +375,70 @@ export default function ShopCheckoutModal({
             )}
           </div>
 
-          {/* ที่อยู่จัดส่ง (แสดงเมื่อเลือกจัดส่ง) */}
-          {fulfillmentType === "DELIVERY" && (
-            <div className="pt-2 space-y-1.5">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+          {/* ข้อมูลผู้สั่งซื้อจริง */}
+          <div className="pt-2 border-t border-slate-100 space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center gap-1.5 font-extrabold text-slate-800">
                 <MapPin size={14} className="text-rose-500 shrink-0" />
-                <span>
-                  {userFullName} {userPhone ? `(${userPhone})` : ""}
-                </span>
+                <span>{buyerInfo.full_name}</span>
               </div>
-              <textarea
-                rows={2}
-                value={deliveryAddress}
-                onChange={(e) => setDeliveryAddress(e.target.value)}
-                placeholder="ระบุบ้านเลขที่ หมู่ ตำบล จุดสังเกตสำหรับคนส่ง..."
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-emerald-500"
-              />
+              <span className="text-[11px] text-slate-500 font-bold">
+                {buyerInfo.phone}
+              </span>
             </div>
-          )}
+
+            {fulfillmentType === "DELIVERY" && (
+              <>
+                <textarea
+                  rows={2}
+                  value={deliveryAddress}
+                  onChange={(e) => setDeliveryAddress(e.target.value)}
+                  placeholder="ระบุบ้านเลขที่ หมู่ ตำบล จุดสังเกตสำหรับผู้ส่ง..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-emerald-500"
+                />
+
+                {/* แผนที่ดาวเทียมปักหมุดจุดจัดส่ง */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-slate-600">
+                      แตะหรือลากหมุดเพื่อระบุจุดจัดส่งจริง
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleUseCurrentGPS}
+                      className="inline-flex items-center gap-1 text-emerald-700 font-bold hover:underline"
+                    >
+                      <Navigation size={11} /> ใช้พิกัดปัจจุบัน
+                    </button>
+                  </div>
+                  <div
+                    ref={mapElRef}
+                    className="w-full h-40 rounded-xl overflow-hidden border border-slate-200 z-0"
+                  />
+                  <div className="flex items-center justify-between text-[10px] text-slate-500">
+                    <span>
+                      พิกัด: {deliveryPin.lat}, {deliveryPin.lng}
+                    </span>
+                    <span className="font-bold text-emerald-700">
+                      ระยะทาง {distanceKm} กม. • เดินทาง ~{estTravelMin} นาที
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
           {/* เส้นประสีสลับแบบ TikTok Shop */}
           <div className="h-1 w-full rounded-full bg-[repeating-linear-gradient(90deg,#10b981_0_16px,transparent_16px_22px,#f43f5e_22px_38px,transparent_38px_44px)] opacity-70" />
+        </div>
+
+        {/* แถบแจ้งเวลาประมาณการ (SLA) */}
+        <div className="bg-amber-50 border-y border-amber-200 px-3.5 py-2 flex items-center gap-2 text-[11px] text-amber-800 font-bold">
+          <Clock size={14} className="shrink-0 text-amber-600" />
+          <span>
+            คาดว่าจะได้รับภายใน ~{estTotalMin} นาที (ร้านรับออเดอร์ภายใน{" "}
+            {feeSettings.sla_accept_minutes || 5} นาที หากไม่รับคืนเงินอัตโนมัติ)
+          </span>
         </div>
 
         {/* 3. รายการสินค้าในตะกร้า */}
@@ -243,8 +473,8 @@ export default function ShopCheckoutModal({
                         {item.image_title}
                       </div>
                     )}
-                    <div className="inline-flex items-center gap-1 text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded mt-0.5 font-bold">
-                      <ShieldCheck size={11} /> คืนเงินอัตโนมัติหากร้านไม่รับออเดอร์
+                    <div className="inline-flex items-center gap-1 text-[10px] text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded mt-0.5 font-bold">
+                      <ShieldCheck size={11} /> ยืนยันรับ-ส่งด้วย QR + PIN
                     </div>
                   </div>
 
@@ -278,7 +508,6 @@ export default function ShopCheckoutModal({
             ))}
           </div>
 
-          {/* เพิ่มข้อความถึงร้าน */}
           <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
             <MessageSquare size={14} className="text-slate-400 shrink-0" />
             <input
@@ -291,7 +520,7 @@ export default function ShopCheckoutModal({
           </div>
         </div>
 
-        {/* 4. สรุปคำสั่งซื้อ (ตัวเลขชัดเจนแบบ TikTok) */}
+        {/* 4. สรุปคำสั่งซื้อ (แสดงทุกรายการราคาอย่างโปร่งใส) */}
         <div className="bg-white p-3.5 space-y-2 text-xs">
           <div className="font-black text-slate-900 text-sm mb-1">
             สรุปคำสั่งซื้อ
@@ -306,15 +535,23 @@ export default function ShopCheckoutModal({
             <span>
               ค่าจัดส่ง{" "}
               {fulfillmentType === "DELIVERY"
-                ? `(${shop?.distance_km || 0} กม.)`
+                ? `(${distanceKm} กม.)`
                 : "(รับเอง / กินที่ร้าน)"}
             </span>
             <span className="font-bold text-slate-900">
               ฿{deliveryFee.toLocaleString(undefined, { minimumFractionDigits: 2 })}
             </span>
           </div>
+          {buyerServiceFee > 0 && (
+            <div className="flex justify-between text-slate-600">
+              <span>ค่าบริการระบบ Banrao</span>
+              <span className="font-bold text-slate-900">
+                ฿{buyerServiceFee.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+              </span>
+            </div>
+          )}
           <div className="border-t border-slate-100 pt-2 flex justify-between items-center">
-            <span className="font-black text-slate-900 text-sm">ทั้งหมด</span>
+            <span className="font-black text-slate-900 text-sm">ยอดชำระทั้งหมด</span>
             <span className="font-black text-slate-900 text-base">
               ฿{grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
             </span>
@@ -333,22 +570,26 @@ export default function ShopCheckoutModal({
                 <div className="font-extrabold text-slate-900">
                   กระเป๋าเงิน Banrao Wallet
                 </div>
-                <div className="text-[11px] text-slate-500">
-                  หักเงินพักไว้ระบบกลาง • ปลอดภัย 100%
+                <div className="text-[11px] text-slate-600 font-bold">
+                  {loadingCtx
+                    ? "กำลังตรวจสอบยอดเงิน..."
+                    : `คงเหลือ ฿${buyerInfo.wallet_balance.toLocaleString(undefined, {
+                        minimumFractionDigits: 2,
+                      })}`}
                 </div>
               </div>
             </div>
             <CheckCircle2 size={20} className="text-emerald-600 shrink-0" />
           </div>
-          {walletBalance > 0 && walletBalance < grandTotal && (
+          {insufficientBalance && (
             <div className="text-[11px] text-rose-600 font-bold">
-              * ยอดเงินในกระเป๋าอาจไม่เพียงพอ (คงเหลือ ฿{walletBalance.toLocaleString()})
+              * ยอดเงินในกระเป๋าไม่เพียงพอสำหรับการสั่งซื้อครั้งนี้
             </div>
           )}
         </div>
       </div>
 
-      {/* 6. แถบปุ่มสั่งซื้อติดขอบล่างแบบ TikTok Shop */}
+      {/* 6. แถบปุ่มสั่งซื้อติดขอบล่าง */}
       <div className="bg-white border-t border-slate-200 px-4 py-3 space-y-2 shrink-0">
         <div className="flex items-center justify-between text-xs">
           <span className="font-bold text-slate-700">
@@ -360,12 +601,12 @@ export default function ShopCheckoutModal({
         </div>
         <button
           type="button"
-          disabled={submitting}
+          disabled={submitting || loadingCtx || insufficientBalance}
           onClick={handleConfirmOrder}
-          className="w-full py-3 rounded-full bg-rose-500 hover:bg-rose-600 text-white font-black text-sm flex items-center justify-center gap-2 shadow-md transition disabled:opacity-60"
+          className="w-full py-3 rounded-full bg-rose-500 hover:bg-rose-600 text-white font-black text-sm flex items-center justify-center gap-2 shadow-md transition disabled:opacity-50"
         >
           {submitting && <Loader2 size={16} className="animate-spin" />}
-          สั่งซื้อและชำระเงิน
+          {insufficientBalance ? "ยอดเงินในกระเป๋าไม่พอ" : "สั่งซื้อและพักเงินกลาง"}
         </button>
       </div>
     </div>
