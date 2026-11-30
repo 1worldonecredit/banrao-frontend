@@ -22,6 +22,7 @@ import Layout from "../components/Layout";
 import ShopApplyModal from "../components/shop/ShopApplyModal";
 import ShopDetailModal from "../components/shop/ShopDetailModal";
 import NearbyShopsMap from "../components/shop/NearbyShopsMap";
+import BuyerMyOrdersModal from "../components/shop/BuyerMyOrdersModal";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -42,6 +43,9 @@ const BENTO_GRADIENTS = [
 ];
 
 export default function Shop() {
+
+  const [showMyOrders, setShowMyOrders] = useState(false);
+const [activeOrderCount, setActiveOrderCount] = useState(0);
   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
   const accountId = userData.account_id || userData.id || "";
 
@@ -915,6 +919,28 @@ export default function Shop() {
         accountId={accountId}
         onSuccess={() => checkMyShopStatus()}
       />
+
+      {/* ปุ่มลอยดูออเดอร์ของฉันแบบเรียลไทม์ */}
+   <button
+     type="button"
+     onClick={() => setShowMyOrders(true)}
+     className="fixed bottom-20 right-4 z-40 px-4 py-3 rounded-full bg-slate-900 text-white font-extrabold text-xs shadow-xl flex items-center gap-2 hover:bg-slate-800 border-2 border-emerald-400"
+   >
+     <ShoppingBag size={16} className="text-emerald-400" />
+     ออเดอร์ของฉัน
+     {activeOrderCount > 0 && (
+       <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
+         {activeOrderCount}
+       </span>
+     )}
+   </button>
+
+   {showMyOrders && (
+     <BuyerMyOrdersModal
+       onClose={() => setShowMyOrders(false)}
+       onActiveCountChange={setActiveOrderCount}
+     />
+   )}
     </Layout>
   );
 }
