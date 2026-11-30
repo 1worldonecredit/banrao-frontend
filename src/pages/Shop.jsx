@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import Layout from "../components/Layout";
 import ShopApplyModal from "../components/shop/ShopApplyModal";
+import ShopDetailModal from "../components/shop/ShopDetailModal";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
