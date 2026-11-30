@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Clock,
   CheckCircle2,
@@ -16,6 +16,11 @@ import {
   QrCode,
   X,
   AlertTriangle,
+  Volume2,
+  VolumeX,
+  ChefHat,
+  PackageCheck,
+  Warehouse,
 } from "lucide-react";
 import { compressImageToBlob, uploadToR2 } from "../../utils/uploadToR2";
 
@@ -30,6 +35,38 @@ const STATUS_BADGE = {
   REJECTED: { label: "ร้านไม่รับ (คืนเงินแล้ว)", cls: "bg-rose-100 text-rose-700 border-rose-300" },
   CANCELLED: { label: "ลูกค้ายกเลิก", cls: "bg-slate-100 text-slate-500 border-slate-300" },
 };
+
+const DISPATCH_STATIONS = [
+  { id: "KITCHEN", label: "ส่งไปครัว", icon: ChefHat },
+  { id: "WAREHOUSE", label: "ส่งไปคลัง", icon: Warehouse },
+  { id: "PACKING", label: "ส่งไปแพ็ค", icon: PackageCheck },
+];
+
+// สร้างเสียงกระดิ่งแจ้งเตือนออเดอร์ใหม่ (ไม่ต้องใช้ไฟล์ MP3)
+function playOrderAlertSound() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const beep = (freq, start, dur) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
+      gain.gain.setValueAtTime(0.35, ctx.currentTime + start);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + start);
+      osc.stop(ctx.currentTime + start + dur);
+    };
+    beep(880, 0, 0.18);
+    beep(1174.66, 0.2, 0.28);
+    beep(1318.51, 0.45, 0.35);
+  } catch {
+    // ignore audio policy block until user interacts
+  }
+}
 
 function CountdownBadge({ deadlineAt, label }) {
   const [now, setNow] = useState(Date.now());
@@ -59,48 +96,93 @@ function CountdownBadge({ deadlineAt, label }) {
   );
 }
 
-export default function MerchantOrdersTab({ shop, accountId }) {
+export default function MerchantOrdersTab({ shop, accountId, onPendingCountChange }) {
   const todayThai = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
   const [selectedDate, setSelectedDate] = useState(todayThai);
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState(null);
   const [orders, setOrders] = useState([]);
 
+  // ตั้งค่าเรียลไทม์ + เสียงเตือน + พิมพ์อัตโนมัติ
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [autoPrint, setAutoPrint] = useState(true);
+  const [stationMap, setStationMap] = useState({}); // { [order_id]: 'KITCHEN' | 'WAREHOUSE' | 'PACKING' }
+  const seenPendingIdsRef = useRef(new Set());
+  const isFirstLoadRef = useRef(true);
+
   // State สำหรับรับ / ปฏิเสธ / แพ็ค / พิมพ์ใบปะหน้า
   const [prepMinMap, setPrepMinMap] = useState({});
   const [rejectModalOrder, setRejectModalOrder] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
-  const [packPhotos, setPackPhotos] = useState({}); // { [order_id]: { before, after } }
+  const [packPhotos, setPackPhotos] = useState({});
   const [uploadingKey, setUploadingKey] = useState("");
   const [busyOrderId, setBusyOrderId] = useState("");
   const [printOrder, setPrintOrder] = useState(null);
 
-  const loadOrders = useCallback(async () => {
-    if (!shop?.shop_id) return;
-    setLoading(true);
-    try {
-      const res = await fetch(
-        `${API_BASE}/api/merchant/shops/${shop.shop_id}/orders?date=${selectedDate}`
-      );
-      const data = await res.json();
-      if (data.success) {
-        setSummary(data.summary);
-        setOrders(data.orders || []);
+  const loadOrders = useCallback(
+    async (silent = false) => {
+      if (!shop?.shop_id) return;
+      if (!silent) setLoading(true);
+      try {
+        const res = await fetch(
+          `${API_BASE}/api/merchant/shops/${shop.shop_id}/orders?date=${selectedDate}`
+        );
+        const data = await res.json();
+        if (data.success) {
+          const fetchedOrders = data.orders || [];
+          setSummary(data.summary);
+          setOrders(fetchedOrders);
+
+          // นับจำนวนออเดอร์รอรับส่งกลับไปแสดงที่ Badge ด้านบน
+          const pendingOrders = fetchedOrders.filter((o) => o.status === "PENDING");
+          onPendingCountChange?.(pendingOrders.length);
+
+          // ตรวจจับออเดอร์ PENDING ใหม่เพื่อส่งเสียงแจ้งเตือน
+          let hasNewPending = false;
+          pendingOrders.forEach((o) => {
+            if (!seenPendingIdsRef.current.has(o.order_id)) {
+              seenPendingIdsRef.current.add(o.order_id);
+              if (!isFirstLoadRef.current) hasNewPending = true;
+            }
+          });
+          isFirstLoadRef.current = false;
+
+          if (hasNewPending && soundEnabled) {
+            playOrderAlertSound();
+          }
+        }
+      } catch (err) {
+        console.error("Load merchant orders error:", err);
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } catch (err) {
-      console.error("Load merchant orders error:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [shop?.shop_id, selectedDate]);
+    },
+    [shop?.shop_id, selectedDate, soundEnabled, onPendingCountChange]
+  );
 
+  // โหลดครั้งแรกเมื่อเปลี่ยนวัน
   useEffect(() => {
-    loadOrders();
-  }, [loadOrders]);
+    isFirstLoadRef.current = true;
+    seenPendingIdsRef.current = new Set();
+    loadOrders(false);
+  }, [selectedDate, shop?.shop_id]);
 
-  // กดรับออเดอร์
+  // ระบบเรียลไทม์: ดึงข้อมูลเบื้องหลังทุก 5 วินาที (เฉพาะเมื่อดูวันปัจจุบัน)
+  useEffect(() => {
+    if (selectedDate !== todayThai || !shop?.shop_id) return;
+    const timer = setInterval(() => {
+      loadOrders(true);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [selectedDate, todayThai, shop?.shop_id, loadOrders]);
+
+  // กดรับออเดอร์ → ส่งต่อไปครัว/คลัง/แพ็ค + พิมพ์อัตโนมัติทันที
   const handleAcceptOrder = async (order) => {
     setBusyOrderId(order.order_id);
+    const selectedStationId = stationMap[order.order_id] || "KITCHEN";
+    const stationLabel =
+      DISPATCH_STATIONS.find((s) => s.id === selectedStationId)?.label || "ส่งไปครัว";
+
     try {
       const prepMinutes = prepMinMap[order.order_id] || order.prep_minutes || 15;
       const res = await fetch(`${API_BASE}/api/merchant/orders/${order.order_id}/accept`, {
@@ -114,7 +196,22 @@ export default function MerchantOrdersTab({ shop, accountId }) {
       });
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
-      loadOrders();
+
+      await loadOrders(true);
+
+      // เปิดใบสั่งงาน/ใบปะหน้า QR และสั่งพิมพ์ทันทีถ้าเปิดพิมพ์อัตโนมัติไว้
+      const orderForPrint = {
+        ...order,
+        ...(data.order || {}),
+        items: order.items,
+        target_station_label: stationLabel,
+      };
+      setPrintOrder(orderForPrint);
+      if (autoPrint) {
+        setTimeout(() => {
+          window.print();
+        }, 450);
+      }
     } catch (err) {
       alert("รับออเดอร์ไม่สำเร็จ: " + err.message);
     } finally {
@@ -143,7 +240,7 @@ export default function MerchantOrdersTab({ shop, accountId }) {
       if (!data.success) throw new Error(data.message);
       setRejectModalOrder(null);
       setRejectReason("");
-      loadOrders();
+      loadOrders(true);
     } catch (err) {
       alert("ปฏิเสธออเดอร์ไม่สำเร็จ: " + err.message);
     } finally {
@@ -190,7 +287,7 @@ export default function MerchantOrdersTab({ shop, accountId }) {
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
       alert("ส่งงานเข้ากระดานรับงานเรียบร้อยแล้ว!");
-      loadOrders();
+      loadOrders(true);
     } catch (err) {
       alert(err.message);
     } finally {
@@ -200,33 +297,74 @@ export default function MerchantOrdersTab({ shop, accountId }) {
 
   return (
     <div className="space-y-4">
-      {/* แถบเลือกวันที่ + ปุ่มรีเฟรช */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs">
-          <span className="font-bold text-slate-700">เลือกวัน:</span>
+      {/* แถบควบคุมเรียลไทม์ + เสียงเตือน + พิมพ์อัตโนมัติ */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             type="date"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
-            className="px-3 py-1.5 rounded-xl border border-slate-300 font-bold text-slate-800"
+            className="px-2.5 py-1.5 rounded-xl border border-slate-300 font-bold text-slate-800"
           />
+          {selectedDate === todayThai && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+              สดทุก 5 วิ
+            </span>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={loadOrders}
-          className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-extrabold flex items-center gap-1.5 hover:bg-emerald-100"
-        >
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> รีเฟรชออเดอร์
-        </button>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !soundEnabled;
+              setSoundEnabled(next);
+              if (next) playOrderAlertSound();
+            }}
+            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold flex items-center gap-1 ${
+              soundEnabled
+                ? "bg-amber-50 text-amber-800 border-amber-300"
+                : "bg-slate-100 text-slate-500 border-slate-200"
+            }`}
+          >
+            {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+            {soundEnabled ? "เปิดเสียงเตือน" : "ปิดเสียง"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAutoPrint(!autoPrint)}
+            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold flex items-center gap-1 ${
+              autoPrint
+                ? "bg-slate-900 text-white border-slate-900"
+                : "bg-slate-100 text-slate-500 border-slate-200"
+            }`}
+          >
+            <Printer size={13} />
+            {autoPrint ? "พิมพ์อัตโนมัติ: เปิด" : "พิมพ์อัตโนมัติ: ปิด"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => loadOrders(false)}
+            className="px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-extrabold flex items-center gap-1 hover:bg-emerald-100"
+          >
+            <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> รีเฟรช
+          </button>
+        </div>
       </div>
 
-      {/* การ์ดสรุปยอดรายวัน (ยอดขาย + ค่า GP + ค่าส่ง + รับสุทธิ) */}
+      {/* การ์ดสรุปยอดรายวัน */}
       {summary && (
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
           <div className="bg-white rounded-2xl border border-slate-200 p-3">
             <div className="text-[10px] text-slate-500 font-bold">ออเดอร์วันนี้</div>
             <div className="font-black text-lg text-slate-900">
-              {summary.active_orders} <span className="text-[10px] font-bold text-amber-600">(รอรับ {summary.pending_count})</span>
+              {summary.active_orders}{" "}
+              <span className="text-[10px] font-bold text-amber-600">
+                (รอรับ {summary.pending_count})
+              </span>
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-slate-200 p-3">
@@ -272,13 +410,18 @@ export default function MerchantOrdersTab({ shop, accountId }) {
             const st = STATUS_BADGE[order.status] || STATUS_BADGE.PENDING;
             const photos = packPhotos[order.order_id] || {};
             const isBusy = busyOrderId === order.order_id;
+            const selectedStation = stationMap[order.order_id] || "KITCHEN";
 
             return (
               <div
                 key={order.order_id}
-                className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden text-xs"
+                className={`bg-white rounded-2xl border shadow-xs overflow-hidden text-xs ${
+                  order.status === "PENDING"
+                    ? "border-amber-400 ring-2 ring-amber-200"
+                    : "border-slate-200"
+                }`}
               >
-                {/* หัวการ์ด: คิว + เลขที่ออเดอร์ + สถานะ + นาฬิกาถอยหลัง */}
+                {/* หัวการ์ด */}
                 <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="px-2.5 py-0.5 rounded-full bg-slate-900 text-white font-black text-xs">
@@ -307,7 +450,7 @@ export default function MerchantOrdersTab({ shop, accountId }) {
                 </div>
 
                 <div className="p-3.5 space-y-3">
-                  {/* ข้อมูลผู้สั่งซื้อครบถ้วน */}
+                  {/* ข้อมูลผู้สั่งซื้อ */}
                   <div className="flex items-start gap-2.5 bg-slate-50/70 p-2.5 rounded-xl border border-slate-100">
                     <img
                       src={
@@ -365,11 +508,12 @@ export default function MerchantOrdersTab({ shop, accountId }) {
                     </div>
                   </div>
 
-                  {/* ปุ่มดำเนินการตามสถานะ */}
+                  {/* ปุ่มดำเนินการ: สถานะ PENDING */}
                   {order.status === "PENDING" && (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
+                      {/* เลือกเวลาเตรียม */}
                       <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-bold text-slate-600">เวลาเตรียม/ทำอาหาร:</span>
+                        <span className="font-bold text-slate-600">เวลาเตรียม:</span>
                         <div className="flex gap-1">
                           {[10, 15, 20, 30].map((m) => (
                             <button
@@ -387,6 +531,31 @@ export default function MerchantOrdersTab({ shop, accountId }) {
                           ))}
                         </div>
                       </div>
+
+                      {/* เลือกจุดส่งงานไว (ครัว / คลัง / แพ็ค) */}
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {DISPATCH_STATIONS.map((stItem) => {
+                          const Icon = stItem.icon;
+                          const active = selectedStation === stItem.id;
+                          return (
+                            <button
+                              key={stItem.id}
+                              type="button"
+                              onClick={() =>
+                                setStationMap({ ...stationMap, [order.order_id]: stItem.id })
+                              }
+                              className={`py-1.5 px-2 rounded-xl border text-[11px] font-extrabold flex items-center justify-center gap-1 transition ${
+                                active
+                                  ? "bg-slate-900 text-white border-slate-900"
+                                  : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                              }`}
+                            >
+                              <Icon size={13} /> {stItem.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
@@ -403,15 +572,20 @@ export default function MerchantOrdersTab({ shop, accountId }) {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleAcceptOrder(order)}
-                          className="py-2.5 rounded-xl bg-emerald-600 text-white font-extrabold flex items-center justify-center gap-1 hover:bg-emerald-700"
+                          className="py-2.5 rounded-xl bg-emerald-600 text-white font-extrabold flex items-center justify-center gap-1 hover:bg-emerald-700 shadow"
                         >
-                          {isBusy ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} />}
-                          รับออเดอร์ (ส่งครัว/คลัง)
+                          {isBusy ? (
+                            <Loader2 size={15} className="animate-spin" />
+                          ) : (
+                            <CheckCircle2 size={15} />
+                          )}
+                          รับงาน {autoPrint ? "& พิมพ์เลย" : ""}
                         </button>
                       </div>
                     </div>
                   )}
 
+                  {/* สถานะ PREPARING */}
                   {order.status === "PREPARING" && (
                     <div className="space-y-2.5 bg-sky-50/50 p-3 rounded-xl border border-sky-200">
                       <div className="flex items-center justify-between">
@@ -421,7 +595,7 @@ export default function MerchantOrdersTab({ shop, accountId }) {
                           onClick={() => setPrintOrder(order)}
                           className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold flex items-center gap-1 hover:bg-slate-800"
                         >
-                          <Printer size={13} /> ใบสั่งครัว / พิมพ์ใบปะหน้า QR
+                          <Printer size={13} /> พิมพ์ใบงาน / ใบปะหน้า QR
                         </button>
                       </div>
 
@@ -444,7 +618,9 @@ export default function MerchantOrdersTab({ shop, accountId }) {
                               type="file"
                               accept="image/*"
                               capture="environment"
-                              onChange={(e) => handleUploadPackPhoto(order.order_id, "before", e.target.files?.[0])}
+                              onChange={(e) =>
+                                handleUploadPackPhoto(order.order_id, "before", e.target.files?.[0])
+                              }
                               className="hidden"
                             />
                           </label>
@@ -466,7 +642,9 @@ export default function MerchantOrdersTab({ shop, accountId }) {
                               type="file"
                               accept="image/*"
                               capture="environment"
-                              onChange={(e) => handleUploadPackPhoto(order.order_id, "after", e.target.files?.[0])}
+                              onChange={(e) =>
+                                handleUploadPackPhoto(order.order_id, "after", e.target.files?.[0])
+                              }
                               className="hidden"
                             />
                           </label>
@@ -530,7 +708,8 @@ export default function MerchantOrdersTab({ shop, accountId }) {
               </button>
             </div>
             <p className="text-slate-600">
-              เมื่อกดยืนยัน ระบบจะคืนเงิน <b>฿{Number(rejectModalOrder.total_amount).toLocaleString()}</b> กลับเข้ากระเป๋าของลูกค้าทันที
+              เมื่อกดยืนยัน ระบบจะคืนเงิน{" "}
+              <b>฿{Number(rejectModalOrder.total_amount).toLocaleString()}</b> กลับเข้ากระเป๋าของลูกค้าทันที
             </p>
             <textarea
               rows={3}
@@ -565,7 +744,9 @@ export default function MerchantOrdersTab({ shop, accountId }) {
         <div className="fixed inset-0 z-[160] bg-black/75 flex items-center justify-center p-3">
           <div className="bg-white rounded-2xl max-w-sm w-full p-4 space-y-3 shadow-2xl text-xs">
             <div className="flex items-center justify-between border-b pb-2 print:hidden">
-              <span className="font-black text-slate-900 text-sm">ใบสั่งงาน / ใบปะหน้าจัดส่ง</span>
+              <span className="font-black text-slate-900 text-sm">
+                ใบสั่งงาน ({printOrder.target_station_label || "ครัว / คลัง"})
+              </span>
               <button type="button" onClick={() => setPrintOrder(null)}>
                 <X size={18} className="text-slate-400" />
               </button>
@@ -576,6 +757,11 @@ export default function MerchantOrdersTab({ shop, accountId }) {
                 <div>
                   <div className="font-black text-base">{shop?.shop_name}</div>
                   <div className="text-[11px] font-bold">{printOrder.order_no}</div>
+                  {printOrder.target_station_label && (
+                    <div className="inline-block mt-0.5 px-2 py-0.5 rounded bg-slate-900 text-white text-[10px] font-black">
+                      {printOrder.target_station_label}
+                    </div>
+                  )}
                 </div>
                 <div className="px-3 py-1 bg-slate-900 text-white font-black text-lg rounded-lg">
                   คิว #{printOrder.queue_number}
@@ -592,7 +778,7 @@ export default function MerchantOrdersTab({ shop, accountId }) {
 
               <div className="border-y border-dashed border-slate-400 py-2 space-y-1">
                 {printOrder.items?.map((it) => (
-                  <div key={it.order_item_id} className="flex justify-between font-bold">
+                  <div key={it.order_item_id} className="flex justify-between font-bold text-sm">
                     <span>{it.item_name}</span>
                     <span>x{it.quantity}</span>
                   </div>
