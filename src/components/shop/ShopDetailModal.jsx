@@ -17,15 +17,18 @@ import {
   Check,
 } from "lucide-react";
 import { uploadToR2, compressImageToBlob } from "../../utils/uploadToR2";
+import InAppNavigationMap from "./InAppNavigationMap";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
-export default function ShopDetailModal({ shop, accountId, onClose }) {
+export default function ShopDetailModal({ shop, accountId, userCoords, onClose }) {
   const [tab, setTab] = useState("MENU"); // MENU | POSTS | REVIEWS | MAP
   const [detail, setDetail] = useState(null);
   const [liked, setLiked] = useState(false);
   const [followed, setFollowed] = useState(false);
   const [likeCount, setLikeCount] = useState(Number(shop?.like_count || 0));
+
+  const [fullScreenMap, setFullScreenMap] = useState(false);
   const [followerCount, setFollowerCount] = useState(
     Number(shop?.follower_count || 0)
   );
@@ -622,7 +625,15 @@ export default function ShopDetailModal({ shop, accountId, onClose }) {
                   className="w-full h-full border-0"
                   loading="lazy"
                 />
+
               </div>
+                        <button
+                type="button"
+                onClick={() => setFullScreenMap(true)}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center gap-1.5 shadow hover:bg-emerald-700"
+              >
+                <MapPin size={15} /> เริ่มนำทางเต็มจอในแอป (พร้อมเสียงบอกทาง)
+              </button>
               <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2">
                 <MapPin
                   size={16}
@@ -642,6 +653,15 @@ export default function ShopDetailModal({ shop, accountId, onClose }) {
           )}
         </div>
       </div>
+
+      {/* โหมดนำทางเต็มจอในแอป (รูปรถวิ่งตาม GPS + เสียงบอกทาง + ป้ายรูปร้านบนแผนที่) */}
+      {fullScreenMap && (
+        <InAppNavigationMap
+          shop={shop}
+          userCoords={userCoords}
+          onClose={() => setFullScreenMap(false)}
+        />
+      )}
     </div>
   );
 }
