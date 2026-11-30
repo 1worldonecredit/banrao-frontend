@@ -148,7 +148,7 @@ const TopNavbar = () => {
               cursor: 'pointer'
             }}
           >
-            BAN RAO
+             {/* BAN RAO  */}
           </h2>
         </div>
 
