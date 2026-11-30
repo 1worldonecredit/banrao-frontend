@@ -36,17 +36,19 @@ const WEEKDAYS = [
   { id: "SAT", label: "หยุด ส." },
   { id: "SUN", label: "หยุด อา." },
 ];
+
 export default function MyShopDashboard() {
   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
   const accountId = userData.account_id || userData.id || "";
 
-  const [activeTab, setActiveTab] = useState("SHOP_INFO"); // SHOP_INFO | PRODUCTS
+  const [activeTab, setActiveTab] = useState("ORDERS"); // ORDERS | SHOP_INFO | PRODUCTS
+  const [pendingCount, setPendingCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [shop, setShop] = useState(null);
   const [products, setProducts] = useState([]);
 
   // ฟอร์มแก้ไขร้านค้า
- const [shopForm, setShopForm] = useState({
+  const [shopForm, setShopForm] = useState({
     shop_name: "",
     description: "",
     phone: "",
@@ -92,7 +94,7 @@ export default function MyShopDashboard() {
       if (data.success && data.shop) {
         setShop(data.shop);
         setProducts(data.products || []);
-       setShopForm({
+        setShopForm({
           shop_name: data.shop.shop_name || "",
           description: data.shop.description || "",
           phone: data.shop.phone || "",
@@ -136,7 +138,8 @@ export default function MyShopDashboard() {
       setUploadingCover(false);
     }
   };
-// บันทึกการแก้ไขข้อมูลร้าน
+
+  // บันทึกการแก้ไขข้อมูลร้าน
   const handleSaveShop = async (e) => {
     e.preventDefault();
     if (!shop) return;
@@ -307,6 +310,22 @@ export default function MyShopDashboard() {
             <div className="flex gap-2 bg-slate-100 p-1 rounded-xl">
               <button
                 type="button"
+                onClick={() => setActiveTab("ORDERS")}
+                className={`flex-1 py-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+                  activeTab === "ORDERS"
+                    ? "bg-white text-emerald-700 shadow-sm"
+                    : "text-slate-500"
+                }`}
+              >
+                <ShoppingBag size={15} /> ออเดอร์เข้า
+                {pendingCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
+                    {pendingCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveTab("SHOP_INFO")}
                 className={`flex-1 py-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
                   activeTab === "SHOP_INFO"
@@ -328,6 +347,15 @@ export default function MyShopDashboard() {
                 <Package size={15} /> สินค้า / เมนู ({products.length})
               </button>
             </div>
+
+            {/* แท็บ 0: ออเดอร์เข้า (เรียลไทม์ + เสียงเตือน + พิมพ์อัตโนมัติ) */}
+            {activeTab === "ORDERS" && (
+              <MerchantOrdersTab
+                shop={shop}
+                accountId={accountId}
+                onPendingCountChange={setPendingCount}
+              />
+            )}
 
             {/* แท็บ 1: ข้อมูลร้านค้า (แก้ไขร้าน) */}
             {activeTab === "SHOP_INFO" && (
@@ -383,7 +411,8 @@ export default function MyShopDashboard() {
                       className="w-full px-3 py-2 rounded-xl border border-slate-300"
                     />
                   </div>
-                        {/* เวลาเปิด-ปิดแบบไทย (24 ชม.) + วันหยุด */}
+
+                  {/* เวลาเปิด-ปิดแบบไทย (24 ชม.) + วันหยุด */}
                   <div className="sm:col-span-2 p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
                     <div className="font-bold text-slate-800">เวลาทำการและวันหยุด</div>
                     <div className="grid grid-cols-2 gap-3">
@@ -486,6 +515,7 @@ export default function MyShopDashboard() {
                       </div>
                     )}
                   </div>
+
                   <div className="sm:col-span-2">
                     <label className="block font-bold text-slate-700 mb-1">คำอธิบายร้าน</label>
                     <textarea
