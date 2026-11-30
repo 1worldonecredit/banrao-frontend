@@ -93,16 +93,36 @@ export default function Shop() {
   const refreshCurrentLocation = useCallback(() => {
     if (!navigator.geolocation) return;
     setLocatingGps(true);
+
+    const onSuccess = (pos) => {
+      const coords = {
+        lat: Number(pos.coords.latitude.toFixed(6)),
+        lng: Number(pos.coords.longitude.toFixed(6)),
+      };
+      setUserCoords(coords);
+      localStorage.setItem("lastUserCoords", JSON.stringify(coords));
+      setLocatingGps(false);
+    };
+
+    // รอบแรก: ดึงแบบแม่นยำสูง (GPS)
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setUserCoords({
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        });
-        setLocatingGps(false);
+      onSuccess,
+      () => {
+        // รอบสอง (Fallback): ถ้าในอาคารจับดาวเทียมช้า ให้ใช้ 4G/Wi-Fi แทน
+        navigator.geolocation.getCurrentPosition(
+          onSuccess,
+          () => {
+            // ถ้ายังไม่ได้จริงๆ ให้ดึงพิกัดล่าสุดที่เคยบันทึกไว้มาใช้ก่อน
+            const cached = JSON.parse(
+              localStorage.getItem("lastUserCoords") || "null"
+            );
+            if (cached?.lat && cached?.lng) setUserCoords(cached);
+            setLocatingGps(false);
+          },
+          { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+        );
       },
-      () => setLocatingGps(false),
-      { enableHighAccuracy: true, timeout: 10000 },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
     );
   }, []);
 
