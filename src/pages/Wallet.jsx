@@ -37,6 +37,9 @@ import TopNavbar from '../components/TopNavbar';
 import BottomNavbar from '../components/BottomNavbar';
 import PremiumNumberShop from '../components/PremiumNumberShop';
 
+import TransferSlipModal, { loadFavoriteTransfers } from '../components/TransferSlipModal';
+import FavoriteTransfersBar from '../components/FavoriteTransfersBar';
+
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 
 const THAI_MONTHS = [
@@ -208,6 +211,11 @@ export default function Wallet() {
     const [uploadingAttach, setUploadingAttach] = useState(false);
     const [transferPin, setTransferPin] = useState('');
     const [submittingTransfer, setSubmittingTransfer] = useState(false);
+
+    // สลิปการโอนเงิน + รายการโปรด
+    const [slipModalOpen, setSlipModalOpen] = useState(false);
+    const [pendingSlipData, setPendingSlipData] = useState(null);
+    const [favoriteTransfers, setFavoriteTransfers] = useState(() => loadFavoriteTransfers());
 
     // อนุมัติรายการ (Multi-Sig)
     const [votePinMap, setVotePinMap] = useState({});
@@ -620,8 +628,8 @@ export default function Wallet() {
             e.target.value = '';
         }
     };
-
-    const handleSubmitTransfer = async (e) => {
+// กดปุ่มโอน -> เปิดสลิปตรวจสอบก่อน ยังไม่ตัดเงินจนกว่าจะยืนยันและใส่ PIN 6 หลัก
+    const handleSubmitTransfer = (e) => {
         e.preventDefault();
         if (!activeWallet) return;
         if (!hasPin) {
@@ -633,13 +641,28 @@ export default function Wallet() {
             setFeedback({ type: 'error', text: 'กรุณาตรวจสอบบัญชีปลายทางและระบุยอดเงินให้ถูกต้อง' });
             return;
         }
-        if (!/^\d{6}$/.test(transferPin)) {
-            setFeedback({ type: 'error', text: 'กรุณากรอกรหัส PIN 6 หลักเพื่อยืนยัน' });
-            return;
-        }
 
-        setSubmittingTransfer(true);
         setFeedback(null);
+        setPendingSlipData({
+            senderName: activeWallet.wallet_name || payerName,
+            senderAccount: activeWallet.public_code || '-',
+            receiverName: targetInfo.wallet_name || targetInfo.public_code,
+            receiverAccount: targetInfo.public_code,
+            receiverBank: OWNER_TYPE_LABEL[targetInfo.owner_type] || 'Banrao Wallet',
+            amount: amt,
+            fee: 0,
+            note: transferNote || ''
+        });
+        setSlipModalOpen(true);
+    };
+
+    // ยิง API โอนเงินจริงเมื่อผู้ใช้กรอก PIN 6 หลักในหน้าสลิปครบแล้ว
+    const handleConfirmTransferWithPin = async (enteredPin) => {
+        if (!activeWallet || !targetInfo?.public_code) {
+            return { success: false, message: 'ข้อมูลบัญชีไม่ครบถ้วน' };
+        }
+        const amt = Number(transferAmount);
+        setSubmittingTransfer(true);
         try {
             const res = await fetch(`${API_URL}/api/wallets/transfer`, {
                 method: 'POST',
@@ -653,37 +676,73 @@ export default function Wallet() {
                     tx_type: payMode,
                     note: transferNote,
                     attachment_url: transferAttachUrl || null,
-                    pin: transferPin
+                    pin: enteredPin
                 })
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.success) {
                 if (data.code === 'NO_PIN') setShowPinModal(true);
-                setFeedback({ type: 'error', text: data.message || 'ทำรายการไม่สำเร็จ' });
-                return;
+                return { success: false, message: data.message || 'ทำรายการไม่สำเร็จ' };
             }
 
-            setFeedback({
-                type: 'success',
-                text:
-                    data.mode === 'PENDING_APPROVAL'
-                        ? data.message
-                        : `โอนเงินสำเร็จ ฿${amt.toLocaleString()} ไปยัง ${targetInfo.wallet_name} (อ้างอิง ${data.tx_ref})`
-            });
-            setTransferAmount('');
-            setTransferNote('');
-            setTransferAttachUrl('');
-            setTransferPin('');
-            setTargetCode('');
-            setTargetInfo(null);
             await loadWalletData();
             await loadWalletDetails(activeWallet.wallet_id);
-            if (data.mode === 'PENDING_APPROVAL') setActiveTab('APPROVALS');
+
+            // กรณีกระเป๋ากลุ่ม (Multi-Sig รออนุมัติ) ปิดสลิปแล้วพาไปหน้ารออนุมัติ
+            if (data.mode === 'PENDING_APPROVAL') {
+                setSlipModalOpen(false);
+                setFeedback({ type: 'success', text: data.message });
+                setTransferAmount('');
+                setTransferNote('');
+                setTransferAttachUrl('');
+                setTargetCode('');
+                setTargetInfo(null);
+                setActiveTab('APPROVALS');
+                return { success: true, tx_ref: data.request_ref || data.tx_ref };
+            }
+
+            // โอนสำเร็จทันที -> ค้างอยู่หน้าสลิป (Step SUCCESS) เพื่อบันทึก/แชร์/บันทึกรายการโปรด
+            return {
+                success: true,
+                tx_ref: data.tx_ref,
+                created_at: data.created_at || new Date().toISOString()
+            };
         } catch (err) {
-            setFeedback({ type: 'error', text: err.message });
+            return { success: false, message: err.message };
         } finally {
             setSubmittingTransfer(false);
         }
+    };
+
+    // แตะรายการโปรด -> เด้งไปหน้าโอน + กรอกบัญชีปลายทางให้อัตโนมัติ (แก้แค่ยอดเงิน)
+    const handleSelectFavorite = async (fav) => {
+        const code = String(fav.receiverAccount || '').trim().toUpperCase();
+        if (!code) return;
+        setActiveTab('TRANSFER');
+        setTargetCode(code);
+        setTargetInfo({
+            public_code: code,
+            wallet_name: fav.receiverName || code,
+            owner_type: 'PERSONAL'
+        });
+        setTransferAmount(fav.lastAmount ? String(fav.lastAmount) : '');
+        setTransferNote(fav.note || '');
+        setFeedback(null);
+
+        // ดึงข้อมูลล่าสุดของบัญชีปลายทาง (โลโก้/ชื่อปัจจุบัน)
+        try {
+            const res = await fetch(`${API_URL}/api/wallets/lookup?code=${encodeURIComponent(code)}`);
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.success && data.target) {
+                setTargetInfo(data.target);
+            }
+        } catch {}
+    };
+
+    const handleRemoveFavorite = (favId) => {
+        const next = favoriteTransfers.filter((x) => x.id !== favId);
+        setFavoriteTransfers(next);
+        localStorage.setItem('banrao_favorite_transfers', JSON.stringify(next));
     };
 
     // กรรมการกดอนุมัติ / ปฏิเสธ (ไม่พร้อมกันได้)
@@ -836,6 +895,7 @@ export default function Wallet() {
     const dayOptions = Array.from({ length: daysInMonth }, (_, i) => String(i + 1).padStart(2, '0'));
     const hourOptions = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
     const minSecOptions = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+
 
     return (
         <div className="flex flex-col min-h-screen bg-slate-50 font-sans">
@@ -1031,7 +1091,12 @@ export default function Wallet() {
                         </button>
                     ))}
                 </div>
-
+                        {/* แถบรายการโปรด (แตะเพื่อเด้งไปหน้าโอน แก้เพียงยอดเงิน) */}
+             <FavoriteTransfersBar
+                 favorites={favoriteTransfers}
+                 onSelectFavorite={handleSelectFavorite}
+                 onRemoveFavorite={handleRemoveFavorite}
+             />
                 {/* แจ้งเตือนสถานะ */}
                 {feedback && (
                     <div
@@ -1235,19 +1300,19 @@ export default function Wallet() {
                                     className="w-full p-2.5 rounded-xl border border-slate-300 text-base font-black text-slate-800"
                                 />
                             </div>
-                            <div>
-                                <label className="block text-xs font-bold text-slate-600 mb-1">รหัส PIN 6 หลัก (ยืนยันตัวตน) *</label>
-                                <input
-                                    type="password"
-                                    maxLength={6}
-                                    inputMode="numeric"
-                                    required
-                                    value={transferPin}
-                                    onChange={(e) => setTransferPin(e.target.value.replace(/\D/g, ''))}
-                                    placeholder="••••••"
-                                    className="w-full p-2.5 rounded-xl border border-slate-300 text-base font-mono tracking-[0.4em] text-center"
-                                />
-                            </div>
+                                <div>
+                         <label className="block text-xs font-bold text-slate-600 mb-1">จำนวนเงิน (บาท) *</label>
+                         <input
+                             type="number"
+                             min="1"
+                             step="0.01"
+                             required
+                             value={transferAmount}
+                             onChange={(e) => setTransferAmount(e.target.value)}
+                             placeholder="0.00"
+                             className="w-full p-3 rounded-xl border border-slate-300 text-lg font-black text-emerald-700"
+                         />
+                     </div>
                         </div>
 
                         <div>
@@ -1281,7 +1346,7 @@ export default function Wallet() {
                             {submittingTransfer && <Loader2 size={16} className="animate-spin" />}
                             {Number(activeWallet?.required_approvals || 1) > 1
                                 ? 'สร้างคำขอโอน (ส่งให้คณะกรรมการอนุมัติ)'
-                                : 'ยืนยันทำรายการทันที'}
+                                : 'ตรวจสอบสลิปและโอนเงิน'}
                         </button>
                     </form>
                 )}
@@ -1771,6 +1836,22 @@ export default function Wallet() {
                     </form>
                 </div>
             )}
+
+                {/* ================= MODAL สลิปตรวจสอบ -> ใส่ PIN 6 หลัก -> สลิปสำเร็จ (บันทึก/แชร์/รายการโปรด) ================= */}
+         <TransferSlipModal
+             open={slipModalOpen}
+             transferData={pendingSlipData}
+             onConfirmTransfer={handleConfirmTransferWithPin}
+             onSavedFavorite={(updatedList) => setFavoriteTransfers(updatedList)}
+             onClose={() => {
+                 setSlipModalOpen(false);
+                 setTransferAmount('');
+                 setTransferNote('');
+                 setTransferAttachUrl('');
+                 setTargetCode('');
+                 setTargetInfo(null);
+             }}
+         />
 
             <div className="fixed bottom-0 z-40 w-full">
                 <BottomNavbar />
