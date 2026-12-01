@@ -1523,6 +1523,7 @@ export default function Wallet() {
                         )}
 
                         {/* ประวัติธุรกรรม Append-Only */}
+                       {/* ประวัติธุรกรรม Append-Only */}
                         <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 shadow-xs">
                             <div className="text-sm font-extrabold text-slate-800 flex items-center gap-2">
                                 <History size={18} className="text-emerald-600" />
@@ -1533,7 +1534,7 @@ export default function Wallet() {
                             ) : (
                                 <div className="divide-y divide-slate-100">
                                     {transactions.map((tx) => {
-                                        const isCredit = tx.direction === 'CREDIT';
+                                        const isCredit = tx.direction === 'CREDIT' || tx.direction === 'IN';
                                         return (
                                             <div key={tx.tx_id} className="py-3 flex items-center justify-between gap-3">
                                                 <div className="flex items-start gap-2.5 min-w-0">
@@ -1541,7 +1542,9 @@ export default function Wallet() {
                                                         {isCredit ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
                                                     </div>
                                                     <div className="min-w-0">
-                                                        <div className="text-xs font-extrabold text-slate-800 truncate">{tx.note || tx.tx_type}</div>
+                                                        <div className="text-xs font-extrabold text-slate-800 truncate">
+                                                            {tx.note || tx.description || tx.tx_type}
+                                                        </div>
                                                         <div className="text-[11px] text-slate-500">
                                                             {tx.counterparty_name || '-'} {tx.counterparty_code ? `(${tx.counterparty_code})` : ''}
                                                         </div>
