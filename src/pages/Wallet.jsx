@@ -648,7 +648,7 @@ export default function Wallet() {
             senderAccount: activeWallet.public_code || '-',
             receiverName: targetInfo.wallet_name || targetInfo.public_code,
             receiverAccount: targetInfo.public_code,
-            receiverBank: OWNER_TYPE_LABEL[targetInfo.owner_type] || 'Banrao Wallet',
+            receiverBank: OWNER_TYPE_LABEL[targetInfo.owner_type] || 'Banrao',
             amount: amt,
             fee: 0,
             note: transferNote || ''
