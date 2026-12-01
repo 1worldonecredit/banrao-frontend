@@ -68,6 +68,58 @@ function playOrderAlertSound() {
   }
 }
 
+// แปลงรูปแบบการรับสินค้าเป็นคำพูดภาษาไทย
+function getFulfillmentSpeechText(type) {
+  if (type === "DELIVERY") return "ให้จัดส่ง";
+  if (type === "SELF_PICKUP") return "ลูกค้ามารับเอง";
+  if (type === "DINE_IN") return "ทานที่ร้าน";
+  return "ให้จัดส่ง";
+}
+
+// กระดิ่งนำ + เสียงพูดภาษาไทยแจ้งเตือนออเดอร์เข้า
+function speakOrderAlert(newOrders = []) {
+  playOrderAlertSound();
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+
+  try {
+    window.speechSynthesis.cancel();
+    const voices = window.speechSynthesis.getVoices();
+    const thaiVoice = voices.find((v) => v.lang && v.lang.toLowerCase().includes("th"));
+
+    // กรณีกดปุ่มทดสอบ/เปิดเสียงเตือน
+    if (!Array.isArray(newOrders) || newOrders.length === 0) {
+      const testUtter = new SpeechSynthesisUtterance(
+        "เปิดเสียงแจ้งเตือนออเดอร์เรียบร้อยแล้วค่ะ"
+      );
+      testUtter.lang = "th-TH";
+      testUtter.rate = 1.0;
+      if (thaiVoice) testUtter.voice = thaiVoice;
+      setTimeout(() => window.speechSynthesis.speak(testUtter), 550);
+      return;
+    }
+
+    // อ่านชื่อลูกค้าและรูปแบบการรับสินค้าทีละออเดอร์
+    const messages = newOrders.map((order) => {
+      const customerName = order.buyer_name || "ลูกค้า";
+      const modeText = getFulfillmentSpeechText(order.fulfillment_type);
+      return `มีออเดอร์เข้าจากคุณ ${customerName} ${modeText}`;
+    });
+
+    setTimeout(() => {
+      messages.forEach((text) => {
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = "th-TH";
+        utter.rate = 0.98;
+        utter.pitch = 1.05;
+        if (thaiVoice) utter.voice = thaiVoice;
+        window.speechSynthesis.speak(utter);
+      });
+    }, 650);
+  } catch {
+    // ignore if browser blocks speech before user interaction
+  }
+}
+
 function CountdownBadge({ deadlineAt, label }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -137,18 +189,18 @@ export default function MerchantOrdersTab({ shop, accountId, onPendingCountChang
           const pendingOrders = fetchedOrders.filter((o) => o.status === "PENDING");
           onPendingCountChange?.(pendingOrders.length);
 
-          // ตรวจจับออเดอร์ PENDING ใหม่เพื่อส่งเสียงแจ้งเตือน
-          let hasNewPending = false;
+          // ตรวจจับออเดอร์ PENDING ใหม่เพื่อส่งเสียงกระดิ่ง + เสียงพูดภาษาไทย
+          const newlyArrived = [];
           pendingOrders.forEach((o) => {
             if (!seenPendingIdsRef.current.has(o.order_id)) {
               seenPendingIdsRef.current.add(o.order_id);
-              if (!isFirstLoadRef.current) hasNewPending = true;
+              if (!isFirstLoadRef.current) newlyArrived.push(o);
             }
           });
           isFirstLoadRef.current = false;
 
-          if (hasNewPending && soundEnabled) {
-            playOrderAlertSound();
+          if (newlyArrived.length > 0 && soundEnabled) {
+            speakOrderAlert(newlyArrived);
           }
         }
       } catch (err) {
@@ -320,7 +372,7 @@ export default function MerchantOrdersTab({ shop, accountId, onPendingCountChang
             onClick={() => {
               const next = !soundEnabled;
               setSoundEnabled(next);
-              if (next) playOrderAlertSound();
+              if (next) speakOrderAlert([]);
             }}
             className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold flex items-center gap-1 ${
               soundEnabled
