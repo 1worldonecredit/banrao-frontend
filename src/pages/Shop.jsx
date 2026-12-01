@@ -150,17 +150,37 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
     refreshCurrentLocation();
   }, [refreshCurrentLocation]);
 
-  // โหลดร้านค้าในพื้นที่ใหม่ทุกครั้งที่ พิกัดเปลี่ยน / เปลี่ยนรัศมี / เปลี่ยนหมวดหมู่
+ // โหลดร้านค้า: ถ้าไม่ได้อยู่แท็บ "NEARBY" ให้ดึงทั้งหมด (show_all=true) | ถ้าอยู่แท็บ "NEARBY" กรองตามรัศมี + แสดงร้านของเจ้าของเสมอ
   useEffect(() => {
-    if (!userCoords) return;
-    const url = `${API_BASE}/api/shops/nearby?lat=${userCoords.lat}&lng=${userCoords.lng}&radius_km=${radiusKm}&shop_type_id=${selectedTypeId}`;
-    fetch(url)
+    const isNearbyTab = activeTab === "NEARBY";
+    if (isNearbyTab && !userCoords) return;
+
+    const qs = new URLSearchParams({
+      shop_type_id: selectedTypeId || "ALL",
+    });
+
+    if (userCoords?.lat && userCoords?.lng) {
+      qs.set("lat", String(userCoords.lat));
+      qs.set("lng", String(userCoords.lng));
+    }
+
+    if (isNearbyTab) {
+      qs.set("radius_km", String(radiusKm));
+    } else {
+      qs.set("show_all", "true");
+    }
+
+    if (accountId) {
+      qs.set("account_id", String(accountId));
+    }
+
+    fetch(`${API_BASE}/api/shops/nearby?${qs.toString()}`)
       .then((r) => r.json())
       .then((d) => {
         if (d.success) setNearbyShops(d.items || []);
       })
       .catch(() => {});
-  }, [userCoords, radiusKm, selectedTypeId]);
+  }, [userCoords, radiusKm, selectedTypeId, accountId, activeTab]);
 
   useEffect(() => {
     if (!accountId) {
