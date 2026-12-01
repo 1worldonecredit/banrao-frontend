@@ -648,7 +648,7 @@ export default function Wallet() {
             senderAccount: activeWallet.public_code || '-',
             receiverName: targetInfo.wallet_name || targetInfo.public_code,
             receiverAccount: targetInfo.public_code,
-            receiverBank: OWNER_TYPE_LABEL[targetInfo.owner_type] || 'Banrao',
+            receiverBank: OWNER_TYPE_LABEL[targetInfo.owner_type] || 'Banrao Wallet',
             amount: amt,
             fee: 0,
             note: transferNote || ''
@@ -970,7 +970,7 @@ export default function Wallet() {
                             <div>
                                 <div className="flex items-center gap-2">
                                     <span className="text-[11px] text-amber-300 font-bold tracking-wide">
-                                        {OWNER_TYPE_LABEL[activeWallet?.owner_type] || 'BAN RAO WALLET'}
+                                        {OWNER_TYPE_LABEL[activeWallet?.owner_type] || 'BANRAO'}
                                     </span>
                                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-bold">
                                         อนุมัติ {activeWallet?.required_approvals || 1} คน
