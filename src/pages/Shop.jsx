@@ -23,6 +23,7 @@ import ShopApplyModal from "../components/shop/ShopApplyModal";
 import ShopDetailModal from "../components/shop/ShopDetailModal";
 import NearbyShopsMap from "../components/shop/NearbyShopsMap";
 import BuyerMyOrdersModal from "../components/shop/BuyerMyOrdersModal";
+import ShopNavigationMapModal from "../components/ShopNavigationMapModal";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -108,6 +109,7 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
   const [locatingGps, setLocatingGps] = useState(false);
 
   const [selectedShop, setSelectedShop] = useState(null);
+  const [navShop, setNavShop] = useState(null);
 
   const refreshCurrentLocation = useCallback(() => {
     if (!navigator.geolocation) return;
@@ -579,15 +581,16 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
                         </div>
                       )}
                   </div>
-                  <a
-                    href={`https://www.google.com/maps/dir/?api=1&destination=${shop.lat},${shop.lng}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    className="w-full py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-emerald-600 hover:text-white transition"
-                  >
-                    <MapPin size={12} /> ดูแผนที่ / นำทาง
-                  </a>
+                      <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setNavShop(shop);
+                      }}
+                      className="w-full py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold flex items-center justify-center gap-1 transition"
+                    >
+                      <MapPin size={12} /> ดูแผนที่ / นำทาง
+                    </button>
                 </div>
               </div>
             ))}
@@ -901,7 +904,14 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
           onClose={() => setSelectedShop(null)}
         />
       )}
-
+        {/* แผนที่ดาวเทียมนำทางเรียลไทม์ (รูปรถ GPS + หมุดร้านปลายทาง) */}
+      {navShop && (
+        <ShopNavigationMapModal
+          shop={navShop}
+          initialCoords={userCoords}
+          onClose={() => setNavShop(null)}
+        />
+      )}
       {/* โฆษณาเด้งแทรก (ตั้งค่าโดยแอดมิน / ร้านที่จ่ายเงิน ปิดเองได้และนับถอยหลังหายเอง) */}
       {popupAd && (
         <div className="fixed inset-0 z-[110] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
