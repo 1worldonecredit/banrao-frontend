@@ -9,17 +9,16 @@ import {
   Store,
   Bike,
   ShoppingBag,
-  Utensils,
   Phone,
-  MapPin,
   QrCode,
   RefreshCw,
   Loader2,
   PackageCheck,
   ChefHat,
   Image as ImageIcon,
-  AlertTriangle,
   Navigation,
+  Ban,
+  RotateCcw,
 } from "lucide-react";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
@@ -56,15 +55,15 @@ const STATUS_INFO = {
     step: 5,
   },
   REJECTED: {
-    title: "ร้านค้าไม่รับออเดอร์ (คืนเงินเข้ากระเป๋าแล้ว)",
-    desc: "ระบบคืนเงินเต็มจำนวนกลับเข้า Banrao Wallet ของคุณอัตโนมัติ",
-    badge: "bg-rose-100 text-rose-700 border-rose-300",
+    title: "ร้านค้าไม่รับออเดอร์",
+    desc: "คืนเงินเต็มจำนวนกลับเข้า Banrao Wallet อัตโนมัติแล้ว",
+    badge: "bg-rose-50 text-rose-700 border-rose-200",
     step: 0,
   },
   CANCELLED: {
-    title: "ยกเลิกคำสั่งซื้อแล้ว (คืนเงินเข้ากระเป๋าแล้ว)",
-    desc: "คืนเงินเข้า Banrao Wallet เรียบร้อยแล้ว",
-    badge: "bg-slate-100 text-slate-600 border-slate-300",
+    title: "ยกเลิกคำสั่งซื้อแล้ว",
+    desc: "คืนเงินเต็มจำนวนกลับเข้า Banrao Wallet เรียบร้อยแล้ว",
+    badge: "bg-slate-100 text-slate-600 border-slate-200",
     step: 0,
   },
 };
@@ -107,7 +106,7 @@ function LiveCountdown({ deadlineAt, prefix }) {
   );
 }
 
-// แผนที่ติดตามรถไรเดอร์เรียลไทม์ (แสดงรูปรถ + Profile คนส่ง + ทะเบียนรถ + ร้านค้า + จุดส่ง)
+// แผนที่ติดตามรถไรเดอร์เรียลไทม์
 function LiveRiderTrackingMap({ order, buyerAvatarUrl }) {
   const mapElRef = useRef(null);
   const mapRef = useRef(null);
@@ -118,7 +117,6 @@ function LiveRiderTrackingMap({ order, buyerAvatarUrl }) {
   const shopLng = Number(order.shop_lng || 101.1551);
   const destLat = Number(order.delivery_lat || shopLat);
   const destLng = Number(order.delivery_lng || shopLng);
-  // หากไรเดอร์ยังไม่ส่งพิกัด GPS ล่าสุด ให้เริ่มแสดงหมุดรถออกจากจุดร้านค้า
   const riderLat = Number(order.rider_lat || shopLat);
   const riderLng = Number(order.rider_lng || shopLng);
 
@@ -170,7 +168,6 @@ function LiveRiderTrackingMap({ order, buyerAvatarUrl }) {
         attribution: "Google Satellite",
       }).addTo(map);
 
-      // หมุดร้านค้า (สีเขียว)
       L.circleMarker([shopLat, shopLng], {
         radius: 8,
         color: "#ffffff",
@@ -181,7 +178,6 @@ function LiveRiderTrackingMap({ order, buyerAvatarUrl }) {
         .bindTooltip(`ร้าน: ${order.shop_name}`, { direction: "top" })
         .addTo(map);
 
-      // หมุดจุดหมายผู้รับ (รูปโปรไฟล์ผู้สั่ง)
       const buyerImg =
         buyerAvatarUrl ||
         `https://ui-avatars.com/api/?name=${encodeURIComponent(
@@ -204,7 +200,6 @@ function LiveRiderTrackingMap({ order, buyerAvatarUrl }) {
       });
       L.marker([destLat, destLng], { icon: destIcon }).addTo(map);
 
-      // หมุดรถไรเดอร์
       const rMarker = L.marker([riderLat, riderLng], {
         icon: buildRiderIcon(),
         zIndexOffset: 1000,
@@ -230,7 +225,6 @@ function LiveRiderTrackingMap({ order, buyerAvatarUrl }) {
       lineRef.current = poly;
       setTimeout(() => map.invalidateSize(), 200);
     } else {
-      // อัปเดตตำแหน่งรถไรเดอร์เรียลไทม์ทุก 5 วินาที
       riderMarkerRef.current?.setLatLng([riderLat, riderLng]);
       riderMarkerRef.current?.setIcon(buildRiderIcon());
       lineRef.current?.setLatLngs([
@@ -261,13 +255,11 @@ function LiveRiderTrackingMap({ order, buyerAvatarUrl }) {
         </span>
       </div>
 
-      {/* แผนที่ดาวเทียม */}
       <div
         ref={mapElRef}
         className="w-full h-56 rounded-xl overflow-hidden border border-indigo-200 z-0"
       />
 
-      {/* การ์ดข้อมูลผู้ขับ + รูปรถ + ทะเบียนรถ + ชื่อร้าน */}
       <div className="bg-white rounded-xl p-2.5 border border-indigo-200 flex items-center gap-2.5">
         <img
           src={
@@ -317,6 +309,7 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
 
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState("ACTIVE"); // ACTIVE | COMPLETED | CANCELLED
   const [qrOrder, setQrOrder] = useState(null);
   const [cancellingId, setCancellingId] = useState("");
 
@@ -344,10 +337,24 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
 
   useEffect(() => {
     fetchMyOrders(false);
-    // รีเฟรชเบื้องหลังเรียลไทม์ทุก 5 วินาที
     const timer = setInterval(() => fetchMyOrders(true), 5000);
     return () => clearInterval(timer);
   }, [fetchMyOrders]);
+
+  const activeOrders = orders.filter(
+    (o) => !["COMPLETED", "REJECTED", "CANCELLED"].includes(o.status)
+  );
+  const completedOrders = orders.filter((o) => o.status === "COMPLETED");
+  const cancelledOrders = orders.filter((o) =>
+    ["REJECTED", "CANCELLED"].includes(o.status)
+  );
+
+  const displayedOrders =
+    activeTab === "ACTIVE"
+      ? activeOrders
+      : activeTab === "COMPLETED"
+      ? completedOrders
+      : cancelledOrders;
 
   const handleCancelPending = async (order) => {
     if (
@@ -378,7 +385,8 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
         );
       }
       alert("ยกเลิกและคืนเงินเข้ากระเป๋าเรียบร้อยแล้ว");
-      fetchMyOrders(true);
+      await fetchMyOrders(true);
+      setActiveTab("CANCELLED");
     } catch (err) {
       alert("ยกเลิกไม่สำเร็จ: " + err.message);
     } finally {
@@ -420,23 +428,213 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
         </div>
       </div>
 
-      {/* รายการออเดอร์ทั้งหมด */}
+      {/* แถบแยกหมวดหมู่: กำลังดำเนินการ / สำเร็จแล้ว / รายการยกเลิก */}
+      <div className="bg-white border-b border-slate-200 px-3 py-2 grid grid-cols-3 gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => setActiveTab("ACTIVE")}
+          className={`py-2 px-2 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition ${
+            activeTab === "ACTIVE"
+              ? "bg-emerald-600 text-white shadow-xs"
+              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+          }`}
+        >
+          กำลังดำเนินการ
+          {activeOrders.length > 0 && (
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                activeTab === "ACTIVE"
+                  ? "bg-white text-emerald-700"
+                  : "bg-emerald-600 text-white"
+              }`}
+            >
+              {activeOrders.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("COMPLETED")}
+          className={`py-2 px-2 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition ${
+            activeTab === "COMPLETED"
+              ? "bg-teal-600 text-white shadow-xs"
+              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+          }`}
+        >
+          สำเร็จแล้ว
+          {completedOrders.length > 0 && (
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                activeTab === "COMPLETED"
+                  ? "bg-white text-teal-700"
+                  : "bg-slate-400 text-white"
+              }`}
+            >
+              {completedOrders.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("CANCELLED")}
+          className={`py-2 px-2 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition ${
+            activeTab === "CANCELLED"
+              ? "bg-rose-600 text-white shadow-xs"
+              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+          }`}
+        >
+          รายการยกเลิก
+          {cancelledOrders.length > 0 && (
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                activeTab === "CANCELLED"
+                  ? "bg-white text-rose-700"
+                  : "bg-rose-500 text-white"
+              }`}
+            >
+              {cancelledOrders.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* รายการออเดอร์ตามแท็บที่เลือก */}
       <div className="flex-1 overflow-y-auto p-3 space-y-3 pb-20">
         {loading ? (
           <div className="py-16 flex flex-col items-center text-slate-400 gap-2">
             <Loader2 size={28} className="animate-spin text-emerald-600" />
             <span className="text-xs font-bold">กำลังโหลดรายการคำสั่งซื้อ...</span>
           </div>
-        ) : orders.length === 0 ? (
+        ) : displayedOrders.length === 0 ? (
           <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-2">
-            <ShoppingBag size={36} className="mx-auto text-slate-300" />
-            <div className="font-bold text-slate-700 text-sm">ยังไม่มีประวัติการสั่งซื้อ</div>
-            <p className="text-xs text-slate-500">เลือกซื้อสินค้าจากร้านค้าชุมชนใกล้คุณได้เลยครับ</p>
+            {activeTab === "CANCELLED" ? (
+              <>
+                <Ban size={36} className="mx-auto text-slate-300" />
+                <div className="font-bold text-slate-700 text-sm">ไม่มีรายการที่ถูกยกเลิก</div>
+                <p className="text-xs text-slate-500">
+                  รายการที่ยกเลิกหรือร้านไม่รับจะแสดงแยกไว้ในหน้านี้
+                </p>
+              </>
+            ) : activeTab === "COMPLETED" ? (
+              <>
+                <CheckCircle2 size={36} className="mx-auto text-slate-300" />
+                <div className="font-bold text-slate-700 text-sm">ยังไม่มีออเดอร์ที่สำเร็จ</div>
+              </>
+            ) : (
+              <>
+                <ShoppingBag size={36} className="mx-auto text-slate-300" />
+                <div className="font-bold text-slate-700 text-sm">ไม่มีออเดอร์ที่กำลังดำเนินการ</div>
+                <p className="text-xs text-slate-500">
+                  เลือกซื้อสินค้าจากร้านค้าชุมชนใกล้คุณได้เลยครับ
+                </p>
+              </>
+            )}
           </div>
         ) : (
-          orders.map((order) => {
+          displayedOrders.map((order) => {
             const info = STATUS_INFO[order.status] || STATUS_INFO.PENDING;
             const isCancelledOrRejected = ["REJECTED", "CANCELLED"].includes(order.status);
+
+            // =================================================================
+            // รูปแบบการ์ดเฉพาะสำหรับ "รายการยกเลิก / ร้านไม่รับ"
+            // =================================================================
+            if (isCancelledOrRejected) {
+              const isRejected = order.status === "REJECTED";
+              return (
+                <div
+                  key={order.order_id}
+                  className="bg-slate-50/90 rounded-2xl border border-dashed border-slate-300 overflow-hidden text-xs"
+                >
+                  {/* หัวการ์ดสีเทาหม่น / ชมพูอ่อน พร้อมป้ายยกเลิกชัดเจน */}
+                  <div
+                    className={`px-3.5 py-2.5 flex items-center justify-between gap-2 border-b ${
+                      isRejected
+                        ? "bg-rose-100/80 text-rose-900 border-rose-200"
+                        : "bg-slate-200/80 text-slate-700 border-slate-300"
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Ban
+                        size={15}
+                        className={isRejected ? "text-rose-600 shrink-0" : "text-slate-500 shrink-0"}
+                      />
+                      <span className="font-extrabold truncate">{order.shop_name}</span>
+                    </div>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full font-black text-[10px] shrink-0 ${
+                        isRejected
+                          ? "bg-rose-600 text-white"
+                          : "bg-slate-600 text-white"
+                      }`}
+                    >
+                      {isRejected ? "ร้านไม่รับออเดอร์" : "ยกเลิกแล้ว"}
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 space-y-2.5">
+                    {/* เลขที่ออเดอร์ขีดฆ่า + เวลา */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-400 line-through">
+                          {order.order_no} (คิวที่ #{order.queue_number})
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          ยกเลิกเมื่อ{" "}
+                          {new Date(order.updated_at || order.created_at).toLocaleString("th-TH", {
+                            dateStyle: "short",
+                            timeStyle: "short",
+                          })}{" "}
+                          น.
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-extrabold text-[10px]">
+                        <RotateCcw size={11} /> คืนเงินแล้ว
+                      </span>
+                    </div>
+
+                    {/* กล่องระบุเหตุผล */}
+                    <div
+                      className={`p-2.5 rounded-xl border text-[11px] space-y-0.5 ${
+                        isRejected
+                          ? "bg-rose-50 border-rose-200 text-rose-800"
+                          : "bg-white border-slate-200 text-slate-600"
+                      }`}
+                    >
+                      <div className="font-extrabold">
+                        {isRejected ? "ร้านค้าปฏิเสธคำสั่งซื้อนี้" : "คำสั่งซื้อนี้ถูกยกเลิกแล้ว"}
+                      </div>
+                      {order.reject_reason && (
+                        <div>เหตุผล: {order.reject_reason}</div>
+                      )}
+                    </div>
+
+                    {/* รายการสินค้า (ขีดฆ่าสีเทา) */}
+                    <div className="border-t border-dashed border-slate-200 pt-2 space-y-1 text-slate-400">
+                      {order.items?.map((it) => (
+                        <div key={it.order_item_id} className="flex justify-between line-through">
+                          <span>
+                            {it.item_name} x{it.quantity}
+                          </span>
+                          <span>฿{Number(it.total_price).toLocaleString()}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between items-center pt-1.5 text-slate-700 font-extrabold">
+                        <span>ยอดที่คืนเข้า Banrao Wallet</span>
+                        <span className="text-emerald-700 text-sm">
+                          +฿{Number(order.total_amount).toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            // =================================================================
+            // รูปแบบการ์ดปกติสำหรับออเดอร์ "กำลังดำเนินการ / สำเร็จแล้ว"
+            // =================================================================
             const beforePack = order.evidences?.find((e) => e.evidence_type === "BEFORE_PACK");
             const afterPack = order.evidences?.find((e) => e.evidence_type === "AFTER_PACK");
 
@@ -485,50 +683,43 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                   <div className={`p-2.5 rounded-xl border ${info.badge} space-y-0.5`}>
                     <div className="font-black text-xs">{info.title}</div>
                     <div className="text-[11px] opacity-90">{info.desc}</div>
-                    {order.status === "REJECTED" && order.reject_reason && (
-                      <div className="text-[11px] font-extrabold pt-1">
-                        เหตุผลจากร้าน: {order.reject_reason}
-                      </div>
-                    )}
                   </div>
 
-                  {/* เส้นความคืบหน้า 5 ขั้นตอน (เฉพาะออเดอร์ที่ไม่ถูกยกเลิก) */}
-                  {!isCancelledOrRejected && (
-                    <div className="grid grid-cols-5 gap-1 pt-1">
-                      {[
-                        { step: 1, label: "สั่งซื้อ", icon: Clock },
-                        { step: 2, label: "ร้านรับ/ผลิต", icon: ChefHat },
-                        { step: 3, label: "แพ็คเสร็จ", icon: PackageCheck },
-                        { step: 4, label: "กำลังส่ง", icon: Bike },
-                        { step: 5, label: "สำเร็จ", icon: CheckCircle2 },
-                      ].map((s) => {
-                        const Icon = s.icon;
-                        const done = info.step >= s.step;
-                        return (
-                          <div key={s.step} className="flex flex-col items-center text-center gap-1">
-                            <div
-                              className={`w-7 h-7 rounded-full flex items-center justify-center ${
-                                done
-                                  ? "bg-emerald-600 text-white"
-                                  : "bg-slate-100 text-slate-400"
-                              }`}
-                            >
-                              <Icon size={13} />
-                            </div>
-                            <span
-                              className={`text-[9px] font-bold ${
-                                done ? "text-emerald-700" : "text-slate-400"
-                              }`}
-                            >
-                              {s.label}
-                            </span>
+                  {/* เส้นความคืบหน้า 5 ขั้นตอน */}
+                  <div className="grid grid-cols-5 gap-1 pt-1">
+                    {[
+                      { step: 1, label: "สั่งซื้อ", icon: Clock },
+                      { step: 2, label: "ร้านรับ/ผลิต", icon: ChefHat },
+                      { step: 3, label: "แพ็คเสร็จ", icon: PackageCheck },
+                      { step: 4, label: "กำลังส่ง", icon: Bike },
+                      { step: 5, label: "สำเร็จ", icon: CheckCircle2 },
+                    ].map((s) => {
+                      const Icon = s.icon;
+                      const done = info.step >= s.step;
+                      return (
+                        <div key={s.step} className="flex flex-col items-center text-center gap-1">
+                          <div
+                            className={`w-7 h-7 rounded-full flex items-center justify-center ${
+                              done
+                                ? "bg-emerald-600 text-white"
+                                : "bg-slate-100 text-slate-400"
+                            }`}
+                          >
+                            <Icon size={13} />
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                          <span
+                            className={`text-[9px] font-bold ${
+                              done ? "text-emerald-700" : "text-slate-400"
+                            }`}
+                          >
+                            {s.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
 
-                  {/* แผนที่เรียลไทม์แสดงรูปรถ + Profile คนส่ง + ทะเบียนรถ (เมื่อกำลังจัดส่งหรือมีไรเดอร์รับงานแล้ว) */}
+                  {/* แผนที่เรียลไทม์แสดงรูปรถ + Profile คนส่ง + ทะเบียนรถ */}
                   {(order.status === "DELIVERING" || order.rider_account_id) &&
                     order.fulfillment_type === "DELIVERY" && (
                       <LiveRiderTrackingMap
@@ -537,7 +728,7 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                       />
                     )}
 
-                  {/* รูปถ่ายหลักฐานก่อนแพ็ค - หลังแพ็ค จากทางร้าน (ถ้ามี) */}
+                  {/* รูปถ่ายหลักฐานก่อนแพ็ค - หลังแพ็ค จากทางร้าน */}
                   {(beforePack || afterPack) && (
                     <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200 space-y-1.5">
                       <div className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1">
@@ -588,9 +779,7 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                     <div className="flex justify-between font-black text-slate-900 pt-1">
                       <span>
                         ยอดสุทธิ (
-                        {order.escrow_status === "REFUNDED"
-                          ? "คืนเงินเข้า Wallet แล้ว"
-                          : order.escrow_status === "RELEASED"
+                        {order.escrow_status === "RELEASED"
                           ? "ชำระให้ร้านค้าแล้ว"
                           : "พักเงินกลาง Escrow"}
                         )
@@ -602,7 +791,7 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                   </div>
 
                   {/* ปุ่มดำเนินการฝั่งลูกค้า */}
-                  {!isCancelledOrRejected && order.status !== "COMPLETED" && (
+                  {order.status !== "COMPLETED" && (
                     <div className="flex gap-2 pt-1">
                       {order.status === "PENDING" && (
                         <button
@@ -635,7 +824,7 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
         )}
       </div>
 
-      {/* Modal แสดง QR Code รับสินค้า (ให้ไรเดอร์สแกนคู่กับ PIN) */}
+      {/* Modal แสดง QR Code รับสินค้า */}
       {qrOrder && (
         <div
           className="fixed inset-0 z-[160] bg-black/75 flex items-center justify-center p-4"
