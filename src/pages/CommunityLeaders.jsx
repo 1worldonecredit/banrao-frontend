@@ -1343,9 +1343,11 @@ const CommunityLeaders = () => {
             </div>
           </div>
         )}
-{/* แถบเลือกคณะทำงาน (Dropdown List + ปุ่มจัดการผังเดิม) */}
-      <div className="flex flex-wrap items-center gap-2 mb-6 px-1">
-        <div className="relative flex-1 min-w-[220px] max-w-md">
+
+
+          {/* แถบเลือกคณะทำงาน (Dropdown List — จัดการเพิ่ม/ลบ/แก้ไขผังจากระบบหลังบ้าน Banrao-emp) */}
+      <div className="flex items-center gap-2 mb-6 px-1">
+        <div className="relative flex-1 max-w-md">
           <select
             value={activeTab || ""}
             onChange={(e) => setActiveTab(e.target.value)}
@@ -1362,52 +1364,6 @@ const CommunityLeaders = () => {
             })}
           </select>
         </div>
-
-        {/* ปุ่มแก้ไข / ลบ ผังที่กำลังเลือกอยู่ */}
-        {(() => {
-          const currentComm = committees.find((c) => String(c.committee_id) === String(activeTab));
-          if (!currentComm) return null;
-          const canDelete =
-            currentComm.committee_name !== "ผังผู้นำชุมชน" ||
-            committees.filter((x) => x.committee_name === "ผังผู้นำชุมชน").length > 1;
-          return (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => openEditCommitteeModal(currentComm)}
-                className="p-2.5 bg-blue-50 text-blue-700 rounded-xl hover:bg-blue-600 hover:text-white transition shadow-xs border border-blue-200"
-                title="แก้ไขชื่อผัง"
-              >
-                <Edit size={15} />
-              </button>
-              {canDelete && (
-                <button
-                  type="button"
-                  onClick={() => handleDeleteCommittee(currentComm.committee_id, currentComm.committee_name)}
-                  className="p-2.5 bg-red-50 text-red-600 rounded-xl hover:bg-red-600 hover:text-white transition shadow-xs border border-red-200"
-                  title="ลบผังนี้"
-                >
-                  <Trash2 size={15} />
-                </button>
-              )}
-            </div>
-          );
-        })()}
-
-        <button
-          type="button"
-          onClick={() => {
-            setCommitteeForm({
-              name: "",
-              description: "",
-              type_code: "CUSTOM",
-            });
-            setIsCommitteeModalOpen(true);
-          }}
-          className="px-4 py-2.5 rounded-xl whitespace-nowrap text-sm font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 flex items-center gap-1.5 shadow-xs shrink-0 transition"
-        >
-          <FolderPlus size={16} /> เพิ่มผังใหม่
-        </button>
       </div>
 
         {/* คำอธิบายคณะทำงาน */}
