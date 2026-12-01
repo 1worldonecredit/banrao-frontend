@@ -1300,19 +1300,7 @@ export default function Wallet() {
                                     className="w-full p-2.5 rounded-xl border border-slate-300 text-base font-black text-slate-800"
                                 />
                             </div>
-                                <div>
-                         <label className="block text-xs font-bold text-slate-600 mb-1">จำนวนเงิน (บาท) *</label>
-                         <input
-                             type="number"
-                             min="1"
-                             step="0.01"
-                             required
-                             value={transferAmount}
-                             onChange={(e) => setTransferAmount(e.target.value)}
-                             placeholder="0.00"
-                             className="w-full p-3 rounded-xl border border-slate-300 text-lg font-black text-emerald-700"
-                         />
-                     </div>
+                         
                         </div>
 
                         <div>
