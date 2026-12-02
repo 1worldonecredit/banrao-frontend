@@ -706,35 +706,64 @@ const CommunityLeaders = () => {
     return out;
   };
 
-  const handleSearchUser = async () => {
-    const raw = searchCitizenId.replace(/\D/g, "");
-    if (raw.length !== 13)
-      return alert("กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลัก");
-    setIsLoading(true);
-    try {
-      const res = await authFetch(
-        `${API_URL}/api/v3/search-citizen/${villageId}/${raw}`,
-      );
-      const result = await res.json();
-      if (result.success && result.data) {
-        setFoundUser(result.data);
-        setFormData((prev) => ({
-          ...prev,
-          account_id: result.data.account_id || "",
-          member_id: result.data.member_id || "",
-          citizen_id: result.data.citizen_id || raw,
-          previewUrl: result.data.user_image || "/profile-img.jpg",
-        }));
-      } else {
-        alert(result.message || "ไม่พบข้อมูลลูกบ้านในหมู่บ้านนี้");
+ const handleSearchUser = async () => {
+  const raw = searchCitizenId.replace(/\D/g, "");
+  if (raw.length !== 13)
+    return alert("กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลัก");
+
+  setIsLoading(true);
+  try {
+    const res = await authFetch(
+      `${API_URL}/api/v3/search-citizen/${villageId}/${raw}`
+    );
+    const result = await res.json();
+
+    if (result.success && result.data) {
+      const target = result.data;
+      const targetCitizen = String(target.citizen_id || raw).replace(/\D/g, "");
+      const targetAccount = target.account_id ? String(target.account_id) : "";
+      const targetMember = target.member_id ? String(target.member_id) : "";
+
+      // 🛡️ 1. เช็กซ้ำกับรายชื่อที่มีอยู่แล้วในผังปัจจุบัน (leadersLine)
+      const duplicateInChart = (leadersLine || []).find((item) => {
+        const itemCitizen = String(item.citizen_id || "").replace(/\D/g, "");
+        const itemAccount = item.account_id ? String(item.account_id) : "";
+        const itemMember = item.member_id ? String(item.member_id) : "";
+
+        return (
+          (targetCitizen && itemCitizen && targetCitizen === itemCitizen) ||
+          (targetAccount && itemAccount && targetAccount === itemAccount) ||
+          (targetMember && itemMember && targetMember === itemMember)
+        );
+      });
+
+      if (duplicateInChart) {
+        alert(
+          `❌ ไม่สามารถแต่งตั้งซ้ำได้\n"${target.full_name || target.first_name || "บุคคลนี้"}" มีตำแหน่ง "${duplicateInChart.position_name || duplicateInChart.role_name || "ในผังนี้"}" อยู่แล้ว`
+        );
         setFoundUser(null);
+        return;
       }
-    } catch (err) {
-      alert("เกิดข้อผิดพลาดในการเชื่อมต่อ");
-    } finally {
-      setIsLoading(false);
+
+      // ผ่านการตรวจสอบ — อนุญาตให้แต่งตั้งได้
+      setFoundUser(target);
+      setFormData((prev) => ({
+        ...prev,
+        account_id: target.account_id || "",
+        member_id: target.member_id || "",
+        citizen_id: target.citizen_id || raw,
+        previewUrl: target.user_image || "/profile-img.jpg",
+      }));
+    } else {
+      alert(result.message || "ไม่พบข้อมูลลูกบ้านในหมู่บ้านนี้");
+      setFoundUser(null);
     }
-  };
+  } catch (err) {
+    alert("เกิดข้อผิดพลาดในการเชื่อมต่อ");
+  } finally {
+    setIsLoading(false);
+  }
+};
 
   const handleAddNode = (node, direction) => {
     if (!activeTab) return alert("กรุณาสร้างและเลือกผังคณะทำงานก่อนครับ");
