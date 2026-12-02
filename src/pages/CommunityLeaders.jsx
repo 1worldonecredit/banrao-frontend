@@ -1344,27 +1344,39 @@ const CommunityLeaders = () => {
           </div>
         )}
 
+        {/* แถบเลือกคณะทำงาน (Dropdown List — จัดการเพิ่ม/ลบ/แก้ไขผังจากระบบหลังบ้าน Banrao-emp) */}
+        <div className="flex flex-wrap items-center gap-2.5 mb-6 px-1">
+          <div className="relative flex-1 min-w-[260px] max-w-md">
+            <select
+              value={activeTab || ""}
+              onChange={(e) => setActiveTab(e.target.value)}
+              className="w-full px-4 py-2.5 rounded-2xl bg-white border border-slate-300 hover:border-blue-500 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none text-sm font-bold text-slate-800 shadow-xs transition"
+            >
+              {committees.map((c) => {
+                const activeCount = Number(c.active_count || 0);
+                const waitCount = Number(c.pending_count || 0);
+                const statusIcon = activeCount > 0 ? "✅" : "⚪";
+                const statusText =
+                  activeCount > 0
+                    ? `ใช้งานอยู่ (${activeCount} คน)`
+                    : "ยังไม่จัดตั้ง";
+                const waitText = waitCount > 0 ? ` • รอ ${waitCount}` : "";
 
-          {/* แถบเลือกคณะทำงาน (Dropdown List — จัดการเพิ่ม/ลบ/แก้ไขผังจากระบบหลังบ้าน Banrao-emp) */}
-      <div className="flex items-center gap-2 mb-6 px-1">
-        <div className="relative flex-1 max-w-md">
-          <select
-            value={activeTab || ""}
-            onChange={(e) => setActiveTab(e.target.value)}
-            className="w-full px-4 py-2.5 rounded-2xl bg-white border border-slate-300 hover:border-blue-500 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 text-sm font-bold text-slate-800 shadow-sm outline-none transition"
-          >
-            {committees.map((c) => {
-              const waitCount = Number(c.pending_count || 0);
-              return (
-                <option key={c.committee_id} value={c.committee_id}>
-                  {c.committee_name}
-                  {waitCount > 0 ? ` (รอ ${waitCount})` : ""}
-                </option>
-              );
-            })}
-          </select>
+                return (
+                  <option key={c.committee_id} value={c.committee_id}>
+                    {`${statusIcon} ${c.committee_name} — ${statusText}${waitText}`}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold whitespace-nowrap">
+            ใช้งานแล้ว{" "}
+            {committees.filter((c) => Number(c.active_count || 0) > 0).length} /{" "}
+            {committees.length} ผัง
+          </span>
         </div>
-      </div>
 
         {/* คำอธิบายคณะทำงาน */}
         {activeCommitteeInfo && (
