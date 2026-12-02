@@ -1,4 +1,3 @@
-
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -7,17 +6,32 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate', // 🌟 ทำให้แอปอัปเดตเวอร์ชันใหม่เบื้องหลังอัตโนมัติ
+      registerType: 'autoUpdate',
+      workbox: {
+        cleanupOutdatedCaches: true, // ลบแคชเวอร์ชันเก่าทิ้งอัตโนมัติ
+        skipWaiting: true,           // บังคับใช้เวอร์ชันใหม่ทันทีไม่ต้องรอปิดแอป
+        clientsClaim: true,          // ให้หน้าเว็บที่เปิดอยู่รับไฟล์ใหม่ทันที
+      },
       manifest: {
-        name: 'บ้านเรา', 
+        name: 'บ้านเรา',
         short_name: 'ban rao',
-        description: 'ระบบบริริหารชุมชน บริหารประปา, บริหารเงินกอนทุน และอื่นๆ ',
-        theme_color: '#dc2626', // 🌟 สีขอบด้านบนของแอปบนมือถือ (ใช้สีแดง)
+        description: 'ระบบบริหารชุมชน บริหารประปา, บริหารเงินกองทุน และอื่นๆ',
+        theme_color: '#dc2626',
         background_color: '#ffffff',
-        display: 'standalone', // 🌟 บังคับให้แสดงเต็มจอ ไม่มีแท็บ URL ของเบราว์เซอร์
+        display: 'standalone',
         icons: [
           { src: '/icon-192x192.png', sizes: '192x192', type: 'image/png' },
           { src: '/icon-512x512.png', sizes: '512x512', type: 'image/png' }
+        ],
+        // ทางลัดสำหรับเจ้าของร้านค้า (กดค้างที่ไอคอนแอปบนมือถือจะเด้งเข้าจัดการร้านได้ทันที)
+        shortcuts: [
+          {
+            name: 'จัดการร้านค้าของฉัน',
+            short_name: 'ร้านของฉัน',
+            description: 'ดูคำสั่งซื้อและเพิ่มสินค้า',
+            url: '/my-shop',
+            icons: [{ src: '/icon-192x192.png', sizes: '192x192' }]
+          }
         ]
       }
     })

@@ -54,9 +54,14 @@ import VillageAccessGuard from './components/VillageAccessGuard';
 import ParkgatePackages from './pages/ParkgatePackages';
 import BankAccountsPage from './pages/BankAccountsPage';
 import MyShopDashboard from "./pages/MyShopDashboard";
+import PwaInstallModal from "./components/PwaInstallModal";
+
 function App() {
   return (
     <BrowserRouter>
+      {/* Popup แนะนำแอป + ยอมรับเงื่อนไขการติดตั้ง (แสดงอัตโนมัติเมื่อยังไม่ติดตั้ง) */}
+      <PwaInstallModal />
+
       {/* ========================================== */}
       {/* 2. ส่วนกำหนดเส้นทาง (Routes) */}
       {/* วิธีเพิ่มหน้าใหม่: <Route path="/ชื่อurl" element={<ชื่อComponent />} /> */}
@@ -114,7 +119,7 @@ function App() {
         <Route path="/api-tracker" element={<ApiTracker />} />
         <Route path="/manage-area" element={<ManageAreaStructure />} />
         <Route path="/packages" element={<ParkgatePackages />} />
-        <Route path="/bank-accounts" element={<BankAccountsPage/>} />
+        <Route path="/bank-accounts" element={<BankAccountsPage />} />
         <Route path="/my-shop" element={<MyShopDashboard />} />
 
         <Route
