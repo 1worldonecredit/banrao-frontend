@@ -54,7 +54,8 @@ import VillageAccessGuard from './components/VillageAccessGuard';
 import ParkgatePackages from './pages/ParkgatePackages';
 import BankAccountsPage from './pages/BankAccountsPage';
 import MyShopDashboard from "./pages/MyShopDashboard";
-import PwaInstallModal from "./components/PwaInstallModal";
+import LandingPage from './pages/LandingPage';
+import PwaInstallModal from './components/PwaInstallModal';
 
 function App() {
   return (
@@ -67,7 +68,7 @@ function App() {
       {/* วิธีเพิ่มหน้าใหม่: <Route path="/ชื่อurl" element={<ชื่อComponent />} /> */}
       {/* ========================================== */}
       <Routes>
-        <Route path="/" element={<Login />} />
+        <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/dashboard" element={<Dashboard />} />
