@@ -1,13 +1,19 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useJsApiLoader, GoogleMap, Marker, Circle } from '@react-google-maps/api';
-import { MapPin, Save, User, Key, ChevronLeft, Navigation, Home, AlertTriangle, RefreshCcw, Eye, EyeOff, Users, CheckCircle, XCircle, Loader2 } from 'lucide-react';
+import {
+    MapPin, Save, User, Key, ChevronLeft, Navigation, Home,
+    AlertTriangle, RefreshCcw, Eye, EyeOff, Users, CheckCircle, XCircle, Loader2
+} from 'lucide-react';
 import TopNavbar from '../components/TopNavbar';
 import BottomNavbar from '../components/BottomNavbar';
 
 const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 const mapContainerStyle = { width: '100%', height: '400px', borderRadius: '16px' };
+
+// ✏️ เปลี่ยนนามสกุลไฟล์พื้นหลังตรงนี้หากไฟล์ใน public/bg/ เป็น .png หรือ .jpeg
+const BG_IMAGE = '/bg/bg-register.jpg';
 
 const isVillageRegistered = (v) => {
     if (!v) return false;
@@ -115,52 +121,51 @@ const RegisterVillage = () => {
         });
     };
 
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const refParam = (params.get('ref') || '').trim();
+        if (!refParam) return;
+
+        const digitsOnly = refParam.replace(/\D/g, '');
+        if (/^0\d{9}$/.test(digitsOnly)) {
+            setReferrerPhone(digitsOnly);
+            setIsReferrerLocked(true);
+            return;
+        }
+
+        let cancelled = false;
+        setIsCheckingReferrer(true);
+
+        fetch(`${API_URL}/api/referrers/resolve?ref=${encodeURIComponent(refParam)}`)
+            .then((res) => res.json())
+            .then((data) => {
+                if (cancelled) return;
+                if (data?.success && data?.referrer_phone) {
+                    const cleanPhone = String(data.referrer_phone).replace(/\D/g, '').slice(0, 10);
+                    setReferrerPhone(cleanPhone);
+                    setIsReferrerLocked(true);
+                    if (data.data) {
+                        setReferrerInfo(data.data);
+                    }
+                }
+            })
+            .catch((err) => console.error('Error resolving referrer:', err))
+            .finally(() => {
+                if (!cancelled) setIsCheckingReferrer(false);
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const refParam = (params.get('ref') || '').trim();
-    if (!refParam) return;
-
-    const digitsOnly = refParam.replace(/\D/g, '');
-    if (/^0\d{9}$/.test(digitsOnly)) {
-        setReferrerPhone(digitsOnly);
-        setIsReferrerLocked(true);
-        return;
-    }
-
-    let cancelled = false;
-    setIsCheckingReferrer(true);
-
-    fetch(`${API_URL}/api/referrers/resolve?ref=${encodeURIComponent(refParam)}`)
-        .then((res) => res.json())
-        .then((data) => {
-            if (cancelled) return;
-            if (data?.success && data?.referrer_phone) {
-                const cleanPhone = String(data.referrer_phone).replace(/\D/g, '').slice(0, 10);
-                setReferrerPhone(cleanPhone);
-                setIsReferrerLocked(true);
-                if (data.data) {
-                    setReferrerInfo(data.data);
-                }
-            }
-        })
-        .catch((err) => console.error('Error resolving referrer:', err))
-        .finally(() => {
-            if (!cancelled) setIsCheckingReferrer(false);
-        });
-
-    return () => {
-        cancelled = true;
-    };
-}, []);
-
-useEffect(() => {
-    if (referrerPhone.length === 10) {
-        checkReferrer(referrerPhone);
-    } else {
-        setReferrerInfo(null);
-    }
-}, [referrerPhone]);
+        if (referrerPhone.length === 10) {
+            checkReferrer(referrerPhone);
+        } else {
+            setReferrerInfo(null);
+        }
+    }, [referrerPhone]);
 
     const extractAddressComponents = (components) => {
         let newAddress = { ...formData };
@@ -220,14 +225,6 @@ useEffect(() => {
         if (val.length > 12) formatted += '-' + val.substring(12, 13);
         setFormData({ ...formData, citizen_id: formatted });
     };
-
-    useEffect(() => {
-        if (referrerPhone.length === 10) {
-            checkReferrer(referrerPhone);
-        } else {
-            setReferrerInfo(null);
-        }
-    }, [referrerPhone]);
 
     const checkReferrer = async (phone) => {
         setIsCheckingReferrer(true);
@@ -302,62 +299,81 @@ useEffect(() => {
     const registeredCount = villagesList.filter(v => isVillageRegistered(v)).length;
     const unregisteredCount = villagesList.length - registeredCount;
 
-    const inputStyle = "w-full p-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition-all text-slate-700 text-sm";
-    const labelStyle = "block text-xs font-bold text-slate-500 mb-1.5";
+    // สไตล์ Input ธีมกระจกใส
+    const inputStyle =
+        "w-full p-3 rounded-xl border border-emerald-500/30 bg-white/85 hover:bg-white focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition-all text-slate-800 text-sm shadow-xs";
+    const labelStyle = "block text-xs font-bold text-slate-700 mb-1.5";
 
-    if (loadError) return <div>Error loading maps</div>;
+    if (loadError) return <div className="p-6 text-center text-red-600 font-bold">Error loading maps</div>;
     if (!isLoaded || (!userLocation && isLocating)) return (
-        <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50">
-            <div className="w-10 h-10 border-4 border-slate-200 border-t-emerald-500 rounded-full animate-spin" />
-            <p className="font-bold text-slate-500">{locationStatus}</p>
+        <div
+            className="min-h-screen flex flex-col items-center justify-center gap-4 bg-cover bg-center bg-fixed font-['Prompt',sans-serif]"
+            style={{ backgroundImage: `url('${BG_IMAGE}')` }}
+        >
+            <div className="bg-white/75 backdrop-blur-xl border border-white/80 rounded-3xl px-8 py-6 shadow-xl flex flex-col items-center gap-3">
+                <div className="w-10 h-10 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
+                <p className="font-bold text-emerald-950 text-sm">{locationStatus}</p>
+            </div>
         </div>
     );
 
     return (
-        <div className="flex flex-col min-h-screen overflow-hidden bg-slate-50 font-sans">
-            <div className="flex-shrink-0 z-40 sticky top-0 w-full"><TopNavbar userData={userData} /></div>
+        <div
+            className="relative flex flex-col min-h-screen overflow-hidden bg-cover bg-center bg-fixed font-['Prompt',sans-serif]"
+            style={{ backgroundImage: `url('${BG_IMAGE}')` }}
+        >
+            {/* ฟิล์มบางๆ ช่วยให้พื้นหลังละมุนและตัวหนังสืออ่านง่าย */}
+            <div className="fixed inset-0 bg-gradient-to-b from-emerald-950/15 via-slate-900/10 to-slate-950/25 pointer-events-none" />
 
-            <div className="flex-1 overflow-y-auto px-4 pt-[90px] pb-[100px] w-full">
+            <div className="flex-shrink-0 z-40 sticky top-0 w-full">
+                <TopNavbar userData={userData} />
+            </div>
+
+            <div className="relative z-10 flex-1 overflow-y-auto px-4 pt-[90px] pb-[110px] w-full">
                 <div className="max-w-3xl mx-auto">
 
-                    {/* Header Banner */}
-                    <div className="bg-gradient-to-r from-emerald-500 to-teal-600 rounded-2xl p-5 text-white flex items-center gap-4 mb-6 shadow-md">
-                        <button onClick={() => navigate(-1)} className="bg-white/20 p-2 rounded-full hover:bg-white/30 transition-colors">
-                            <ChevronLeft size={24} className="text-white" />
+                    {/* Header Banner ธีมกระจก */}
+                    <div className="bg-gradient-to-r from-emerald-600/85 via-teal-600/85 to-sky-600/85 backdrop-blur-xl border border-white/45 rounded-3xl p-5 text-white flex items-center gap-4 mb-5 shadow-[0_14px_35px_rgba(6,78,59,0.28)]">
+                        <button
+                            type="button"
+                            onClick={() => navigate(-1)}
+                            className="bg-white/20 p-2.5 rounded-full hover:bg-white/30 border border-white/30 transition-colors active:scale-95"
+                        >
+                            <ChevronLeft size={22} className="text-white" />
                         </button>
                         <div>
-                            <h2 className="text-xl font-extrabold m-0">สร้างข้อมูลหมู่บ้าน และ ผู้ใหญ่บ้าน</h2>
-                            <p className="text-sm opacity-90 m-0 mt-1">สำหรับผู้นำชุมชน เพื่อใช้ล็อกอินเข้าสู่ระบบ</p>
+                            <h2 className="text-xl font-extrabold m-0 drop-shadow-xs">สร้างข้อมูลหมู่บ้าน และ ผู้ใหญ่บ้าน</h2>
+                            <p className="text-xs sm:text-sm text-emerald-50 m-0 mt-1">สำหรับผู้นำชุมชน เพื่อใช้ล็อกอินเข้าสู่ระบบ Banrao.life</p>
                         </div>
                     </div>
 
-                    {/* Alert Box */}
-                    <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl mb-6 flex gap-3 items-start">
-                        <AlertTriangle size={24} className="text-amber-500 flex-shrink-0" />
+                    {/* Alert Box ธีมกระจกอำพัน */}
+                    <div className="bg-amber-50/85 backdrop-blur-md border border-amber-300/80 p-4 rounded-2xl mb-5 flex gap-3 items-start shadow-sm">
+                        <AlertTriangle size={22} className="text-amber-600 flex-shrink-0 mt-0.5" />
                         <div>
-                            <strong className="text-amber-800 block text-sm mb-1">โปรดตรวจสอบตำแหน่งที่ตั้งและที่อยู่ให้ถูกต้อง!</strong>
-                            <p className="text-xs text-amber-700 m-0 leading-relaxed">
+                            <strong className="text-amber-900 block text-sm mb-1">โปรดตรวจสอบตำแหน่งที่ตั้งและที่อยู่ให้ถูกต้อง!</strong>
+                            <p className="text-xs text-amber-800 m-0 leading-relaxed">
                                 การปักหมุดที่แม่นยำจะช่วยให้ระบบระบุเขตการปกครองของคุณได้อย่างถูกต้อง และ 1 หมู่บ้านลงทะเบียนได้เพียง 1 ครั้งเท่านั้น
                             </p>
                         </div>
                     </div>
 
-                    {/* Main Form Container */}
-                    <div className="bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-slate-200">
+                    {/* Main Form Container ธีมกระจกใส (Glassmorphism) */}
+                    <div className="bg-white/75 backdrop-blur-2xl p-6 md:p-8 rounded-3xl shadow-[0_24px_60px_rgba(6,78,59,0.2)] border border-white/85">
                         <form onSubmit={handleSubmit} className="flex flex-col gap-6">
 
                             {/* Section 1: ข้อมูลที่ตั้งหมู่บ้าน */}
                             <div>
-                                <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-100">
-                                    <h3 className="text-md font-bold text-slate-700 m-0 flex items-center gap-2">
-                                        <Home size={18} className="text-emerald-500" /> 1. ข้อมูลที่ตั้งหมู่บ้าน
+                                <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-emerald-900/10">
+                                    <h3 className="text-md font-extrabold text-emerald-950 m-0 flex items-center gap-2">
+                                        <Home size={18} className="text-emerald-600" /> 1. ข้อมูลที่ตั้งหมู่บ้าน
                                     </h3>
                                     {villagesList.length > 0 && (
                                         <div className="flex items-center gap-2 text-xs font-bold">
-                                            <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                            <span className="px-2.5 py-1 rounded-full bg-emerald-100/90 text-emerald-800 border border-emerald-300">
                                                 ลงทะเบียนแล้ว {registeredCount} หมู่
                                             </span>
-                                            <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                                            <span className="px-2.5 py-1 rounded-full bg-white/80 text-slate-700 border border-slate-200">
                                                 ยังไม่ลงทะเบียน {unregisteredCount} หมู่
                                             </span>
                                         </div>
@@ -406,11 +422,11 @@ useEffect(() => {
                                         {selectedVillage && (
                                             <div className="mt-2">
                                                 {isVillageRegistered(selectedVillage) ? (
-                                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-lg bg-red-50 text-red-600 border border-red-200">
+                                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-red-50/90 text-red-700 border border-red-200">
                                                         <XCircle size={14} /> สถานะ: ลงทะเบียนแล้ว (ไม่สามารถลงทะเบียนซ้ำได้)
                                                     </span>
                                                 ) : (
-                                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50/90 text-emerald-700 border border-emerald-200">
                                                         <CheckCircle size={14} /> สถานะ: ยังไม่ลงทะเบียน (พร้อมลงทะเบียน)
                                                     </span>
                                                 )}
@@ -436,15 +452,20 @@ useEffect(() => {
                             {/* Section: แผนที่ (ซูมใกล้ขึ้นเป็น 18) */}
                             <div>
                                 <div className="flex items-center justify-between mb-3">
-                                    <div className="flex items-center gap-2 text-slate-600">
-                                        <Navigation size={16} className="text-blue-500" />
+                                    <div className="flex items-center gap-2 text-slate-700">
+                                        <Navigation size={16} className="text-sky-600" />
                                         <span className="font-bold text-xs">เลื่อนหมุดเพื่อปรับพิกัดศูนย์กลางหมู่บ้าน</span>
                                     </div>
-                                    <button type="button" onClick={fetchCurrentLocation} disabled={isLocating} className="flex items-center gap-1.5 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg transition-colors">
+                                    <button
+                                        type="button"
+                                        onClick={fetchCurrentLocation}
+                                        disabled={isLocating}
+                                        className="flex items-center gap-1.5 text-xs font-bold text-sky-700 bg-white/80 hover:bg-white border border-sky-200 px-3 py-1.5 rounded-xl transition-colors shadow-xs"
+                                    >
                                         <RefreshCcw size={14} className={isLocating ? "animate-spin" : ""} /> {isLocating ? 'กำลังดึงพิกัด...' : 'ดึงตำแหน่งใหม่'}
                                     </button>
                                 </div>
-                                <div className="border-2 border-slate-200 rounded-2xl overflow-hidden relative shadow-sm">
+                                <div className="border-2 border-white/85 rounded-2xl overflow-hidden relative shadow-md">
                                     {userLocation && (
                                         <GoogleMap
                                             mapContainerStyle={mapContainerStyle}
@@ -464,15 +485,15 @@ useEffect(() => {
                             </div>
 
                             {/* Section 2: ข้อมูลบัญชี */}
-                            <div className="mt-4">
-                                <h3 className="text-md font-bold text-slate-700 mb-4 flex items-center gap-2 pb-3 border-b border-slate-100">
-                                    <User size={18} className="text-blue-500" /> 2. บัญชีเข้าใช้งาน (ผู้ใหญ่บ้าน)
+                            <div className="mt-2">
+                                <h3 className="text-md font-extrabold text-emerald-950 mb-4 flex items-center gap-2 pb-3 border-b border-emerald-900/10">
+                                    <User size={18} className="text-sky-600" /> 2. บัญชีเข้าใช้งาน (ผู้ใหญ่บ้าน)
                                 </h3>
 
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div className="col-span-full">
                                         <label className={labelStyle}>เบอร์โทรศัพท์ (ใช้เป็น Username สำหรับเข้าระบบ) *</label>
-                                        <input required type="tel" name="phone_number" value={formData.phone_number} onChange={handlePhoneChange} maxLength={10} placeholder="08xxxxxxxx (กรอกเฉพาะตัวเลข 10 หลัก)" className={`${inputStyle} border-blue-300 bg-blue-50/50 focus:bg-white`} />
+                                        <input required type="tel" name="phone_number" value={formData.phone_number} onChange={handlePhoneChange} maxLength={10} placeholder="08xxxxxxxx (กรอกเฉพาะตัวเลข 10 หลัก)" className={`${inputStyle} border-sky-400/50 bg-sky-50/60 focus:bg-white`} />
                                     </div>
                                     <div className="col-span-full">
                                         <label className={labelStyle}>เลขบัตรประชาชน (ตัวเลือก)</label>
@@ -505,7 +526,7 @@ useEffect(() => {
                                         </select>
                                     </div>
 
-                                    <div className="col-span-full p-4 bg-slate-50/80 rounded-xl border border-slate-100">
+                                    <div className="col-span-full p-4 bg-white/60 backdrop-blur-md rounded-2xl border border-white/80 shadow-xs">
                                         <label className={labelStyle}>วันเดือนปีเกิด (แบบไทย) *</label>
                                         <div className="grid grid-cols-3 gap-3 mt-1">
                                             <select
@@ -553,44 +574,46 @@ useEffect(() => {
                                     </div>
                                 </div>
 
-                                <div className="mt-5 p-4 bg-slate-50/80 rounded-xl border border-slate-100">
-                                    <h4 className="text-sm font-bold text-slate-700 flex items-center gap-2 mb-3"><Key size={16} className="text-slate-400" /> ตั้งรหัสผ่าน (อังกฤษ/ตัวเลข)</h4>
+                                <div className="mt-5 p-4 bg-white/60 backdrop-blur-md rounded-2xl border border-white/80 shadow-xs">
+                                    <h4 className="text-sm font-extrabold text-emerald-950 flex items-center gap-2 mb-3">
+                                        <Key size={16} className="text-emerald-600" /> ตั้งรหัสผ่าน (อังกฤษ/ตัวเลข)
+                                    </h4>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         <div className="relative">
-                                            <input required type={showPassword ? "text" : "password"} name="password" value={formData.password} onChange={handlePasswordChange} placeholder="รหัสผ่าน (อย่างน้อย 6 ตัว)" className={inputStyle} />
-                                            <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3 text-slate-400 hover:text-slate-600">
+                                            <input required type={showPassword ? "text" : "password"} name="password" value={formData.password} onChange={handlePasswordChange} placeholder="รหัสผ่าน (อย่างน้อย 6 ตัว)" className={`${inputStyle} pr-10`} />
+                                            <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3 text-slate-500 hover:text-slate-700">
                                                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                                             </button>
                                         </div>
                                         <div className="relative">
-                                            <input required type={showConfirmPassword ? "text" : "password"} name="confirm_password" value={formData.confirm_password} onChange={handlePasswordChange} placeholder="ยืนยันรหัสผ่านอีกครั้ง" className={`${inputStyle} ${formData.confirm_password && formData.password !== formData.confirm_password ? 'border-red-400 bg-red-50' : ''}`} />
-                                            <button type="button" onClick={() => setShowConfirmPassword(!showConfirmPassword)} className="absolute right-3 top-3 text-slate-400 hover:text-slate-600">
+                                            <input required type={showConfirmPassword ? "text" : "password"} name="confirm_password" value={formData.confirm_password} onChange={handlePasswordChange} placeholder="ยืนยันรหัสผ่านอีกครั้ง" className={`${inputStyle} pr-10 ${formData.confirm_password && formData.password !== formData.confirm_password ? 'border-red-400 bg-red-50/90' : ''}`} />
+                                            <button type="button" onClick={() => setShowConfirmPassword(!showConfirmPassword)} className="absolute right-3 top-3 text-slate-500 hover:text-slate-700">
                                                 {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                                             </button>
                                         </div>
                                     </div>
                                     {formData.confirm_password && formData.password !== formData.confirm_password && (
-                                        <p className="text-red-500 text-xs mt-2 font-bold flex items-center gap-1"><XCircle size={14} /> รหัสผ่านไม่ตรงกัน</p>
+                                        <p className="text-red-600 text-xs mt-2 font-bold flex items-center gap-1"><XCircle size={14} /> รหัสผ่านไม่ตรงกัน</p>
                                     )}
                                 </div>
                             </div>
 
                             {/* Section 3: ระบบผู้แนะนำ */}
-                            <div className="bg-blue-50/50 p-5 rounded-xl border border-blue-100 mt-2">
-                                <label className="flex items-center gap-2 text-sm font-bold text-blue-700 mb-1">
-                                    <Users size={18} /> 3. ผู้แนะนำการใช้งาน (เพื่อรับสิทธิ์แชร์รายได้ระบบ)
+                            <div className="bg-sky-50/70 backdrop-blur-md p-5 rounded-2xl border border-sky-200/80 mt-2 shadow-xs">
+                                <label className="flex items-center gap-2 text-sm font-extrabold text-sky-900 mb-1">
+                                    <Users size={18} className="text-sky-600" /> 3. ผู้แนะนำการใช้งาน (เพื่อรับสิทธิ์แชร์รายได้ระบบ)
                                 </label>
-                                <p className="text-xs text-slate-500 mb-4 font-medium">
+                                <p className="text-xs text-slate-600 mb-4 font-medium">
                                     หากมีผู้ใหญ่บ้านท่านอื่นแนะนำคุณมา กรุณากรอกเบอร์โทรศัพท์ของท่าน เพื่อให้ท่านได้รับสิทธิ์ส่วนแบ่งรายได้
                                 </p>
 
-                                        <input
+                                <input
                                     type="text"
                                     maxLength="10"
                                     readOnly={isReferrerLocked}
                                     disabled={isReferrerLocked}
-                                    className={`${inputStyle} border-blue-200 ${
-                                        isReferrerLocked ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : 'bg-white'
+                                    className={`${inputStyle} border-sky-300/70 ${
+                                        isReferrerLocked ? 'bg-slate-100/90 text-slate-700 cursor-not-allowed' : 'bg-white/90'
                                     }`}
                                     placeholder="08xxxxxxxx (กรอกเฉพาะตัวเลข 10 หลัก)"
                                     value={referrerPhone}
@@ -607,10 +630,9 @@ useEffect(() => {
                                 )}
 
                                 {isCheckingReferrer ? (
-                                    <p className="text-xs text-blue-500 mt-2 font-bold flex items-center gap-1"><RefreshCcw size={12} className="animate-spin" /> กำลังค้นหาข้อมูล...</p>
+                                    <p className="text-xs text-sky-600 mt-2 font-bold flex items-center gap-1"><RefreshCcw size={12} className="animate-spin" /> กำลังค้นหาข้อมูล...</p>
                                 ) : referrerInfo && !referrerInfo.notFound ? (
-                                       
-                                    <div className="mt-3 p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-3.5 shadow-xs">
+                                    <div className="mt-3 p-4 bg-emerald-50/90 border border-emerald-200 rounded-xl flex items-center gap-3.5 shadow-xs">
                                         {referrerInfo.profile_image ? (
                                             <img
                                                 src={referrerInfo.profile_image}
@@ -640,13 +662,17 @@ useEffect(() => {
                                         </div>
                                     </div>
                                 ) : referrerInfo && referrerInfo.notFound ? (
-                                    <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg">
+                                    <div className="mt-3 p-3 bg-red-50/90 border border-red-200 rounded-xl">
                                         <span className="text-xs font-bold text-red-600 flex items-center gap-1"><XCircle size={14} /> ไม่พบข้อมูลเบอร์โทรศัพท์นี้ในระบบ</span>
                                     </div>
                                 ) : null}
                             </div>
 
-                            <button type="submit" disabled={isSubmitting || (selectedVillage && isVillageRegistered(selectedVillage))} className="w-full py-4 mt-4 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl font-bold flex items-center justify-center gap-2 transition-all shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed">
+                            <button
+                                type="submit"
+                                disabled={isSubmitting || (selectedVillage && isVillageRegistered(selectedVillage))}
+                                className="w-full py-4 mt-2 bg-gradient-to-r from-emerald-600 via-teal-500 to-sky-500 hover:brightness-110 text-white rounded-2xl font-extrabold flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-600/30 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
                                 {isSubmitting ? <Loader2 size={20} className="animate-spin" /> : <Save size={20} />}
                                 {isSubmitting ? 'กำลังบันทึกข้อมูล...' : 'สร้างข้อมูลหมู่บ้านและบัญชี'}
                             </button>
@@ -655,7 +681,9 @@ useEffect(() => {
                 </div>
             </div>
 
-            <div className="flex-shrink-0 fixed bottom-0 w-full z-40"><BottomNavbar /></div>
+            <div className="flex-shrink-0 fixed bottom-0 w-full z-40">
+                <BottomNavbar />
+            </div>
         </div>
     );
 };
