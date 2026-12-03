@@ -124,7 +124,6 @@ function App() {
         <Route path="/packages" element={<ParkgatePackages />} />
         <Route path="/bank-accounts" element={<BankAccountsPage />} />
         <Route path="/my-shop" element={<MyShopDashboard />} />
-        // ภายใน <Routes>
         <Route path="/water-request" element={<WaterRequestPage />} />
 
         <Route
