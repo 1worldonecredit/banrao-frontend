@@ -9,6 +9,7 @@ import WaterMeterMap from '../components/WaterMeterMap';
 import { ShieldCheck } from 'lucide-react'; // หรือรวม ShieldCheck ใน import เดิมจาก lucide-react
 import WaterPricingModal from '../components/WaterPricingModal';
 import { uploadToR2, compressImageToBlob } from '../utils/uploadToR2';
+import WaterCommitteeRequestsDrawer from '../components/WaterCommitteeRequestsDrawer';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 
@@ -585,6 +586,12 @@ const WaterUsers = () => {
         villageId={villageId}
         staffName={userData.full_name || `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || userData.username || 'ADMIN'}
       />
+
+      <WaterCommitteeRequestsDrawer
+  villageId={userData?.village_id}
+  accountId={userData?.account_id || userData?.id}
+  onCompleted={() => window.location.reload()}
+/>
 
       <BottomNavbar />
     </div>

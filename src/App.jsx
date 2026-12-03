@@ -56,6 +56,8 @@ import BankAccountsPage from './pages/BankAccountsPage';
 import MyShopDashboard from "./pages/MyShopDashboard";
 import LandingPage from './pages/LandingPage';
 import PwaInstallModal from './components/PwaInstallModal';
+// ด้านบน (ส่วน Import)
+import WaterRequestPage from './pages/WaterRequestPage';
 
 function App() {
   return (
@@ -122,6 +124,8 @@ function App() {
         <Route path="/packages" element={<ParkgatePackages />} />
         <Route path="/bank-accounts" element={<BankAccountsPage />} />
         <Route path="/my-shop" element={<MyShopDashboard />} />
+        // ภายใน <Routes>
+        <Route path="/water-request" element={<WaterRequestPage />} />
 
         <Route
           path="/water-users"
