@@ -1,25 +1,25 @@
 import React, { useEffect, useState } from "react";
-import { Download, ShieldCheck, X, Crown, CheckCircle2, Share, Smartphone } from "lucide-react";
+import { Download, ShieldCheck, X, Home, CheckCircle2, Share, Smartphone } from "lucide-react";
 
 // =========================================================================
-// ✏️ แก้ไขข้อความแนะนำแอป และเงื่อนไขสำหรับ Admin ได้ตรงนี้ครับ
+// ✏️ ข้อความแนะนำแอป และเงื่อนไขสำหรับประชาชน & ผู้นำชุมชน (Banrao.life)
 // =========================================================================
-const ADMIN_APP_TITLE = "Admin บ้านเรา (Ban Rao Portal)";
-const ADMIN_APP_SUBTITLE = "ระบบบริหารจัดการหลังบ้านสำหรับเจ้าหน้าที่และผู้ดูแล";
+const APP_TITLE = "บ้านเรา (Banrao.life)";
+const APP_SUBTITLE = "ระบบบริหารจัดการชุมชนและบริการออนไลน์ครบวงจร";
 
-const ADMIN_INTRO_TEXT = `แอปพลิเคชันสำหรับผู้ดูแลระบบและพนักงานบ้านเรา
-• ตรวจสอบและกระทบยอดสลิปโอนเงิน / กระเป๋าเงินระบบ
-• อนุมัติร้านค้าลงทะเบียนใหม่ และจัดการเลขบัญชี VIP
-• บริหารจัดการโครงสร้างหมู่บ้านและผังคณะทำงาน (Tab)
-• เข้าใช้งานได้รวดเร็วเต็มหน้าจอทั้งบนมือถือและคอมพิวเตอร์`;
+const APP_INTRO_TEXT = `แอปพลิเคชันสำหรับผู้นำชุมชนและประชาชนในหมู่บ้าน
+- ตรวจสอบบิลค่าน้ำประปา และร่วมโหวตกองทุนหมู่บ้านออนไลน์
+- สั่งซื้อสินค้าจากร้านค้าชุมชน เรียกรถ และจองที่พักได้ทันที
+- ตรวจสอบยอดออมฌาปนกิจชุมชน และรับข่าวสารจากผู้ใหญ่บ้าน
+- ใช้งานได้รวดเร็วเต็มหน้าจอทั้งบนมือถือและคอมพิวเตอร์`;
 
-const ADMIN_TERMS_TEXT = `เงื่อนไขการติดตั้งและใช้งานระบบ Admin บ้านเรา:
-1. ระบบนี้สงวนสิทธิ์เฉพาะเจ้าหน้าที่และผู้ดูแลระบบที่ได้รับอนุญาตเท่านั้น
-2. ผู้ใช้งานตกลงที่จะเก็บรักษาชื่อผู้ใช้งาน รหัสผ่าน และข้อมูลสมาชิกในระบบไว้เป็นความลับสูงสุด
-3. แอปจะอัปเดตเวอร์ชันใหม่อัตโนมัติเมื่อมีการปรับปรุงระบบหลังบ้าน`;
+const APP_TERMS_TEXT = `เงื่อนไขการติดตั้งและใช้งานระบบ บ้านเรา (Banrao.life):
+1. ผู้ใช้งานตกลงให้ข้อมูลที่ถูกต้องตามความเป็นจริงเพื่อประโยชน์ในการรับบริการภายในชุมชน
+2. ระบบใช้เทคโนโลยี PWA เพื่อความรวดเร็วในการใช้งานและการแจ้งเตือนข่าวสารสำคัญจากหมู่บ้าน
+3. แอปพลิเคชันจะอัปเดตความสามารถใหม่ๆ โดยอัตโนมัติโดยไม่เปลืองพื้นที่จัดเก็บข้อมูล`;
 // =========================================================================
 
-const DISMISS_KEY = "banrao_emp_pwa_dismissed_at";
+const DISMISS_KEY = "banrao_life_pwa_dismissed_at";
 
 export default function PwaInstallModal() {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -115,17 +115,17 @@ export default function PwaInstallModal() {
             gap: "8px",
             padding: "11px 18px",
             borderRadius: "999px",
-            background: "linear-gradient(135deg, #0f172a, #065f46)",
-            border: "1.5px solid #fbbf24",
-            color: "#fbbf24",
+            background: "linear-gradient(135deg, #065f46, #0284c7)",
+            border: "1.5px solid rgba(255,255,255,0.65)",
+            color: "#ffffff",
             fontSize: "13px",
             fontWeight: 800,
             cursor: "pointer",
-            boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
+            boxShadow: "0 8px 24px rgba(6, 95, 70, 0.45)",
           }}
         >
           <Download size={16} />
-          ติดตั้งแอป Admin
+          ติดตั้งแอป บ้านเรา
         </button>
       )}
 
@@ -136,8 +136,8 @@ export default function PwaInstallModal() {
             position: "fixed",
             inset: 0,
             zIndex: 9999,
-            background: "rgba(0, 0, 0, 0.78)",
-            backdropFilter: "blur(4px)",
+            background: "rgba(0, 0, 0, 0.72)",
+            backdropFilter: "blur(6px)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -151,7 +151,7 @@ export default function PwaInstallModal() {
               maxWidth: "440px",
               borderRadius: "24px",
               background: "#0f172a",
-              border: "1.5px solid rgba(251, 191, 36, 0.55)",
+              border: "1.5px solid rgba(52, 211, 153, 0.55)",
               color: "#f8fafc",
               overflow: "hidden",
               boxShadow: "0 24px 50px rgba(0,0,0,0.65)",
@@ -160,13 +160,13 @@ export default function PwaInstallModal() {
             {/* หัวข้อ */}
             <div
               style={{
-                background: "linear-gradient(135deg, #1e293b, #064e3b)",
+                background: "linear-gradient(135deg, #064e3b, #0369a1)",
                 padding: "18px 20px",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
                 gap: "12px",
-                borderBottom: "1px solid rgba(251, 191, 36, 0.3)",
+                borderBottom: "1px solid rgba(52, 211, 153, 0.3)",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
@@ -175,23 +175,23 @@ export default function PwaInstallModal() {
                     width: "46px",
                     height: "46px",
                     borderRadius: "14px",
-                    background: "rgba(251, 191, 36, 0.15)",
-                    border: "1px solid #fbbf24",
+                    background: "rgba(255, 255, 255, 0.15)",
+                    border: "1px solid rgba(255, 255, 255, 0.45)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    color: "#fbbf24",
+                    color: "#6ee7b7",
                     flexShrink: 0,
                   }}
                 >
-                  <Crown size={24} />
+                  <Home size={24} />
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 800, fontSize: "15px", color: "#fbbf24" }}>
-                    {ADMIN_APP_TITLE}
+                  <div style={{ fontWeight: 800, fontSize: "15px", color: "#ffffff" }}>
+                    {APP_TITLE}
                   </div>
-                  <div style={{ fontSize: "11px", color: "#cbd5e1", marginTop: "2px" }}>
-                    {ADMIN_APP_SUBTITLE}
+                  <div style={{ fontSize: "11px", color: "#e0f2fe", marginTop: "2px" }}>
+                    {APP_SUBTITLE}
                   </div>
                 </div>
               </div>
@@ -199,7 +199,7 @@ export default function PwaInstallModal() {
                 type="button"
                 onClick={handleClose}
                 style={{
-                  background: "rgba(255,255,255,0.1)",
+                  background: "rgba(255,255,255,0.12)",
                   border: "none",
                   borderRadius: "999px",
                   width: "32px",
@@ -246,10 +246,10 @@ export default function PwaInstallModal() {
                     marginBottom: "6px",
                   }}
                 >
-                  <Smartphone size={15} /> ความสามารถของระบบหลังบ้าน
+                  <Smartphone size={15} /> สิทธิประโยชน์เมื่อติดตั้งแอป
                 </div>
                 <div style={{ fontSize: "12px", color: "#e2e8f0", whiteSpace: "pre-line", lineHeight: 1.6 }}>
-                  {ADMIN_INTRO_TEXT}
+                  {APP_INTRO_TEXT}
                 </div>
               </div>
 
@@ -258,7 +258,7 @@ export default function PwaInstallModal() {
                   style={{
                     fontSize: "12px",
                     fontWeight: 800,
-                    color: "#fbbf24",
+                    color: "#38bdf8",
                     display: "flex",
                     alignItems: "center",
                     gap: "6px",
@@ -281,7 +281,7 @@ export default function PwaInstallModal() {
                     lineHeight: 1.6,
                   }}
                 >
-                  {ADMIN_TERMS_TEXT}
+                  {APP_TERMS_TEXT}
                 </div>
               </div>
 
@@ -292,8 +292,8 @@ export default function PwaInstallModal() {
                   gap: "10px",
                   padding: "12px",
                   borderRadius: "12px",
-                  background: "rgba(251, 191, 36, 0.1)",
-                  border: "1px solid rgba(251, 191, 36, 0.35)",
+                  background: "rgba(16, 185, 129, 0.12)",
+                  border: "1px solid rgba(52, 211, 153, 0.4)",
                   cursor: "pointer",
                 }}
               >
@@ -303,8 +303,8 @@ export default function PwaInstallModal() {
                   onChange={(e) => setAccepted(e.target.checked)}
                   style={{ marginTop: "2px", width: "16px", height: "16px", accentColor: "#10b981" }}
                 />
-                <span style={{ fontSize: "12px", fontWeight: 700, color: "#fef3c7", lineHeight: 1.4 }}>
-                  ข้าพเจ้ายอมรับเงื่อนไขการติดตั้งและนโยบายความปลอดภัยของระบบ Admin บ้านเรา
+                <span style={{ fontSize: "12px", fontWeight: 700, color: "#d1fae5", lineHeight: 1.4 }}>
+                  ข้าพเจ้ายอมรับเงื่อนไขการติดตั้งและใช้งานระบบ บ้านเรา (Banrao.life)
                 </span>
               </label>
 
@@ -320,7 +320,7 @@ export default function PwaInstallModal() {
                     lineHeight: 1.6,
                   }}
                 >
-                  <div style={{ fontWeight: 800, color: "#fbbf24", display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px" }}>
+                  <div style={{ fontWeight: 800, color: "#38bdf8", display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px" }}>
                     <Share size={14} /> วิธีติดตั้งบน iPhone / iPad (Safari)
                   </div>
                   1. แตะปุ่ม <strong>แชร์ (Share)</strong> ด้านล่างหน้าจอ<br />
@@ -356,7 +356,7 @@ export default function PwaInstallModal() {
                       borderRadius: "12px",
                       background:
                         accepted && deferredPrompt
-                          ? "linear-gradient(135deg, #10b981, #059669)"
+                          ? "linear-gradient(135deg, #10b981, #0284c7)"
                           : "#334155",
                       border: "none",
                       color: accepted && deferredPrompt ? "#ffffff" : "#94a3b8",
