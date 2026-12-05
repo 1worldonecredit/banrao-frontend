@@ -1,229 +1,8 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  MapPin, UserCheck, Search, Phone, Lock, Gift,
-  CheckCircle2, ShieldCheck, ArrowLeft, Eye, EyeOff, AlertCircle, Home,
-  Volume2, VolumeX, Globe, Sparkles, ShieldAlert, CreditCard
-} from 'lucide-react';
-
-const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
-const BG_IMAGE = '/bg/bg-register.jpg';
-
-const UNREGISTERED_MSG =
-  'หมู่บ้าน หรือชุมชนของคุณยังไม่ลงทะเบียนใช้งาน ช่วยแนะนำให้ผู้นำชุมชนของคุณลงทะเบียนใช้งาน มีสิทธิ์และผลประโยชน์มากมายเพื่อการบริหารชุมชนที่โปร่งใส ตรวจสอบได้ ระบบยังมีระบบสนับสนุนการค้าทั้งออนไลน์และขายหน้าร้านที่ทันสมัย ให้ประชาชนใช้งาน เพื่อรับมือกับการพัฒนาทางเทคโนโลยียุค เอไอ';
-
-const RegisterCitizen = () => {
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-
-  // พื้นที่: จังหวัด -> อำเภอ -> ตำบล -> หมู่บ้าน
-  const [provinces, setProvinces] = useState([]);
-  const [amphures, setAmphures] = useState([]);
-  const [tambons, setTambons] = useState([]);
-  const [villages, setVillages] = useState([]);
-
-  const [selectedProvince, setSelectedProvince] = useState('');
-  const [selectedAmphure, setSelectedAmphure] = useState('');
-  const [selectedTambon, setSelectedTambon] = useState('');
-  const [selectedVillage, setSelectedVillage] = useState('');
-
-  // ข้อมูลผู้ใหญ่บ้าน & สถานะการลงทะเบียนของหมู่บ้าน
-  const [villageInfo, setVillageInfo] = useState(null);
-  const [loadingVillageInfo, setLoadingVillageInfo] = useState(false);
-  const [confirmMyVillage, setConfirmMyVillage] = useState(false);
-
-  // ค้นหาลูกบ้านด้วยเลขบัตรประชาชน 13 หลัก
-  const [citizenIdInput, setCitizenIdInput] = useState('');
-  const [searching, setSearching] = useState(false);
-  const [hasSearched, setHasSearched] = useState(false);
-  const [searchStatus, setSearchStatus] = useState(null); // 'found' | 'not_found' | 'already_registered'
-  const [selectedCitizen, setSelectedCitizen] = useState(null);
-  const [greetingText, setGreetingText] = useState('');
-
-  // ระบบเสียงภาษาไทย 100% (Audio TTS จาก API)
-  const [voiceEnabled, setVoiceEnabled] = useState(true);
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const audioRef = useRef(null);
-
-  // ข้อมูลบัญชีสำหรับ Login
-  const [phone, setPhone] = useState('');
-  const [referralCode, setReferralCode] = useState(searchParams.get('ref') || '');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-
-  // ตรวจสอบว่าหมู่บ้านนี้ลงทะเบียนใช้งานแล้วหรือยัง
-  const isVillageRegistered = Boolean(
-    villageInfo &&
-    (villageInfo.headman_first_name || villageInfo.headman_account_id || villageInfo.is_registered)
-  );
-
-  // สถานะตรวจสอบรหัสผ่าน 6 หลัก
-  const isPinValid = password.length === 6;
-  const isPinMatch = isPinValid && password === confirmPassword;
-  const showMismatch = confirmPassword.length > 0 && password !== confirmPassword;
-
-  // หยุดเสียงเมื่อออกจากหน้านี้
-  useEffect(() => {
-    return () => {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
-    };
-  }, []);
-
-  // ฟังก์ชันสั่งพูดภาษาไทย 100% ผ่าน API
-  const speakJarvis = useCallback(
-    (text) => {
-      if (!voiceEnabled || !text) return;
-
-      try {
-        if (audioRef.current) {
-          audioRef.current.pause();
-          audioRef.current.currentTime = 0;
-        }
-
-        const thaiOnlyText = String(text).replace(/\bAI\b/gi, 'เอไอ');
-        const audioUrl = `${API_URL}/api/public/tts?text=${encodeURIComponent(thaiOnlyText)}`;
-        const audio = new Audio(audioUrl);
-        audioRef.current = audio;
-
-        audio.onplay = () => setIsSpeaking(true);
-        audio.onended = () => setIsSpeaking(false);
-        audio.onerror = () => setIsSpeaking(false);
-
-        audio.play().catch((err) => {
-          console.error('Audio play blocked:', err);
-          setIsSpeaking(false);
-        });
-      } catch (err) {
-        console.error('Jarvis Speech Error:', err);
-        setIsSpeaking(false);
-      }
-    },
-    [voiceEnabled]
-  );
-
-  const toggleVoice = () => {
-    if (voiceEnabled && audioRef.current) {
-      audioRef.current.pause();
-      setIsSpeaking(false);
-    }
-    setVoiceEnabled((prev) => !prev);
-  };
-
-  // 1. โหลดจังหวัด
-  useEffect(() => {
-    fetch(`${API_URL}/api/sys-provinces`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) setProvinces(data);
-      })
-      .catch((err) => console.error(err));
-  }, []);
-
-  // 2. โหลดอำเภอ
-  useEffect(() => {
-    setSelectedAmphure('');
-    setSelectedTambon('');
-    setSelectedVillage('');
-    setVillageInfo(null);
-    setConfirmMyVillage(false);
-    setSelectedCitizen(null);
-    setHasSearched(false);
-    setSearchStatus(null);
-    setGreetingText('');
-    if (!selectedProvince) return setAmphures([]);
-
-    fetch(`${API_URL}/api/sys-amphures/${selectedProvince}`)
-      .then((res) => res.json())
-      .then((data) => { if (Array.isArray(data)) setAmphures(data); })
-      .catch((err) => console.error(err));
-  }, [selectedProvince]);
-
-  // 3. โหลดตำบล
-  useEffect(() => {
-    setSelectedTambon('');
-    setSelectedVillage('');
-    setVillageInfo(null);
-    setConfirmMyVillage(false);
-    setSelectedCitizen(null);
-    setHasSearched(false);
-    setSearchStatus(null);
-    setGreetingText('');
-    if (!selectedAmphure) return setTambons([]);
-
-    fetch(`${API_URL}/api/sys-tambons-with-count/${selectedAmphure}`)
-      .then((res) => res.json())
-      .then((data) => { if (Array.isArray(data)) setTambons(data); })
-      .catch((err) => console.error(err));
-  }, [selectedAmphure]);
-
-  // 4. โหลดหมู่บ้าน
-  useEffect(() => {
-    setSelectedVillage('');
-    setVillageInfo(null);
-    setConfirmMyVillage(false);
-    setSelectedCitizen(null);
-    setHasSearched(false);
-    setSearchStatus(null);
-    setGreetingText('');
-    if (!selectedTambon) return setVillages([]);
-
-    fetch(`${API_URL}/api/villages/by-tambon-id/${selectedTambon}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          const sorted = data.sort((a, b) =>
-            String(a.village_no).localeCompare(String(b.village_no), undefined, { numeric: true })
-          );
-          setVillages(sorted);
-        }
-      })
-      .catch((err) => console.error(err));
-  }, [selectedTambon]);
-
-  // 5. โหลดข้อมูลผู้ใหญ่บ้านเมื่อเลือกหมู่บ้าน + สั่งพูดแจ้งสถานะภาษาไทย
-  useEffect(() => {
-    setVillageInfo(null);
-    setConfirmMyVillage(false);
-    setSelectedCitizen(null);
-    setHasSearched(false);
-    setSearchStatus(null);
-    setGreetingText('');
-    setCitizenIdInput('');
-    if (!selectedVillage) return;
-
-    setLoadingVillageInfo(true);
-    fetch(`${API_URL}/api/public/village-headman/${selectedVillage}`)
-      .then((res) => res.json())
-      .then((res) => {
-        if (res.success && res.data) {
-          setVillageInfo(res.data);
-          const registered = Boolean(
-            res.data.headman_first_name || res.data.headman_account_id || res.data.is_registered
-          );
-          if (!registered) {
-            speakJarvis(UNREGISTERED_MSG);
-          } else {
-            const vName = res.data.village_name || '';
-            const vNo = res.data.village_no ? `หมู่ที่ ${res.data.village_no}` : '';
-            speakJarvis(`หมู่บ้าน ${vNo} ${vName} ลงทะเบียนใช้งานระบบบ้านเราแล้วครับ กรุณายืนยันหมู่บ้านของคุณและกรอกเลขบัตรประชาชน 13 หลักเพื่อลงทะเบียนครับ`);
-          }
-        }
-      })
-      .catch((err) => console.error(err))
-      .finally(() => setLoadingVillageInfo(false));
-  }, [selectedVillage, speakJarvis]);
-
-  // ค้นหาสมาชิกด้วยเลขบัตรประชาชน 13 หลัก
+// ค้นหาสมาชิกด้วยเลขบัตรประชาชน 13 หลัก
   const handleSearchCitizenId = async () => {
     const cleanId = citizenIdInput.replace(/\D/g, '');
     if (cleanId.length !== 13) {
-      speakJarvis('กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลักครับ');
+      speakCyrus('กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลักครับ');
       return alert('กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลัก');
     }
 
@@ -243,7 +22,7 @@ const RegisterCitizen = () => {
         const citizen = data.data;
         if (citizen.already_registered) {
           setSearchStatus('already_registered');
-          speakJarvis(
+          speakCyrus(
             `คุณ ${citizen.first_name} ${citizen.last_name || ''} ได้ลงทะเบียนใช้งานระบบเรียบร้อยแล้วครับ สามารถเข้าสู่ระบบได้ทันทีครับ`
           );
         } else {
@@ -258,16 +37,16 @@ const RegisterCitizen = () => {
           const msg = `สวัสดีคุณ ${citizenFullName} ระบบบริหารชุมชน หมู่บ้าน ${vName} ยินดีต้อนรับคุณ ${citizenFullName} เข้าสู่หมู่บ้านที่ใช้ระบบบริหารบ้านเราที่ทันสมัย ผม ${headmanFullName} ผู้ใหญ่บ้านหมู่ที่ ${vNo} ${vName} ยินดีต้อนรับครับ`;
 
           setGreetingText(msg);
-          speakJarvis(msg);
+          speakCyrus(msg);
         }
       } else {
         setSearchStatus('not_found');
-        speakJarvis(
+        speakCyrus(
           'ขออภัยครับ ไม่พบข้อมูลเลขบัตรประชาชนนี้ในฐานข้อมูลหมู่บ้าน กรุณาตรวจสอบเลขบัตรประชาชน 13 หลักอีกครั้ง หรือติดต่อผู้ใหญ่บ้านเพื่อเพิ่มรายชื่อของคุณเข้าสู่ระบบครับ'
         );
       }
     } catch (err) {
-      speakJarvis('เกิดข้อผิดพลาดในการเชื่อมต่อระบบ กรุณาลองใหม่อีกครั้งครับ');
+      speakCyrus('เกิดข้อผิดพลาดในการเชื่อมต่อระบบ กรุณาลองใหม่อีกครั้งครับ');
       alert('ค้นหาข้อมูลไม่สำเร็จ: ' + err.message);
     } finally {
       setSearching(false);
@@ -296,11 +75,15 @@ const RegisterCitizen = () => {
       });
       const data = await res.json();
       if (data.success) {
-        speakJarvis('ลงทะเบียนสำเร็จเรียบร้อยแล้วครับ ยินดีต้อนรับสู่ระบบบ้านเรา กำลังพาคุณไปหน้าเข้าสู่ระบบครับ');
-        alert('✅ ' + data.message);
-        navigate('/login');
+        const fullName = `${selectedCitizen.first_name} ${selectedCitizen.last_name || ''}`.trim();
+        const successSpeech = `ขอบคุณคุณ ${fullName} กรุณาเข้าสู่ระบบ เพื่อเพิ่มรูป Profile ในหน้าข้อมูลผู้ใช้ กดที่ สามขีด ซ้ายมือบน กรุณาใช้รูปจริงของคุณเพื่อให้เราได้รู้จักกันมากขึ้นครับ`;
+        setRegisterSuccessMsg(successSpeech);
+        // พูดจนจบแล้วพาไปหน้าเข้าสู่ระบบอัตโนมัติ
+        speakCyrus(successSpeech, () => {
+          setTimeout(() => navigate('/login'), 1200);
+        });
       } else {
-        speakJarvis(data.message || 'ลงทะเบียนไม่สำเร็จ กรุณาตรวจสอบข้อมูลอีกครั้งครับ');
+        speakCyrus(data.message || 'ลงทะเบียนไม่สำเร็จ กรุณาตรวจสอบข้อมูลอีกครั้งครับ');
         alert('❌ ' + data.message);
       }
     } catch (err) {
@@ -356,6 +139,58 @@ const RegisterCitizen = () => {
         pointerEvents: 'none'
       }} />
 
+      {/* หน้าต่างแจ้งเตือนลงทะเบียนสำเร็จ (ให้ Cyrus พูดจนจบโดยไม่โดนตัดเสียง) */}
+      {registerSuccessMsg && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 100,
+          backgroundColor: 'rgba(15, 23, 42, 0.72)',
+          backdropFilter: 'blur(8px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '20px'
+        }}>
+          <div style={{
+            width: '100%',
+            maxWidth: '440px',
+            backgroundColor: '#ffffff',
+            borderRadius: '24px',
+            padding: '26px 22px',
+            textAlign: 'center',
+            boxShadow: '0 24px 60px rgba(0,0,0,0.35)',
+            border: '2px solid #10b981'
+          }}>
+            <div style={{
+              width: '60px', height: '60px', borderRadius: '50%',
+              backgroundColor: '#d1fae5', color: '#059669',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              margin: '0 auto 14px auto'
+            }}>
+              <CheckCircle2 size={36} />
+            </div>
+            <h2 style={{ margin: '0 0 10px 0', fontSize: '20px', fontWeight: 800, color: '#064e3b' }}>
+              ลงทะเบียนสำเร็จเรียบร้อย!
+            </h2>
+            <p style={{ margin: '0 0 18px 0', fontSize: '14px', lineHeight: 1.65, color: '#334155', fontWeight: 500 }}>
+              {registerSuccessMsg}
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/login')}
+              style={{
+                width: '100%', padding: '12px', borderRadius: '14px', border: 'none',
+                background: 'linear-gradient(135deg, #059669, #0284c7)',
+                color: '#ffffff', fontWeight: 800, fontSize: '15px', cursor: 'pointer'
+              }}
+            >
+              ไปหน้าเข้าสู่ระบบทันที
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* การ์ดหลักธีมกระจก */}
       <div style={{
         position: 'relative',
@@ -371,7 +206,7 @@ const RegisterCitizen = () => {
         boxShadow: '0 24px 60px rgba(6, 78, 59, 0.22)',
         color: '#0f172a'
       }}>
-        {/* Header + ปุ่มเปิด/ปิดเสียงผู้ช่วย */}
+        {/* Header + ปุ่มเปิด/ปิดเสียง Cyrus */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px', gap: '8px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
@@ -419,7 +254,7 @@ const RegisterCitizen = () => {
           <button
             type="button"
             onClick={toggleVoice}
-            title="เปิดหรือปิดเสียงผู้ช่วยภาษาไทย"
+            title="เปิดหรือปิดเสียงผู้ช่วย Cyrus"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -439,7 +274,7 @@ const RegisterCitizen = () => {
             }}
           >
             {voiceEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
-            {isSpeaking ? 'กำลังพูดภาษาไทย...' : voiceEnabled ? 'เสียงผู้ช่วย: เปิด' : 'เสียงผู้ช่วย: ปิด'}
+            {isSpeaking ? 'Cyrus กำลังพูด...' : voiceEnabled ? 'เสียง Cyrus: เปิด' : 'เสียง Cyrus: ปิด'}
           </button>
         </div>
 
@@ -448,7 +283,7 @@ const RegisterCitizen = () => {
             ลงทะเบียนผู้ใช้งาน (ประชาชน)
           </h1>
           <p style={{ margin: '6px 0 0 0', fontSize: '13px', color: '#334155', fontWeight: 500 }}>
-            ยืนยันหมู่บ้านและตัวตนด้วยเลขบัตรประชาชน เพื่อความปลอดภัยและไม่ซ้ำซ้อน
+            ผู้ช่วย AI Cyrus พร้อมแนะนำทุกขั้นตอน — ยืนยันตัวตนด้วยเลขบัตรประชาชน
           </p>
         </div>
 
@@ -458,17 +293,17 @@ const RegisterCitizen = () => {
             <MapPin size={17} color="#059669" /> 1. เลือกพื้นที่หมู่บ้านของคุณ
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-            <select value={selectedProvince} onChange={(e) => setSelectedProvince(e.target.value)} style={inputStyle}>
+            <select value={selectedProvince} onChange={(e) => handleProvinceChange(e.target.value)} style={inputStyle}>
               <option value="">-- เลือกจังหวัด --</option>
               {provinces.map((p) => <option key={p.province_code} value={p.province_code}>{p.province_name_th}</option>)}
             </select>
 
-            <select value={selectedAmphure} onChange={(e) => setSelectedAmphure(e.target.value)} disabled={!selectedProvince} style={{ ...inputStyle, opacity: !selectedProvince ? 0.55 : 1 }}>
+            <select value={selectedAmphure} onChange={(e) => handleAmphureChange(e.target.value)} disabled={!selectedProvince} style={{ ...inputStyle, opacity: !selectedProvince ? 0.55 : 1 }}>
               <option value="">-- เลือกอำเภอ --</option>
               {amphures.map((a) => <option key={a.amphure_code} value={a.amphure_code}>{a.amphure_name_th}</option>)}
             </select>
 
-            <select value={selectedTambon} onChange={(e) => setSelectedTambon(e.target.value)} disabled={!selectedAmphure} style={{ ...inputStyle, opacity: !selectedAmphure ? 0.55 : 1 }}>
+            <select value={selectedTambon} onChange={(e) => handleTambonChange(e.target.value)} disabled={!selectedAmphure} style={{ ...inputStyle, opacity: !selectedAmphure ? 0.55 : 1 }}>
               <option value="">-- เลือกตำบล --</option>
               {tambons.map((t) => <option key={t.tambon_id} value={t.tambon_id}>{t.tambon_name_th}</option>)}
             </select>
@@ -501,7 +336,7 @@ const RegisterCitizen = () => {
               </div>
               <button
                 type="button"
-                onClick={() => speakJarvis(UNREGISTERED_MSG)}
+                onClick={() => speakCyrus(UNREGISTERED_MSG)}
                 style={{
                   background: '#fee2e2', border: '1px solid #fca5a5', borderRadius: '999px',
                   padding: '4px 10px', fontSize: '11px', fontWeight: 700, color: '#b91c1c',
@@ -649,7 +484,7 @@ const RegisterCitizen = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => speakJarvis(greetingText)}
+                    onClick={() => speakCyrus(greetingText)}
                     style={{
                       background: 'rgba(255,255,255,0.16)', border: '1px solid rgba(255,255,255,0.35)',
                       borderRadius: '999px', padding: '4px 10px', color: '#ffffff',
