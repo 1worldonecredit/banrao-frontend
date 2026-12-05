@@ -1,14 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   MapPin, UserCheck, Search, Phone, Lock, Gift,
-  CheckCircle2, ShieldCheck, ArrowLeft, Eye, EyeOff, AlertCircle, Home
+  CheckCircle2, ShieldCheck, ArrowLeft, Eye, EyeOff, AlertCircle, Home,
+  Volume2, VolumeX, Globe, Sparkles, ShieldAlert, CreditCard
 } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
-
-// ✏️ เปลี่ยนนามสกุลไฟล์พื้นหลังตรงนี้หากไฟล์ใน public/bg/ เป็น .png หรือ .jpeg
 const BG_IMAGE = '/bg/bg-register.jpg';
+
+const UNREGISTERED_MSG =
+  'หมู่บ้าน หรือชุมชนของคุณยังไม่ลงทะเบียนใช้งาน ช่วยแนะนำให้ผู้นำชุมชนของคุณลงทะเบียนใช้งาน มีสิทธิ์และผลประโยชน์มากมายเพื่อการบริหารชุมชนที่โปร่งใส ตรวจสอบได้ ระบบยังมีระบบสนับสนุนการค้าทั้งออนไลน์และขายหน้าร้านที่ทันสมัย ให้ประชาชนใช้งาน เพื่อรับมือกับการพัฒนาทางเทคโนโลยียุค AI';
 
 const RegisterCitizen = () => {
   const navigate = useNavigate();
@@ -25,16 +27,23 @@ const RegisterCitizen = () => {
   const [selectedTambon, setSelectedTambon] = useState('');
   const [selectedVillage, setSelectedVillage] = useState('');
 
-  // ข้อมูลผู้ใหญ่บ้าน & Checkbox ยืนยันหมู่บ้าน
+  // ข้อมูลผู้ใหญ่บ้าน & สถานะการลงทะเบียนของหมู่บ้าน
   const [villageInfo, setVillageInfo] = useState(null);
+  const [loadingVillageInfo, setLoadingVillageInfo] = useState(false);
   const [confirmMyVillage, setConfirmMyVillage] = useState(false);
 
-  // ค้นหาลูกบ้านด้วยบ้านเลขที่ (ไม่แสดงเลขบัตร ปชช.)
-  const [houseNo, setHouseNo] = useState('');
+  // ค้นหาลูกบ้านด้วยเลขบัตรประชาชน 13 หลัก
+  const [citizenIdInput, setCitizenIdInput] = useState('');
   const [searching, setSearching] = useState(false);
-  const [citizenResults, setCitizenResults] = useState([]);
   const [hasSearched, setHasSearched] = useState(false);
+  const [searchStatus, setSearchStatus] = useState(null); // 'found' | 'not_found' | 'already_registered'
   const [selectedCitizen, setSelectedCitizen] = useState(null);
+  const [greetingText, setGreetingText] = useState('');
+
+  // ระบบเสียง Jarvis (Web Speech API)
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const thaiVoiceRef = useRef(null);
 
   // ข้อมูลบัญชีสำหรับ Login
   const [phone, setPhone] = useState('');
@@ -45,10 +54,75 @@ const RegisterCitizen = () => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  // ตรวจสอบว่าหมู่บ้านนี้ลงทะเบียนใช้งานแล้วหรือยัง
+  const isVillageRegistered = Boolean(
+    villageInfo &&
+    (villageInfo.headman_first_name || villageInfo.headman_account_id || villageInfo.is_registered)
+  );
+
   // สถานะตรวจสอบรหัสผ่าน 6 หลัก
   const isPinValid = password.length === 6;
   const isPinMatch = isPinValid && password === confirmPassword;
   const showMismatch = confirmPassword.length > 0 && password !== confirmPassword;
+
+  // โหลดเสียงภาษาไทยที่ดีที่สุดในเบราว์เซอร์ (สไตล์ Jarvis)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+
+    const pickThaiVoice = () => {
+      const voices = window.speechSynthesis.getVoices();
+      const thVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().includes('th'));
+      // เลือกเสียง Google / Microsoft ภาษาไทยก่อนถ้ามี
+      thaiVoiceRef.current =
+        thVoices.find((v) => /google|microsoft|premwadee|niwat/i.test(v.name)) ||
+        thVoices[0] ||
+        null;
+    };
+
+    pickThaiVoice();
+    window.speechSynthesis.onvoiceschanged = pickThaiVoice;
+
+    return () => {
+      window.speechSynthesis.cancel();
+    };
+  }, []);
+
+  // ฟังก์ชันสั่ง Jarvis พูด (รองรับเบราว์เซอร์มือถือ/เดสก์ท็อป)
+  const speakJarvis = useCallback(
+    (text) => {
+      if (!voiceEnabled || !text) return;
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'th-TH';
+        utter.rate = 1.02;
+        utter.pitch = 1.0;
+        utter.volume = 1.0;
+        if (thaiVoiceRef.current) {
+          utter.voice = thaiVoiceRef.current;
+        }
+        utter.onstart = () => setIsSpeaking(true);
+        utter.onend = () => setIsSpeaking(false);
+        utter.onerror = () => setIsSpeaking(false);
+
+        window.speechSynthesis.speak(utter);
+      } catch (err) {
+        console.error('Jarvis Speech Error:', err);
+        setIsSpeaking(false);
+      }
+    },
+    [voiceEnabled]
+  );
+
+  const toggleVoice = () => {
+    if (voiceEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      setIsSpeaking(false);
+    }
+    setVoiceEnabled((prev) => !prev);
+  };
 
   // 1. โหลดจังหวัด
   useEffect(() => {
@@ -67,8 +141,10 @@ const RegisterCitizen = () => {
     setSelectedVillage('');
     setVillageInfo(null);
     setConfirmMyVillage(false);
-    setCitizenResults([]);
     setSelectedCitizen(null);
+    setHasSearched(false);
+    setSearchStatus(null);
+    setGreetingText('');
     if (!selectedProvince) return setAmphures([]);
 
     fetch(`${API_URL}/api/sys-amphures/${selectedProvince}`)
@@ -83,8 +159,10 @@ const RegisterCitizen = () => {
     setSelectedVillage('');
     setVillageInfo(null);
     setConfirmMyVillage(false);
-    setCitizenResults([]);
     setSelectedCitizen(null);
+    setHasSearched(false);
+    setSearchStatus(null);
+    setGreetingText('');
     if (!selectedAmphure) return setTambons([]);
 
     fetch(`${API_URL}/api/sys-tambons-with-count/${selectedAmphure}`)
@@ -98,8 +176,10 @@ const RegisterCitizen = () => {
     setSelectedVillage('');
     setVillageInfo(null);
     setConfirmMyVillage(false);
-    setCitizenResults([]);
     setSelectedCitizen(null);
+    setHasSearched(false);
+    setSearchStatus(null);
+    setGreetingText('');
     if (!selectedTambon) return setVillages([]);
 
     fetch(`${API_URL}/api/villages/by-tambon-id/${selectedTambon}`)
@@ -115,33 +195,88 @@ const RegisterCitizen = () => {
       .catch((err) => console.error(err));
   }, [selectedTambon]);
 
-  // 5. โหลดข้อมูลผู้ใหญ่บ้านเมื่อเลือกหมู่บ้าน
+  // 5. โหลดข้อมูลผู้ใหญ่บ้านเมื่อเลือกหมู่บ้าน + สั่ง Jarvis แจ้งสถานะ
   useEffect(() => {
     setVillageInfo(null);
     setConfirmMyVillage(false);
-    setCitizenResults([]);
     setSelectedCitizen(null);
     setHasSearched(false);
+    setSearchStatus(null);
+    setGreetingText('');
+    setCitizenIdInput('');
     if (!selectedVillage) return;
 
+    setLoadingVillageInfo(true);
     fetch(`${API_URL}/api/public/village-headman/${selectedVillage}`)
       .then((res) => res.json())
-      .then((res) => { if (res.success) setVillageInfo(res.data); })
-      .catch((err) => console.error(err));
-  }, [selectedVillage]);
+      .then((res) => {
+        if (res.success && res.data) {
+          setVillageInfo(res.data);
+          const registered = Boolean(
+            res.data.headman_first_name || res.data.headman_account_id || res.data.is_registered
+          );
+          if (!registered) {
+            speakJarvis(UNREGISTERED_MSG);
+          } else {
+            const vName = res.data.village_name || '';
+            const vNo = res.data.village_no ? `หมู่ที่ ${res.data.village_no}` : '';
+            speakJarvis(`หมู่บ้าน ${vNo} ${vName} ลงทะเบียนใช้งานระบบบ้านเราแล้วครับ กรุณายืนยันหมู่บ้านของคุณและกรอกเลขบัตรประชาชน 13 หลักเพื่อลงทะเบียนครับ`);
+          }
+        }
+      })
+      .catch((err) => console.error(err))
+      .finally(() => setLoadingVillageInfo(false));
+  }, [selectedVillage, speakJarvis]);
 
-  // ค้นหาสมาชิกจากบ้านเลขที่
-  const handleSearchHouse = async () => {
-    if (!houseNo.trim()) return alert('กรุณากรอกบ้านเลขที่');
+  // ค้นหาสมาชิกด้วยเลขบัตรประชาชน 13 หลัก
+  const handleSearchCitizenId = async () => {
+    const cleanId = citizenIdInput.replace(/\D/g, '');
+    if (cleanId.length !== 13) {
+      speakJarvis('กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลักครับ');
+      return alert('กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลัก');
+    }
+
     setSearching(true);
     setHasSearched(true);
     setSelectedCitizen(null);
+    setSearchStatus(null);
+    setGreetingText('');
+
     try {
-      const res = await fetch(`${API_URL}/api/public/search-citizens-by-house?village_id=${selectedVillage}&house_no=${encodeURIComponent(houseNo.trim())}`);
+      const res = await fetch(
+        `${API_URL}/api/public/search-citizen-by-id-card?village_id=${selectedVillage}&citizen_id=${encodeURIComponent(cleanId)}`
+      );
       const data = await res.json();
-      if (data.success) setCitizenResults(data.data || []);
-      else setCitizenResults([]);
+
+      if (data.success && data.found && data.data) {
+        const citizen = data.data;
+        if (citizen.already_registered) {
+          setSearchStatus('already_registered');
+          speakJarvis(
+            `คุณ ${citizen.first_name} ${citizen.last_name || ''} ได้ลงทะเบียนใช้งานระบบเรียบร้อยแล้วครับ สามารถเข้าสู่ระบบได้ทันทีครับ`
+          );
+        } else {
+          setSelectedCitizen(citizen);
+          setSearchStatus('found');
+
+          const citizenFullName = `${citizen.first_name} ${citizen.last_name || ''}`.trim();
+          const headmanFullName = `${villageInfo?.headman_first_name || ''} ${villageInfo?.headman_last_name || ''}`.trim();
+          const vNo = villageInfo?.village_no || '';
+          const vName = villageInfo?.village_name || '';
+
+          const msg = `สวัสดีคุณ ${citizenFullName} ระบบบริหารชุมชน หมู่บ้าน ${vName} ยินดีต้อนรับคุณ ${citizenFullName} เข้าสู่หมู่บ้านที่ใช้ระบบบริหารบ้านเราที่ทันสมัย ผม ${headmanFullName} ผู้ใหญ่บ้านหมู่ที่ ${vNo} ${vName} ยินดีต้อนรับครับ`;
+
+          setGreetingText(msg);
+          speakJarvis(msg);
+        }
+      } else {
+        setSearchStatus('not_found');
+        speakJarvis(
+          'ขออภัยครับ ไม่พบข้อมูลเลขบัตรประชาชนนี้ในฐานข้อมูลหมู่บ้าน กรุณาตรวจสอบเลขบัตรประชาชน 13 หลักอีกครั้ง หรือติดต่อผู้ใหญ่บ้านเพื่อเพิ่มรายชื่อของคุณเข้าสู่ระบบครับ'
+        );
+      }
     } catch (err) {
+      speakJarvis('เกิดข้อผิดพลาดในการเชื่อมต่อระบบ กรุณาลองใหม่อีกครั้งครับ');
       alert('ค้นหาข้อมูลไม่สำเร็จ: ' + err.message);
     } finally {
       setSearching(false);
@@ -151,7 +286,7 @@ const RegisterCitizen = () => {
   // ส่งข้อมูลลงทะเบียน
   const handleRegister = async (e) => {
     e.preventDefault();
-    if (!selectedCitizen) return alert('กรุณาเลือกรายชื่อของคุณก่อน');
+    if (!selectedCitizen) return alert('กรุณาค้นหาและยืนยันตัวตนด้วยเลขบัตรประชาชนก่อน');
     if (password.length !== 6) return alert('กรุณากรอกรหัสผ่านเป็นตัวเลข 6 หลักเท่านั้น');
     if (password !== confirmPassword) return alert('รหัสผ่านและยืนยันรหัสผ่านไม่ตรงกัน');
 
@@ -170,9 +305,11 @@ const RegisterCitizen = () => {
       });
       const data = await res.json();
       if (data.success) {
+        speakJarvis('ลงทะเบียนสำเร็จเรียบร้อยแล้วครับ ยินดีต้อนรับสู่ระบบบ้านเรา กำลังพาคุณไปหน้าเข้าสู่ระบบครับ');
         alert('✅ ' + data.message);
         navigate('/login');
       } else {
+        speakJarvis(data.message || 'ลงทะเบียนไม่สำเร็จ กรุณาตรวจสอบข้อมูลอีกครั้งครับ');
         alert('❌ ' + data.message);
       }
     } catch (err) {
@@ -182,7 +319,6 @@ const RegisterCitizen = () => {
     }
   };
 
-  // สไตล์ Input ธีมกระจกใส
   const inputStyle = {
     width: '100%',
     padding: '11px 12px',
@@ -214,14 +350,14 @@ const RegisterCitizen = () => {
       backgroundSize: 'cover',
       backgroundPosition: 'center',
       backgroundAttachment: 'fixed',
-      padding: '24px 14px 48px 14px',
+      padding: '24px 14px 96px 14px',
       display: 'flex',
       justifyContent: 'center',
       alignItems: 'flex-start',
       fontFamily: "'Prompt', sans-serif",
       position: 'relative'
     }}>
-      {/* ฟิล์มบางๆ ช่วยให้พื้นหลังละมุนและตัวหนังสือเด่นขึ้น */}
+      {/* ฟิล์มบางๆ */}
       <div style={{
         position: 'fixed',
         inset: 0,
@@ -229,7 +365,7 @@ const RegisterCitizen = () => {
         pointerEvents: 'none'
       }} />
 
-      {/* การ์ดหลักธีมกระจก (Glassmorphism) */}
+      {/* การ์ดหลักธีมกระจก */}
       <div style={{
         position: 'relative',
         zIndex: 1,
@@ -244,8 +380,8 @@ const RegisterCitizen = () => {
         boxShadow: '0 24px 60px rgba(6, 78, 59, 0.22)',
         color: '#0f172a'
       }}>
-        {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px', gap: '8px' }}>
+        {/* Header + ปุ่มเปิด/ปิดเสียง Jarvis */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px', gap: '8px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
               type="button"
@@ -289,17 +425,31 @@ const RegisterCitizen = () => {
             </button>
           </div>
 
-          <span style={{
-            fontSize: '11px',
-            fontWeight: 800,
-            color: '#065f46',
-            backgroundColor: 'rgba(16, 185, 129, 0.16)',
-            border: '1px solid rgba(16, 185, 129, 0.35)',
-            padding: '5px 10px',
-            borderRadius: '999px'
-          }}>
-            BANRAO CITIZEN
-          </span>
+          <button
+            type="button"
+            onClick={toggleVoice}
+            title="เปิดหรือปิดเสียงผู้ช่วย AI"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              fontSize: '11px',
+              fontWeight: 800,
+              color: voiceEnabled ? '#065f46' : '#64748b',
+              backgroundColor: isSpeaking
+                ? 'rgba(16, 185, 129, 0.28)'
+                : voiceEnabled
+                  ? 'rgba(16, 185, 129, 0.14)'
+                  : 'rgba(241, 245, 249, 0.85)',
+              border: `1px solid ${voiceEnabled ? 'rgba(16, 185, 129, 0.45)' : '#cbd5e1'}`,
+              padding: '6px 11px',
+              borderRadius: '999px',
+              cursor: 'pointer'
+            }}
+          >
+            {voiceEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+            {isSpeaking ? 'AI กำลังพูด...' : voiceEnabled ? 'เสียง AI: เปิด' : 'เสียง AI: ปิด'}
+          </button>
         </div>
 
         <div style={{ textAlign: 'center', marginBottom: '22px' }}>
@@ -307,7 +457,7 @@ const RegisterCitizen = () => {
             ลงทะเบียนผู้ใช้งาน (ประชาชน)
           </h1>
           <p style={{ margin: '6px 0 0 0', fontSize: '13px', color: '#334155', fontWeight: 500 }}>
-            ยืนยันหมู่บ้านและตัวตนจากฐานข้อมูลหมู่บ้าน เพื่อความปลอดภัยและไม่ซ้ำซ้อน
+            ยืนยันหมู่บ้านและตัวตนด้วยเลขบัตรประชาชน เพื่อความปลอดภัยและไม่ซ้ำซ้อน
           </p>
         </div>
 
@@ -339,20 +489,65 @@ const RegisterCitizen = () => {
           </div>
         </div>
 
-        {/* ขั้นตอนที่ 2: การ์ดข้อมูลผู้ใหญ่บ้าน + Checkbox ยืนยันหมู่บ้าน */}
-        {villageInfo && (
+        {/* กำลังโหลดข้อมูลหมู่บ้าน */}
+        {loadingVillageInfo && (
+          <div style={{ ...sectionCardStyle, textAlign: 'center', fontSize: '13px', fontWeight: 700, color: '#065f46' }}>
+            กำลังตรวจสอบสถานะการลงทะเบียนของหมู่บ้าน...
+          </div>
+        )}
+
+        {/* กรณีหมู่บ้าน "ยังไม่ลงทะเบียน" — ล็อกไม่ให้ทำต่อ + แจ้งเตือนพร้อมเสียง */}
+        {!loadingVillageInfo && villageInfo && !isVillageRegistered && (
           <div style={{
             ...sectionCardStyle,
-            backgroundColor: 'rgba(236, 253, 245, 0.72)',
-            border: '1.5px solid rgba(16, 185, 129, 0.45)'
+            backgroundColor: 'rgba(254, 242, 242, 0.92)',
+            border: '1.5px solid #f87171',
+            boxShadow: '0 10px 28px rgba(220, 38, 38, 0.14)'
           }}>
-            <div style={{ fontSize: '12px', fontWeight: 800, color: '#047857', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <ShieldCheck size={16} /> ข้อมูลจากระบบบริหารจัดการหมู่บ้านเพื่อการพัฒนา
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#b91c1c', fontWeight: 800, fontSize: '15px' }}>
+                <ShieldAlert size={20} /> หมู่บ้านนี้ยังไม่ลงทะเบียนใช้งาน
+              </div>
+              <button
+                type="button"
+                onClick={() => speakJarvis(UNREGISTERED_MSG)}
+                style={{
+                  background: '#fee2e2', border: '1px solid #fca5a5', borderRadius: '999px',
+                  padding: '4px 10px', fontSize: '11px', fontWeight: 700, color: '#b91c1c',
+                  cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px'
+                }}
+              >
+                <Volume2 size={13} /> ฟังเสียงแจ้งเตือน
+              </button>
+            </div>
+            <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.65, color: '#7f1d1d', fontWeight: 600 }}>
+              {UNREGISTERED_MSG}
+            </p>
+          </div>
+        )}
+
+        {/* กรณีหมู่บ้าน "ลงทะเบียนแล้ว" — แสดงการ์ดผู้ใหญ่บ้าน + ยืนยันหมู่บ้าน */}
+        {!loadingVillageInfo && villageInfo && isVillageRegistered && (
+          <div style={{
+            ...sectionCardStyle,
+            backgroundColor: 'rgba(236, 253, 245, 0.78)',
+            border: '1.5px solid rgba(16, 185, 129, 0.5)'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
+              <div style={{ fontSize: '12px', fontWeight: 800, color: '#047857', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <ShieldCheck size={16} /> หมู่บ้านนี้ลงทะเบียนใช้งานระบบบ้านเราแล้ว
+              </div>
+              <span style={{
+                fontSize: '11px', fontWeight: 800, color: '#ffffff',
+                backgroundColor: '#059669', padding: '3px 9px', borderRadius: '999px'
+              }}>
+                ✓ พร้อมลงทะเบียน
+              </span>
             </div>
 
             <div style={{
               display: 'flex', alignItems: 'center', gap: '14px',
-              backgroundColor: 'rgba(255, 255, 255, 0.85)',
+              backgroundColor: 'rgba(255, 255, 255, 0.88)',
               padding: '12px', borderRadius: '14px',
               border: '1px solid rgba(16, 185, 129, 0.25)'
             }}>
@@ -366,7 +561,7 @@ const RegisterCitizen = () => {
                   หมู่ {villageInfo.village_no} {villageInfo.village_name} ต.{villageInfo.tambon_name_th} อ.{villageInfo.amphure_name_th} จ.{villageInfo.province_name_th}
                 </div>
                 <div style={{ fontSize: '15px', fontWeight: 800, color: '#064e3b', marginTop: '4px' }}>
-                  ผู้ใหญ่บ้าน: {villageInfo.headman_first_name ? `${villageInfo.headman_first_name} ${villageInfo.headman_last_name || ''}` : 'ยังไม่ระบุในระบบ'}
+                  ผู้ใหญ่บ้าน: {villageInfo.headman_first_name} {villageInfo.headman_last_name || ''}
                   {villageInfo.headman_nickname ? ` (${villageInfo.headman_nickname})` : ''}
                 </div>
               </div>
@@ -391,90 +586,105 @@ const RegisterCitizen = () => {
           </div>
         )}
 
-        {/* ขั้นตอนที่ 3: ค้นหาบ้านเลขที่ (แสดงหลังติ๊กยืนยันหมู่บ้านเท่านั้น) */}
-        {confirmMyVillage && (
+        {/* ขั้นตอนที่ 3: ค้นหาด้วยเลขบัตรประชาชน 13 หลัก */}
+        {isVillageRegistered && confirmMyVillage && (
           <div style={sectionCardStyle}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px', fontWeight: 800, color: '#065f46', marginBottom: '10px' }}>
-              <Search size={17} color="#059669" /> 2. ค้นหาตัวตนด้วยบ้านเลขที่
+              <CreditCard size={17} color="#059669" /> 2. ยืนยันตัวตนด้วยเลขบัตรประชาชน 13 หลัก
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
               <input
                 type="text"
-                placeholder="กรอกบ้านเลขที่ เช่น 45/6"
-                value={houseNo}
-                onChange={(e) => setHouseNo(e.target.value)}
-                style={inputStyle}
+                inputMode="numeric"
+                maxLength={13}
+                placeholder="กรอกเลขบัตรประชาชน 13 หลัก (ไม่ต้องมีขีด)"
+                value={citizenIdInput}
+                onChange={(e) => setCitizenIdInput(e.target.value.replace(/\D/g, '').slice(0, 13))}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSearchCitizenId(); } }}
+                style={{ ...inputStyle, letterSpacing: citizenIdInput ? '1.5px' : 'normal', fontWeight: 700 }}
               />
               <button
                 type="button"
-                onClick={handleSearchHouse}
+                onClick={handleSearchCitizenId}
                 disabled={searching}
                 style={{
                   padding: '0 20px', borderRadius: '12px', border: 'none',
                   background: 'linear-gradient(135deg, #059669, #0284c7)',
                   color: '#ffffff', fontWeight: 700, cursor: 'pointer', flexShrink: 0,
-                  boxShadow: '0 6px 16px rgba(5, 150, 105, 0.3)'
+                  boxShadow: '0 6px 16px rgba(5, 150, 105, 0.3)',
+                  display: 'inline-flex', alignItems: 'center', gap: '6px'
                 }}
               >
-                {searching ? 'ค้นหา...' : 'ค้นหา'}
+                <Search size={15} /> {searching ? 'ตรวจสอบ...' : 'ตรวจสอบ'}
               </button>
             </div>
+            <div style={{ fontSize: '11px', color: '#475569', marginTop: '6px' }}>
+              กรอกแล้ว {citizenIdInput.length}/13 หลัก (ระบบตรวจสอบแบบเข้ารหัสปลอดภัย ไม่เปิดเผยรายชื่อผู้อื่น)
+            </div>
 
-            {hasSearched && (
-              <div style={{ marginTop: '12px' }}>
-                {citizenResults.length === 0 ? (
-                  <div style={{ padding: '12px', textAlign: 'center', fontSize: '13px', color: '#b45309', backgroundColor: 'rgba(255, 251, 235, 0.9)', borderRadius: '12px', border: '1px solid #fde68a' }}>
-                    ไม่พบรายชื่อในบ้านเลขที่นี้ กรุณาติดต่อผู้ใหญ่บ้านเพื่อเพิ่มข้อมูลเข้าสู่ระบบ
+            {/* ผลการตรวจสอบ */}
+            {hasSearched && searchStatus === 'not_found' && (
+              <div style={{
+                marginTop: '12px', padding: '12px 14px', borderRadius: '12px',
+                backgroundColor: 'rgba(255, 251, 235, 0.95)', border: '1px solid #f59e0b',
+                color: '#92400e', fontSize: '13px', fontWeight: 600
+              }}>
+                ⚠️ ไม่พบข้อมูลเลขบัตรประชาชนนี้ในฐานข้อมูลหมู่บ้าน กรุณาตรวจสอบเลขบัตรประชาชน 13 หลักอีกครั้ง หรือติดต่อผู้ใหญ่บ้านเพื่อเพิ่มรายชื่อเข้าสู่ระบบ
+              </div>
+            )}
+
+            {hasSearched && searchStatus === 'already_registered' && (
+              <div style={{
+                marginTop: '12px', padding: '12px 14px', borderRadius: '12px',
+                backgroundColor: 'rgba(254, 226, 226, 0.92)', border: '1px solid #f87171',
+                color: '#b91c1c', fontSize: '13px', fontWeight: 700
+              }}>
+                ❌ เลขบัตรประชาชนนี้ลงทะเบียนใช้งานในระบบเรียบร้อยแล้ว กรุณาไปที่หน้าเข้าสู่ระบบ
+              </div>
+            )}
+
+            {/* กล่องทักทายสไตล์ Jarvis เมื่อพบรายชื่อ */}
+            {hasSearched && searchStatus === 'found' && selectedCitizen && (
+              <div style={{
+                marginTop: '14px',
+                padding: '14px 16px',
+                borderRadius: '16px',
+                background: 'linear-gradient(135deg, rgba(6, 78, 59, 0.95), rgba(15, 118, 110, 0.92))',
+                border: '1.5px solid #34d399',
+                color: '#ffffff',
+                boxShadow: '0 10px 24px rgba(6, 78, 59, 0.28)'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 800, color: '#6ee7b7' }}>
+                    <Sparkles size={16} /> ยืนยันตัวตนสำเร็จ — ยินดีต้อนรับ
                   </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>เลือกรายชื่อของคุณ (ระบบสงวนเลขบัตรประชาชนเพื่อความปลอดภัย):</div>
-                    {citizenResults.map((c) => {
-                      const isSelected = selectedCitizen?.member_id === c.member_id;
-                      return (
-                        <button
-                          key={c.member_id}
-                          type="button"
-                          disabled={c.already_registered}
-                          onClick={() => setSelectedCitizen(c)}
-                          style={{
-                            width: '100%', textAlign: 'left', padding: '12px 14px', borderRadius: '14px',
-                            border: isSelected ? '2px solid #059669' : '1px solid rgba(203, 213, 225, 0.9)',
-                            backgroundColor: c.already_registered
-                              ? 'rgba(241, 245, 249, 0.75)'
-                              : isSelected
-                                ? 'rgba(209, 250, 229, 0.85)'
-                                : 'rgba(255, 255, 255, 0.85)',
-                            opacity: c.already_registered ? 0.65 : 1,
-                            cursor: c.already_registered ? 'not-allowed' : 'pointer',
-                            display: 'flex', justifyContent: 'space-between', alignItems: 'center'
-                          }}
-                        >
-                          <div>
-                            <div style={{ fontWeight: 800, fontSize: '14px', color: '#0f172a' }}>
-                              {c.first_name} {c.last_name} {c.nickname ? `(${c.nickname})` : ''}
-                            </div>
-                            <div style={{ fontSize: '12px', color: '#475569' }}>บ้านเลขที่ {c.house_no}</div>
-                          </div>
-                          {c.already_registered ? (
-                            <span style={{ fontSize: '11px', fontWeight: 700, color: '#dc2626' }}>ลงทะเบียนแล้ว</span>
-                          ) : isSelected ? (
-                            <CheckCircle2 size={20} color="#059669" />
-                          ) : (
-                            <span style={{ fontSize: '12px', fontWeight: 700, color: '#059669' }}>เลือก</span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => speakJarvis(greetingText)}
+                    style={{
+                      background: 'rgba(255,255,255,0.16)', border: '1px solid rgba(255,255,255,0.35)',
+                      borderRadius: '999px', padding: '4px 10px', color: '#ffffff',
+                      fontSize: '11px', fontWeight: 700, cursor: 'pointer',
+                      display: 'inline-flex', alignItems: 'center', gap: '4px'
+                    }}
+                  >
+                    <Volume2 size={13} /> ฟังเสียงต้อนรับอีกครั้ง
+                  </button>
+                </div>
+                <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.65, color: '#f0fdf4', fontWeight: 500 }}>
+                  “{greetingText}”
+                </p>
+                <div style={{ marginTop: '8px', fontSize: '12px', color: '#a7f3d0', fontWeight: 700 }}>
+                  👤 {selectedCitizen.first_name} {selectedCitizen.last_name}
+                  {selectedCitizen.house_no ? ` • บ้านเลขที่ ${selectedCitizen.house_no}` : ''}
+                </div>
               </div>
             )}
           </div>
         )}
 
-        {/* ขั้นตอนที่ 4: กรอกเบอร์โทร + รหัสผู้แนะนำ + รหัสผ่าน 6 หลัก */}
-        {selectedCitizen && (
+        {/* ขั้นตอนที่ 4: กรอกเบอร์โทร + รหัสผู้แนะนำ + รหัสผ่าน 6 หลัก (เหมือนเดิม) */}
+        {isVillageRegistered && selectedCitizen && (
           <form onSubmit={handleRegister} style={{ ...sectionCardStyle, marginBottom: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px', fontWeight: 800, color: '#065f46', marginBottom: '12px' }}>
               <UserCheck size={17} color="#059669" /> 3. ตั้งค่าบัญชีเข้าสู่ระบบ ({selectedCitizen.first_name} {selectedCitizen.last_name})
@@ -509,7 +719,6 @@ const RegisterCitizen = () => {
                 />
               </div>
 
-              {/* ช่องรหัสผ่านตัวเลข 6 หลัก + ปุ่มดูรหัสผ่าน */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
                   <label style={{ fontSize: '12px', fontWeight: 700, color: '#1e293b', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '5px' }}>
@@ -586,7 +795,6 @@ const RegisterCitizen = () => {
                 </div>
               </div>
 
-              {/* แถบแสดงสถานะความครบถ้วนและรหัสผ่านตรงกันแบบเรียลไทม์ */}
               {(password.length > 0 || confirmPassword.length > 0) && (
                 <div style={{
                   display: 'flex',
@@ -649,6 +857,35 @@ const RegisterCitizen = () => {
           </form>
         )}
       </div>
+
+      {/* ปุ่มลอยลงทะเบียนสำหรับชาวต่างชาติ (Floating Button) */}
+      <button
+        type="button"
+        onClick={() => navigate('/register-foreigner')}
+        title="Register for Foreigners / ลงทะเบียนสำหรับชาวต่างชาติ"
+        style={{
+          position: 'fixed',
+          right: '18px',
+          bottom: '20px',
+          zIndex: 50,
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '8px',
+          padding: '12px 18px',
+          borderRadius: '999px',
+          border: '1.5px solid rgba(255, 255, 255, 0.85)',
+          background: 'linear-gradient(135deg, #0284c7 0%, #4f46e5 100%)',
+          color: '#ffffff',
+          fontWeight: 800,
+          fontSize: '13px',
+          cursor: 'pointer',
+          boxShadow: '0 12px 28px rgba(37, 99, 235, 0.45)',
+          fontFamily: "'Prompt', sans-serif"
+        }}
+      >
+        <Globe size={18} />
+        <span>Foreigner / ชาวต่างชาติ</span>
+      </button>
     </div>
   );
 };
