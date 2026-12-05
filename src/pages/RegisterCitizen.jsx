@@ -1,3 +1,312 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  MapPin, UserCheck, Search, Phone, Lock, Gift,
+  CheckCircle2, ShieldCheck, ArrowLeft, Eye, EyeOff, AlertCircle, Home,
+  Volume2, VolumeX, Globe, Sparkles, ShieldAlert, CreditCard
+} from 'lucide-react';
+
+const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
+const BG_IMAGE = '/bg/bg-register.jpg';
+
+// =========================================================================
+// 🎛️ ปรับความเร็วเสียงพูดของ Cyrus ได้ตรงนี้ครับ
+// 1.0 = ความเร็วปกติ | 1.10 = เร็วขึ้นเล็กน้อย (แนะนำ) | 1.25 = เร็วกระชับ | 0.9 = ช้าลง
+// =========================================================================
+const CYRUS_SPEECH_RATE = 1.10;
+
+const WELCOME_MSG =
+  'สวัสดีครับ ผม Cyrus ผู้ช่วยระบบบริหารบ้านเรายินดีต้อนรับครับ เพื่อให้คุณลงทะเบียนอย่างถูกต้อง กรุณาเลือก จังหวัดที่อยู่คุณตามบัตรประชาชนครับ';
+
+const UNREGISTERED_MSG =
+  'หมู่บ้าน หรือชุมชนของคุณยังไม่ลงทะเบียนใช้งาน ช่วยแนะนำให้ผู้นำชุมชนของคุณลงทะเบียนใช้งาน มีสิทธิ์และผลประโยชน์มากมายเพื่อการบริหารชุมชนที่โปร่งใส ตรวจสอบได้ ระบบยังมีระบบสนับสนุนการค้าทั้งออนไลน์และขายหน้าร้านที่ทันสมัย ให้ประชาชนใช้งาน เพื่อรับมือกับการพัฒนาทางเทคโนโลยียุค AI';
+
+const RegisterCitizen = () => {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  // พื้นที่: จังหวัด -> อำเภอ -> ตำบล -> หมู่บ้าน
+  const [provinces, setProvinces] = useState([]);
+  const [amphures, setAmphures] = useState([]);
+  const [tambons, setTambons] = useState([]);
+  const [villages, setVillages] = useState([]);
+
+  const [selectedProvince, setSelectedProvince] = useState('');
+  const [selectedAmphure, setSelectedAmphure] = useState('');
+  const [selectedTambon, setSelectedTambon] = useState('');
+  const [selectedVillage, setSelectedVillage] = useState('');
+
+  // ข้อมูลผู้ใหญ่บ้าน & สถานะการลงทะเบียนของหมู่บ้าน
+  const [villageInfo, setVillageInfo] = useState(null);
+  const [loadingVillageInfo, setLoadingVillageInfo] = useState(false);
+  const [confirmMyVillage, setConfirmMyVillage] = useState(false);
+
+  // ค้นหาลูกบ้านด้วยเลขบัตรประชาชน 13 หลัก
+  const [citizenIdInput, setCitizenIdInput] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [searchStatus, setSearchStatus] = useState(null); // 'found' | 'not_found' | 'already_registered'
+  const [selectedCitizen, setSelectedCitizen] = useState(null);
+  const [greetingText, setGreetingText] = useState('');
+
+  // ระบบเสียงภาษาไทย 100% (Cyrus AI)
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const audioRef = useRef(null);
+  const pendingWelcomeRef = useRef(false);
+
+  // ข้อมูลบัญชีสำหรับ Login
+  const [phone, setPhone] = useState('');
+  const [referralCode, setReferralCode] = useState(searchParams.get('ref') || '');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [registerSuccessMsg, setRegisterSuccessMsg] = useState('');
+
+  // ตรวจสอบว่าหมู่บ้านนี้ลงทะเบียนใช้งานแล้วหรือยัง
+  const isVillageRegistered = Boolean(
+    villageInfo &&
+    (villageInfo.headman_first_name || villageInfo.headman_account_id || villageInfo.is_registered)
+  );
+
+  // สถานะตรวจสอบรหัสผ่าน 6 หลัก
+  const isPinValid = password.length === 6;
+  const isPinMatch = isPinValid && password === confirmPassword;
+  const showMismatch = confirmPassword.length > 0 && password !== confirmPassword;
+
+  // หยุดเสียงเมื่อออกจากหน้านี้
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+    };
+  }, []);
+
+  // ฟังก์ชันสั่ง Cyrus พูดภาษาไทย 100% ผ่าน API (พร้อมรองรับ callback หลังพูดจบ)
+  const speakCyrus = useCallback(
+    (text, onEndedCallback = null) => {
+      if (!voiceEnabled || !text) {
+        if (onEndedCallback) onEndedCallback();
+        return;
+      }
+
+      try {
+        if (audioRef.current) {
+          audioRef.current.pause();
+          audioRef.current.currentTime = 0;
+        }
+
+        // แปลงคำภาษาอังกฤษให้ออกเสียงภาษาไทยชัดเจน
+        const thaiOnlyText = String(text)
+          .replace(/\bCyrus\b/gi, 'ไซรัส')
+          .replace(/\bAI\b/gi, 'เอไอ')
+          .replace(/\bProfile\b/gi, 'โปรไฟล์');
+
+        const audioUrl = `${API_URL}/api/public/tts?text=${encodeURIComponent(thaiOnlyText)}`;
+        const audio = new Audio(audioUrl);
+
+        // 🎛️ กำหนดความเร็วการพูดจากค่า CYRUS_SPEECH_RATE ด้านบนไฟล์
+        audio.playbackRate = CYRUS_SPEECH_RATE;
+        audioRef.current = audio;
+
+        audio.onplay = () => setIsSpeaking(true);
+        audio.onended = () => {
+          setIsSpeaking(false);
+          if (onEndedCallback) onEndedCallback();
+        };
+        audio.onerror = () => {
+          setIsSpeaking(false);
+          if (onEndedCallback) onEndedCallback();
+        };
+
+        const playPromise = audio.play();
+        if (playPromise !== undefined) {
+          playPromise.catch(() => {
+            // กรณีเบราว์เซอร์บล็อกเสียงอัตโนมัติตอนเปิดหน้าแรก
+            setIsSpeaking(false);
+            if (text === WELCOME_MSG) {
+              pendingWelcomeRef.current = true;
+            }
+          });
+        }
+      } catch (err) {
+        console.error('Cyrus Speech Error:', err);
+        setIsSpeaking(false);
+        if (onEndedCallback) onEndedCallback();
+      }
+    },
+    [voiceEnabled]
+  );
+
+  // ทักทายทันทีเมื่อเปิดหน้า (และดักจับคลิกแรกหากเบราว์เซอร์บล็อก Autoplay)
+  useEffect(() => {
+    speakCyrus(WELCOME_MSG);
+
+    const handleFirstInteraction = () => {
+      if (pendingWelcomeRef.current) {
+        pendingWelcomeRef.current = false;
+        speakCyrus(WELCOME_MSG);
+      }
+    };
+
+    window.addEventListener('pointerdown', handleFirstInteraction, { once: true });
+    window.addEventListener('keydown', handleFirstInteraction, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstInteraction);
+      window.removeEventListener('keydown', handleFirstInteraction);
+    };
+  }, [speakCyrus]);
+
+  const toggleVoice = () => {
+    if (voiceEnabled && audioRef.current) {
+      audioRef.current.pause();
+      setIsSpeaking(false);
+    }
+    setVoiceEnabled((prev) => !prev);
+  };
+
+  // 1. โหลดจังหวัด
+  useEffect(() => {
+    fetch(`${API_URL}/api/sys-provinces`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data)) setProvinces(data);
+      })
+      .catch((err) => console.error(err));
+  }, []);
+
+  // 2. โหลดอำเภอ
+  useEffect(() => {
+    setSelectedAmphure('');
+    setSelectedTambon('');
+    setSelectedVillage('');
+    setVillageInfo(null);
+    setConfirmMyVillage(false);
+    setSelectedCitizen(null);
+    setHasSearched(false);
+    setSearchStatus(null);
+    setGreetingText('');
+    if (!selectedProvince) return setAmphures([]);
+
+    fetch(`${API_URL}/api/sys-amphures/${selectedProvince}`)
+      .then((res) => res.json())
+      .then((data) => { if (Array.isArray(data)) setAmphures(data); })
+      .catch((err) => console.error(err));
+  }, [selectedProvince]);
+
+  // 3. โหลดตำบล
+  useEffect(() => {
+    setSelectedTambon('');
+    setSelectedVillage('');
+    setVillageInfo(null);
+    setConfirmMyVillage(false);
+    setSelectedCitizen(null);
+    setHasSearched(false);
+    setSearchStatus(null);
+    setGreetingText('');
+    if (!selectedAmphure) return setTambons([]);
+
+    fetch(`${API_URL}/api/sys-tambons-with-count/${selectedAmphure}`)
+      .then((res) => res.json())
+      .then((data) => { if (Array.isArray(data)) setTambons(data); })
+      .catch((err) => console.error(err));
+  }, [selectedAmphure]);
+
+  // 4. โหลดหมู่บ้าน
+  useEffect(() => {
+    setSelectedVillage('');
+    setVillageInfo(null);
+    setConfirmMyVillage(false);
+    setSelectedCitizen(null);
+    setHasSearched(false);
+    setSearchStatus(null);
+    setGreetingText('');
+    if (!selectedTambon) return setVillages([]);
+
+    fetch(`${API_URL}/api/villages/by-tambon-id/${selectedTambon}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data)) {
+          const sorted = data.sort((a, b) =>
+            String(a.village_no).localeCompare(String(b.village_no), undefined, { numeric: true })
+          );
+          setVillages(sorted);
+        }
+      })
+      .catch((err) => console.error(err));
+  }, [selectedTambon]);
+
+  // Handler เปลี่ยนพื้นที่พร้อมเสียงถามต่อของ Cyrus
+  const handleProvinceChange = (val) => {
+    pendingWelcomeRef.current = false;
+    setSelectedProvince(val);
+    if (val) {
+      const prov = provinces.find((p) => String(p.province_code) === String(val));
+      if (prov?.province_name_th) {
+        speakCyrus(`คุณอาศัยอยู่จังหวัด${prov.province_name_th} อำเภออะไรครับ`);
+      }
+    }
+  };
+
+  const handleAmphureChange = (val) => {
+    pendingWelcomeRef.current = false;
+    setSelectedAmphure(val);
+    if (val) {
+      const amp = amphures.find((a) => String(a.amphure_code) === String(val));
+      if (amp?.amphure_name_th) {
+        speakCyrus(`อำเภอ${amp.amphure_name_th} ตำบลอะไรครับ`);
+      }
+    }
+  };
+
+  const handleTambonChange = (val) => {
+    pendingWelcomeRef.current = false;
+    setSelectedTambon(val);
+    if (val) {
+      const tam = tambons.find((t) => String(t.tambon_id) === String(val));
+      if (tam?.tambon_name_th) {
+        speakCyrus(`ตำบล${tam.tambon_name_th} หมู่บ้านอะไรครับ`);
+      }
+    }
+  };
+
+  // 5. โหลดข้อมูลผู้ใหญ่บ้านเมื่อเลือกหมู่บ้าน + สั่ง Cyrus แจ้งสถานะ
+  useEffect(() => {
+    setVillageInfo(null);
+    setConfirmMyVillage(false);
+    setSelectedCitizen(null);
+    setHasSearched(false);
+    setSearchStatus(null);
+    setGreetingText('');
+    setCitizenIdInput('');
+    if (!selectedVillage) return;
+
+    setLoadingVillageInfo(true);
+    fetch(`${API_URL}/api/public/village-headman/${selectedVillage}`)
+      .then((res) => res.json())
+      .then((res) => {
+        if (res.success && res.data) {
+          setVillageInfo(res.data);
+          const registered = Boolean(
+            res.data.headman_first_name || res.data.headman_account_id || res.data.is_registered
+          );
+          if (!registered) {
+            speakCyrus(UNREGISTERED_MSG);
+          } else {
+            const vName = res.data.village_name || '';
+            const vNo = res.data.village_no ? `หมู่ที่ ${res.data.village_no}` : '';
+            speakCyrus(`หมู่บ้าน ${vNo} ${vName} ลงทะเบียนใช้งานระบบบ้านเราแล้วครับ กรุณายืนยันหมู่บ้านของคุณและกรอกเลขบัตรประชาชน 13 หลักเพื่อลงทะเบียนครับ`);
+          }
+        }
+      })
+      .catch((err) => console.error(err))
+      .finally(() => setLoadingVillageInfo(false));
+  }, [selectedVillage, speakCyrus]);
+
 // ค้นหาสมาชิกด้วยเลขบัตรประชาชน 13 หลัก
   const handleSearchCitizenId = async () => {
     const cleanId = citizenIdInput.replace(/\D/g, '');
