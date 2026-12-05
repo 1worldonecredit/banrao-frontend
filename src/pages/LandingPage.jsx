@@ -8,7 +8,6 @@ import {
   Play,
   Pause,
   Sparkles,
-  Home,
   Volume2,
   VolumeX,
   ShoppingBag,
@@ -25,7 +24,10 @@ const API_URL = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 // 🎛️ ปรับความเร็วเสียงพูด AI Cyrus หน้าต้อนรับ
 const CYRUS_SPEECH_RATE = 1.1;
 
-// ข้อมูลสำรองกรณีฐานข้อมูลยังไม่มีสไลด์
+// 🔑 Key สำหรับจำค่า "ไม่ต้องแสดงหน้านี้อีก" และหน้าปลายทางก่อน Login
+const SKIP_WELCOME_KEY = "banrao_skip_welcome";
+const DEFAULT_GUEST_HOME = "/shop";
+
 const FALLBACK_SLIDES = [
   {
     slide_id: 0,
@@ -41,6 +43,9 @@ const FALLBACK_SLIDES = [
 
 export default function LandingPage() {
   const navigate = useNavigate();
+
+  // เช็กทันทีว่าผู้ใช้เคยติ๊ก "ไม่ต้องแสดงหน้านี้อีก" ไว้หรือไม่
+  const shouldSkip = localStorage.getItem(SKIP_WELCOME_KEY) === "true";
 
   // ข้อมูลจาก Database (R2 + คำพูด Cyrus + Popup)
   const [slides, setSlides] = useState(FALLBACK_SLIDES);
@@ -59,7 +64,7 @@ export default function LandingPage() {
 
   // สถานะปุ่มลอยแบบลากย้ายได้ (Draggable Floating Dock)
   const dockRef = useRef(null);
-  const [dockPos, setDockPos] = useState(null); // null = จัดกึ่งกลางด้านล่างอัตโนมัติ
+  const [dockPos, setDockPos] = useState(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const dragStateRef = useRef({
     dragging: false,
@@ -79,11 +84,19 @@ export default function LandingPage() {
     setIsSpeaking(false);
   }, []);
 
+  // ถ้าเคยติ๊ก "ไม่ต้องแสดงอีก" ให้พาไปหน้าหลักก่อน Login ทันที
+  useEffect(() => {
+    if (shouldSkip) {
+      stopAudio();
+      navigate(DEFAULT_GUEST_HOME, { replace: true });
+    }
+  }, [shouldSkip, navigate, stopAudio]);
+
   // ฟังก์ชันสั่ง AI Cyrus พูดภาษาไทย 100%
   const speakCyrus = useCallback(
     (text, onEndedCallback = null) => {
       stopAudio();
-      if (!voiceEnabled || !text || !text.trim()) {
+      if (shouldSkip || !voiceEnabled || !text || !text.trim()) {
         return;
       }
 
@@ -112,7 +125,6 @@ export default function LandingPage() {
         const playPromise = audio.play();
         if (playPromise !== undefined) {
           playPromise.catch(() => {
-            // หากเบราว์เซอร์บล็อก Autoplay ก่อนคลิก ให้เก็บไว้พูดทันทีเมื่อผู้ใช้แตะหน้าจอ
             setIsSpeaking(false);
             pendingSpeechRef.current = { text, onEndedCallback };
           });
@@ -122,11 +134,12 @@ export default function LandingPage() {
         setIsSpeaking(false);
       }
     },
-    [voiceEnabled, stopAudio]
+    [shouldSkip, voiceEnabled, stopAudio]
   );
 
   // ดักจับการแตะหน้าจอครั้งแรกเพื่อปลดล็อกเสียงอัตโนมัติ
   useEffect(() => {
+    if (shouldSkip) return;
     const unlockAudio = () => {
       if (pendingSpeechRef.current) {
         const { text, onEndedCallback } = pendingSpeechRef.current;
@@ -136,10 +149,11 @@ export default function LandingPage() {
     };
     window.addEventListener("pointerdown", unlockAudio, { once: true });
     return () => window.removeEventListener("pointerdown", unlockAudio);
-  }, [speakCyrus]);
+  }, [shouldSkip, speakCyrus]);
 
   // โหลดข้อมูลสไลด์ + Popup จาก Database
   useEffect(() => {
+    if (shouldSkip) return;
     let mounted = true;
     fetch(`${API_URL}/api/public/welcome-config`)
       .then((res) => res.json())
@@ -164,7 +178,7 @@ export default function LandingPage() {
       mounted = false;
       stopAudio();
     };
-  }, [stopAudio]);
+  }, [shouldSkip, stopAudio]);
 
   const prevSlide = useCallback(() => {
     setCurrent((prev) => (prev === 0 ? slides.length - 1 : prev - 1));
@@ -176,22 +190,21 @@ export default function LandingPage() {
 
   // สั่งพูดเมื่อ Popup เปิดขึ้นมา
   useEffect(() => {
-    if (loading) return;
+    if (shouldSkip || loading) return;
     if (showPopup && popup?.speech_text) {
       speakCyrus(popup.speech_text);
     }
-  }, [loading, showPopup, popup, speakCyrus]);
+  }, [shouldSkip, loading, showPopup, popup, speakCyrus]);
 
-  // สั่งพูดและเลื่อนสไลด์อัตโนมัติ (ทำงานเมื่อปิด Popup แล้ว)
+  // สั่งพูดและเลื่อนสไลด์อัตโนมัติ
   useEffect(() => {
-    if (loading || showPopup) return;
+    if (shouldSkip || loading || showPopup) return;
     const active = slides[current];
     if (!active) return;
 
     let fallbackTimer = null;
 
     if (voiceEnabled && active.speech_text) {
-      // พูดจบแล้วเลื่อนไปสไลด์ถัดไปอัตโนมัติ (ถ้าเปิดโหมดเล่นอัตโนมัติอยู่)
       speakCyrus(active.speech_text, () => {
         if (isPlaying && slides.length > 1) {
           fallbackTimer = setTimeout(() => {
@@ -200,7 +213,6 @@ export default function LandingPage() {
         }
       });
     } else if (isPlaying && slides.length > 1) {
-      // กรณีปิดเสียง ให้นับเวลาตาม duration_sec ที่ตั้งไว้หลังบ้าน
       const ms = (Number(active.duration_sec) || 8) * 1000;
       fallbackTimer = setTimeout(() => {
         setCurrent((prev) => (prev === slides.length - 1 ? 0 : prev + 1));
@@ -210,7 +222,7 @@ export default function LandingPage() {
     return () => {
       if (fallbackTimer) clearTimeout(fallbackTimer);
     };
-  }, [loading, showPopup, current, slides, voiceEnabled, isPlaying, speakCyrus]);
+  }, [shouldSkip, loading, showPopup, current, slides, voiceEnabled, isPlaying, speakCyrus]);
 
   const toggleVoice = () => {
     if (voiceEnabled) {
@@ -218,6 +230,15 @@ export default function LandingPage() {
       pendingSpeechRef.current = null;
     }
     setVoiceEnabled((prev) => !prev);
+  };
+
+  // เมื่อผู้ใช้ติ๊ก "ไม่ต้องแสดงหน้านี้อีก" -> บันทึกและพาไปหน้าหลักก่อน Login ทันที
+  const handleDontShowAgain = (e) => {
+    if (e.target.checked) {
+      localStorage.setItem(SKIP_WELCOME_KEY, "true");
+      stopAudio();
+      navigate(DEFAULT_GUEST_HOME, { replace: true });
+    }
   };
 
   // รองรับการปัดซ้าย-ขวาบนมือถือ
@@ -271,170 +292,102 @@ export default function LandingPage() {
     }
   };
 
+  if (shouldSkip) return null;
+
   const activeSlide = slides[current] || FALLBACK_SLIDES[0];
 
   return (
-    <div className="relative h-[100dvh] w-full overflow-hidden bg-slate-950 flex flex-col select-none font-['Prompt',sans-serif]">
-      {/* พื้นหลังเบลอไล่สีตามภาพสไลด์ปัจจุบัน (เต็มจอสวยงามทั้งคอม แท็บเล็ต มือถือ) */}
+    <div
+      className="fixed inset-0 h-[100dvh] w-full overflow-hidden bg-slate-950 select-none font-['Prompt',sans-serif]"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
+      {/* พื้นหลังเบลอไล่สีตามภาพ (ช่วยให้สวยเต็มตาบนจอคอมและแท็บเล็ต) */}
       {activeSlide.image_url ? (
         <div
-          className="fixed inset-0 bg-cover bg-center scale-110 blur-3xl opacity-45 transition-all duration-700 pointer-events-none"
+          className="absolute inset-0 bg-cover bg-center scale-110 blur-3xl opacity-50 transition-all duration-700 pointer-events-none"
           style={{ backgroundImage: `url(${activeSlide.image_url})` }}
         />
       ) : (
-        <div className="fixed inset-0 bg-gradient-to-br from-emerald-950 via-slate-950 to-sky-950 pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-br from-emerald-950 via-slate-950 to-sky-950 pointer-events-none" />
       )}
-      <div className="fixed inset-0 bg-gradient-to-b from-slate-950/65 via-slate-950/15 to-slate-950/85 pointer-events-none" />
 
-      {/* ==================== แถบกระจกด้านบน (เต็มความกว้างพอดีตา) ==================== */}
-      <header className="relative z-20 w-full max-w-4xl mx-auto px-3 pt-3 shrink-0">
-        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white/12 backdrop-blur-xl border border-white/25 shadow-lg">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-white shadow-md shrink-0">
-              <Home className="w-4 h-4" />
+      {/* ==================== ภาพ Infographic เต็มจอ 100% (ไม่มีแถบหัว/Tab Slide) ==================== */}
+      <div className="relative z-10 w-full h-full flex items-center justify-center">
+        {activeSlide.image_url ? (
+          <img
+            key={activeSlide.image_url}
+            src={activeSlide.image_url}
+            alt={activeSlide.title}
+            className="w-full h-full object-cover md:object-contain transition-opacity duration-500"
+          />
+        ) : (
+          <div className="p-6 text-center max-w-lg">
+            <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-emerald-400 to-sky-500 flex items-center justify-center text-white shadow-xl">
+              <Sparkles className="w-8 h-8" />
             </div>
-            <div className="truncate">
-              <div className="text-sm font-extrabold text-white tracking-wide leading-tight flex items-center gap-1.5">
-                Banrao.life
-                {activeSlide.campaign_code && activeSlide.campaign_code !== "DEFAULT" && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-400/25 text-amber-200 border border-amber-300/40">
-                    {activeSlide.campaign_code}
-                  </span>
-                )}
-              </div>
-              <div className="text-[11px] text-emerald-200 truncate">
-                {activeSlide.title} ({current + 1}/{slides.length})
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {/* ปุ่มเปิด/ปิดเสียง AI Cyrus */}
-            <button
-              type="button"
-              onClick={toggleVoice}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition active:scale-95 ${
-                voiceEnabled
-                  ? "bg-emerald-500/25 border-emerald-300/50 text-emerald-100"
-                  : "bg-white/10 border-white/20 text-slate-300"
-              }`}
-            >
-              {voiceEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">
-                {isSpeaking ? "Cyrus กำลังพูด..." : voiceEnabled ? "เสียงเปิด" : "เสียงปิด"}
-              </span>
-            </button>
-
-            {/* ปุ่มเล่น/หยุดสไลด์ */}
-            <button
-              type="button"
-              onClick={() => setIsPlaying((p) => !p)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-bold transition active:scale-95"
-            >
-              {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{isPlaying ? "หยุด" : "เล่น"}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* แถบ Progress ด้านบนสไตล์สตอรี่ */}
-        {slides.length > 1 && (
-          <div className="flex gap-1.5 mt-2 px-1">
-            {slides.map((s, idx) => (
-              <button
-                key={s.slide_id ?? idx}
-                type="button"
-                onClick={() => setCurrent(idx)}
-                aria-label={s.title}
-                className="flex-1 h-1.5 rounded-full overflow-hidden bg-white/25 transition-all"
-              >
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    idx === current
-                      ? "w-full bg-gradient-to-r from-emerald-300 to-sky-300 shadow-[0_0_8px_rgba(110,231,183,0.9)]"
-                      : idx < current
-                      ? "w-full bg-white/75"
-                      : "w-0"
-                  }`}
-                />
-              </button>
-            ))}
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-white mb-2">
+              {activeSlide.title}
+            </h2>
+            {activeSlide.subtitle && (
+              <p className="text-sm sm:text-base text-emerald-100/90">
+                {activeSlide.subtitle}
+              </p>
+            )}
           </div>
         )}
-      </header>
+      </div>
 
-      {/* ==================== พื้นที่แสดงภาพ Infographic เต็มจอ ==================== */}
-      <main
-        className="relative z-10 flex-1 w-full max-w-5xl mx-auto flex items-center justify-center px-3 py-2 min-h-0"
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-      >
-        <div className="relative w-full h-full rounded-3xl overflow-hidden bg-slate-900/50 backdrop-blur-md border border-white/25 shadow-[0_20px_60px_rgba(0,0,0,0.65)] flex items-center justify-center">
-          {activeSlide.image_url ? (
-            <img
-              key={activeSlide.image_url}
-              src={activeSlide.image_url}
-              alt={activeSlide.title}
-              className="w-full h-full object-contain transition-opacity duration-500"
-            />
-          ) : (
-            <div className="p-6 text-center max-w-lg">
-              <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-emerald-400 to-sky-500 flex items-center justify-center text-white shadow-xl">
-                <Sparkles className="w-8 h-8" />
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white mb-2">
-                {activeSlide.title}
-              </h2>
-              {activeSlide.subtitle && (
-                <p className="text-sm sm:text-base text-emerald-100/90 mb-4">
-                  {activeSlide.subtitle}
-                </p>
-              )}
-              <div className="inline-block px-4 py-2.5 rounded-2xl bg-white/10 border border-white/20 text-xs sm:text-sm text-slate-100 leading-relaxed">
-                🎙️ “{activeSlide.speech_text}”
-              </div>
-            </div>
-          )}
+      {/* ==================== ปุ่มเสียง & หยุด ลอยบนภาพ (มุมขวาบน) ==================== */}
+      <div className="fixed top-3 right-3 z-30 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={toggleVoice}
+          aria-label={voiceEnabled ? "ปิดเสียง" : "เปิดเสียง"}
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-full backdrop-blur-md border shadow-lg text-xs font-bold transition active:scale-95 ${
+            voiceEnabled
+              ? "bg-emerald-600/75 border-emerald-300/60 text-white"
+              : "bg-slate-950/55 border-white/30 text-slate-200"
+          }`}
+        >
+          {voiceEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          <span className="hidden sm:inline">
+            {isSpeaking ? "กำลังพูด..." : voiceEnabled ? "เสียงเปิด" : "เสียงปิด"}
+          </span>
+        </button>
 
-          {/* แถบคำบรรยายด้านล่างภาพ (กรณีมีรูป R2) */}
-          {activeSlide.image_url && (
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/60 to-transparent pt-10 pb-4 px-4 pointer-events-none">
-              <div className="max-w-2xl mx-auto text-center">
-                <div className="text-base sm:text-lg font-extrabold text-white drop-shadow">
-                  {activeSlide.title}
-                </div>
-                {activeSlide.subtitle && (
-                  <div className="text-xs sm:text-sm text-emerald-200 mt-0.5 drop-shadow">
-                    {activeSlide.subtitle}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+        <button
+          type="button"
+          onClick={() => setIsPlaying((p) => !p)}
+          aria-label={isPlaying ? "หยุดสไลด์" : "เล่นสไลด์"}
+          className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-slate-950/55 hover:bg-slate-950/75 backdrop-blur-md border border-white/30 text-white shadow-lg text-xs font-bold transition active:scale-95"
+        >
+          {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+          <span className="hidden sm:inline">{isPlaying ? "หยุด" : "เล่น"}</span>
+        </button>
+      </div>
 
-          {/* ปุ่มลูกศรซ้าย-ขวา */}
-          {slides.length > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={prevSlide}
-                aria-label="สไลด์ก่อนหน้า"
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-slate-950/50 hover:bg-slate-950/75 backdrop-blur-md border border-white/30 text-white flex items-center justify-center shadow-lg active:scale-90 transition"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
-                onClick={nextSlide}
-                aria-label="สไลด์ถัดไป"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-slate-950/50 hover:bg-slate-950/75 backdrop-blur-md border border-white/30 text-white flex items-center justify-center shadow-lg active:scale-90 transition"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-            </>
-          )}
-        </div>
-      </main>
+      {/* ==================== ปุ่มลูกศรซ้าย-ขวา ลอยบนภาพ ==================== */}
+      {slides.length > 1 && (
+        <>
+          <button
+            type="button"
+            onClick={prevSlide}
+            aria-label="สไลด์ก่อนหน้า"
+            className="fixed left-2.5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-slate-950/45 hover:bg-slate-950/75 backdrop-blur-md border border-white/30 text-white flex items-center justify-center shadow-lg active:scale-90 transition"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={nextSlide}
+            aria-label="สไลด์ถัดไป"
+            className="fixed right-2.5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-slate-950/45 hover:bg-slate-950/75 backdrop-blur-md border border-white/30 text-white flex items-center justify-center shadow-lg active:scale-90 transition"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        </>
+      )}
 
       {/* ==================== ปุ่มลอยแบบลากย้ายได้อิสระ (Draggable Floating Dock) ==================== */}
       <div
@@ -442,11 +395,11 @@ export default function LandingPage() {
         style={
           dockPos
             ? { position: "fixed", left: `${dockPos.x}px`, top: `${dockPos.y}px`, zIndex: 40 }
-            : { position: "fixed", left: "50%", bottom: "16px", transform: "translateX(-50%)", zIndex: 40 }
+            : { position: "fixed", left: "50%", bottom: "14px", transform: "translateX(-50%)", zIndex: 40 }
         }
         className="max-w-[95vw]"
       >
-        <div className="rounded-3xl bg-slate-900/75 backdrop-blur-2xl border border-white/30 shadow-[0_14px_45px_rgba(0,0,0,0.6)] overflow-hidden">
+        <div className="rounded-3xl bg-slate-900/75 backdrop-blur-2xl border border-white/30 shadow-[0_14px_45px_rgba(0,0,0,0.65)] overflow-hidden">
           {/* แถบจับลากย้ายตำแหน่ง + ปุ่มพับ/กาง */}
           <div
             onPointerDown={handleDockPointerDown}
@@ -482,56 +435,70 @@ export default function LandingPage() {
             </button>
           </div>
 
-          {/* ปุ่มลัด 4 เมนูหลัก */}
+          {/* ปุ่มลัด 4 เมนูหลัก + Checkbox ไม่ต้องแสดงอีก */}
           {!dockCollapsed && (
-            <div className="p-2 grid grid-cols-2 sm:grid-cols-4 gap-2 w-[320px] sm:w-[540px] max-w-[92vw]">
-              <button
-                type="button"
-                onClick={() => {
-                  stopAudio();
-                  navigate("/shop");
-                }}
-                className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 text-white text-xs font-extrabold shadow-md active:scale-95 transition"
-              >
-                <ShoppingBag className="w-4 h-4 shrink-0" />
-                <span>ร้านค้าชุมชน</span>
-              </button>
+            <div className="p-2 w-[320px] sm:w-[540px] max-w-[92vw]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopAudio();
+                    navigate("/shop");
+                  }}
+                  className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 text-white text-xs font-extrabold shadow-md active:scale-95 transition"
+                >
+                  <ShoppingBag className="w-4 h-4 shrink-0" />
+                  <span>ร้านค้าชุมชน</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  stopAudio();
-                  navigate("/login");
-                }}
-                className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white text-xs font-extrabold shadow-md active:scale-95 transition"
-              >
-                <LogIn className="w-4 h-4 shrink-0" />
-                <span>เข้าสู่ระบบ</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopAudio();
+                    navigate("/login");
+                  }}
+                  className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white text-xs font-extrabold shadow-md active:scale-95 transition"
+                >
+                  <LogIn className="w-4 h-4 shrink-0" />
+                  <span>เข้าสู่ระบบ</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  stopAudio();
-                  navigate("/register-citizen");
-                }}
-                className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 text-white text-xs font-extrabold shadow-md active:scale-95 transition"
-              >
-                <UserPlus className="w-4 h-4 shrink-0" />
-                <span>ลงทะเบียน</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopAudio();
+                    navigate("/register-citizen");
+                  }}
+                  className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 text-white text-xs font-extrabold shadow-md active:scale-95 transition"
+                >
+                  <UserPlus className="w-4 h-4 shrink-0" />
+                  <span>ลงทะเบียน</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  stopAudio();
-                  navigate("/register-village");
-                }}
-                className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-extrabold shadow-md active:scale-95 transition"
-              >
-                <Building2 className="w-4 h-4 shrink-0 text-emerald-300" />
-                <span>เปิดหมู่บ้าน</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopAudio();
+                    navigate("/register-village");
+                  }}
+                  className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-extrabold shadow-md active:scale-95 transition"
+                >
+                  <Building2 className="w-4 h-4 shrink-0 text-emerald-300" />
+                  <span>เปิดหมู่บ้าน</span>
+                </button>
+              </div>
+
+              {/* Checkbox ไม่ต้องแสดงอีก -> ไปหน้าหลักก่อน Login ทันที */}
+              <div className="mt-2 pt-1.5 border-t border-white/15 flex items-center justify-center">
+                <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-200 hover:text-white cursor-pointer">
+                  <input
+                    type="checkbox"
+                    onChange={handleDontShowAgain}
+                    className="w-3.5 h-3.5 accent-emerald-400 rounded cursor-pointer"
+                  />
+                  <span>ไม่ต้องแสดงหน้านี้อีก (ไปหน้าหลักทันที)</span>
+                </label>
+              </div>
             </div>
           )}
         </div>
@@ -541,7 +508,6 @@ export default function LandingPage() {
       {showPopup && popup && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4">
           <div className="relative w-full max-w-md rounded-3xl bg-slate-900 border border-white/25 shadow-[0_24px_70px_rgba(0,0,0,0.8)] overflow-hidden text-white">
-            {/* ปุ่มกากบาทปิด */}
             <button
               type="button"
               onClick={() => {
@@ -593,7 +559,7 @@ export default function LandingPage() {
                   onClick={() => {
                     stopAudio();
                     setShowPopup(false);
-                    navigate(popup.action_url || "/shop");
+                    navigate(popup.action_url || DEFAULT_GUEST_HOME);
                   }}
                   className="py-2.5 px-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 hover:brightness-110 text-white text-sm font-extrabold shadow-lg transition active:scale-95"
                 >
