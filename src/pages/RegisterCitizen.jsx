@@ -10,7 +10,7 @@ const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 const BG_IMAGE = '/bg/bg-register.jpg';
 
 const UNREGISTERED_MSG =
-  'หมู่บ้าน หรือชุมชนของคุณยังไม่ลงทะเบียนใช้งาน ช่วยแนะนำให้ผู้นำชุมชนของคุณลงทะเบียนใช้งาน มีสิทธิ์และผลประโยชน์มากมายเพื่อการบริหารชุมชนที่โปร่งใส ตรวจสอบได้ ระบบยังมีระบบสนับสนุนการค้าทั้งออนไลน์และขายหน้าร้านที่ทันสมัย ให้ประชาชนใช้งาน เพื่อรับมือกับการพัฒนาทางเทคโนโลยียุค AI';
+  'หมู่บ้าน หรือชุมชนของคุณยังไม่ลงทะเบียนใช้งาน ช่วยแนะนำให้ผู้นำชุมชนของคุณลงทะเบียนใช้งาน มีสิทธิ์และผลประโยชน์มากมายเพื่อการบริหารชุมชนที่โปร่งใส ตรวจสอบได้ ระบบยังมีระบบสนับสนุนการค้าทั้งออนไลน์และขายหน้าร้านที่ทันสมัย ให้ประชาชนใช้งาน เพื่อรับมือกับการพัฒนาทางเทคโนโลยียุค เอไอ';
 
 const RegisterCitizen = () => {
   const navigate = useNavigate();
@@ -40,10 +40,10 @@ const RegisterCitizen = () => {
   const [selectedCitizen, setSelectedCitizen] = useState(null);
   const [greetingText, setGreetingText] = useState('');
 
-  // ระบบเสียง Jarvis (Web Speech API)
+  // ระบบเสียงภาษาไทย 100% (Audio TTS จาก API)
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const thaiVoiceRef = useRef(null);
+  const audioRef = useRef(null);
 
   // ข้อมูลบัญชีสำหรับ Login
   const [phone, setPhone] = useState('');
@@ -65,49 +65,40 @@ const RegisterCitizen = () => {
   const isPinMatch = isPinValid && password === confirmPassword;
   const showMismatch = confirmPassword.length > 0 && password !== confirmPassword;
 
-  // โหลดเสียงภาษาไทยที่ดีที่สุดในเบราว์เซอร์ (สไตล์ Jarvis)
+  // หยุดเสียงเมื่อออกจากหน้านี้
   useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-
-    const pickThaiVoice = () => {
-      const voices = window.speechSynthesis.getVoices();
-      const thVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().includes('th'));
-      // เลือกเสียง Google / Microsoft ภาษาไทยก่อนถ้ามี
-      thaiVoiceRef.current =
-        thVoices.find((v) => /google|microsoft|premwadee|niwat/i.test(v.name)) ||
-        thVoices[0] ||
-        null;
-    };
-
-    pickThaiVoice();
-    window.speechSynthesis.onvoiceschanged = pickThaiVoice;
-
     return () => {
-      window.speechSynthesis.cancel();
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
     };
   }, []);
 
-  // ฟังก์ชันสั่ง Jarvis พูด (รองรับเบราว์เซอร์มือถือ/เดสก์ท็อป)
+  // ฟังก์ชันสั่งพูดภาษาไทย 100% ผ่าน API
   const speakJarvis = useCallback(
     (text) => {
       if (!voiceEnabled || !text) return;
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
       try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = 'th-TH';
-        utter.rate = 1.02;
-        utter.pitch = 1.0;
-        utter.volume = 1.0;
-        if (thaiVoiceRef.current) {
-          utter.voice = thaiVoiceRef.current;
+        if (audioRef.current) {
+          audioRef.current.pause();
+          audioRef.current.currentTime = 0;
         }
-        utter.onstart = () => setIsSpeaking(true);
-        utter.onend = () => setIsSpeaking(false);
-        utter.onerror = () => setIsSpeaking(false);
 
-        window.speechSynthesis.speak(utter);
+        const thaiOnlyText = String(text).replace(/\bAI\b/gi, 'เอไอ');
+        const audioUrl = `${API_URL}/api/public/tts?text=${encodeURIComponent(thaiOnlyText)}`;
+        const audio = new Audio(audioUrl);
+        audioRef.current = audio;
+
+        audio.onplay = () => setIsSpeaking(true);
+        audio.onended = () => setIsSpeaking(false);
+        audio.onerror = () => setIsSpeaking(false);
+
+        audio.play().catch((err) => {
+          console.error('Audio play blocked:', err);
+          setIsSpeaking(false);
+        });
       } catch (err) {
         console.error('Jarvis Speech Error:', err);
         setIsSpeaking(false);
@@ -117,8 +108,8 @@ const RegisterCitizen = () => {
   );
 
   const toggleVoice = () => {
-    if (voiceEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    if (voiceEnabled && audioRef.current) {
+      audioRef.current.pause();
       setIsSpeaking(false);
     }
     setVoiceEnabled((prev) => !prev);
@@ -195,7 +186,7 @@ const RegisterCitizen = () => {
       .catch((err) => console.error(err));
   }, [selectedTambon]);
 
-  // 5. โหลดข้อมูลผู้ใหญ่บ้านเมื่อเลือกหมู่บ้าน + สั่ง Jarvis แจ้งสถานะ
+  // 5. โหลดข้อมูลผู้ใหญ่บ้านเมื่อเลือกหมู่บ้าน + สั่งพูดแจ้งสถานะภาษาไทย
   useEffect(() => {
     setVillageInfo(null);
     setConfirmMyVillage(false);
@@ -380,7 +371,7 @@ const RegisterCitizen = () => {
         boxShadow: '0 24px 60px rgba(6, 78, 59, 0.22)',
         color: '#0f172a'
       }}>
-        {/* Header + ปุ่มเปิด/ปิดเสียง Jarvis */}
+        {/* Header + ปุ่มเปิด/ปิดเสียงผู้ช่วย */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px', gap: '8px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
@@ -428,7 +419,7 @@ const RegisterCitizen = () => {
           <button
             type="button"
             onClick={toggleVoice}
-            title="เปิดหรือปิดเสียงผู้ช่วย AI"
+            title="เปิดหรือปิดเสียงผู้ช่วยภาษาไทย"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -448,7 +439,7 @@ const RegisterCitizen = () => {
             }}
           >
             {voiceEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
-            {isSpeaking ? 'AI กำลังพูด...' : voiceEnabled ? 'เสียง AI: เปิด' : 'เสียง AI: ปิด'}
+            {isSpeaking ? 'กำลังพูดภาษาไทย...' : voiceEnabled ? 'เสียงผู้ช่วย: เปิด' : 'เสียงผู้ช่วย: ปิด'}
           </button>
         </div>
 
@@ -496,7 +487,7 @@ const RegisterCitizen = () => {
           </div>
         )}
 
-        {/* กรณีหมู่บ้าน "ยังไม่ลงทะเบียน" — ล็อกไม่ให้ทำต่อ + แจ้งเตือนพร้อมเสียง */}
+        {/* กรณีหมู่บ้าน "ยังไม่ลงทะเบียน" */}
         {!loadingVillageInfo && villageInfo && !isVillageRegistered && (
           <div style={{
             ...sectionCardStyle,
@@ -526,7 +517,7 @@ const RegisterCitizen = () => {
           </div>
         )}
 
-        {/* กรณีหมู่บ้าน "ลงทะเบียนแล้ว" — แสดงการ์ดผู้ใหญ่บ้าน + ยืนยันหมู่บ้าน */}
+        {/* กรณีหมู่บ้าน "ลงทะเบียนแล้ว" */}
         {!loadingVillageInfo && villageInfo && isVillageRegistered && (
           <div style={{
             ...sectionCardStyle,
@@ -622,7 +613,6 @@ const RegisterCitizen = () => {
               กรอกแล้ว {citizenIdInput.length}/13 หลัก (ระบบตรวจสอบแบบเข้ารหัสปลอดภัย ไม่เปิดเผยรายชื่อผู้อื่น)
             </div>
 
-            {/* ผลการตรวจสอบ */}
             {hasSearched && searchStatus === 'not_found' && (
               <div style={{
                 marginTop: '12px', padding: '12px 14px', borderRadius: '12px',
@@ -643,7 +633,6 @@ const RegisterCitizen = () => {
               </div>
             )}
 
-            {/* กล่องทักทายสไตล์ Jarvis เมื่อพบรายชื่อ */}
             {hasSearched && searchStatus === 'found' && selectedCitizen && (
               <div style={{
                 marginTop: '14px',
@@ -683,7 +672,7 @@ const RegisterCitizen = () => {
           </div>
         )}
 
-        {/* ขั้นตอนที่ 4: กรอกเบอร์โทร + รหัสผู้แนะนำ + รหัสผ่าน 6 หลัก (เหมือนเดิม) */}
+        {/* ขั้นตอนที่ 4: ตั้งค่าบัญชีเข้าสู่ระบบ */}
         {isVillageRegistered && selectedCitizen && (
           <form onSubmit={handleRegister} style={{ ...sectionCardStyle, marginBottom: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px', fontWeight: 800, color: '#065f46', marginBottom: '12px' }}>
@@ -858,7 +847,7 @@ const RegisterCitizen = () => {
         )}
       </div>
 
-      {/* ปุ่มลอยลงทะเบียนสำหรับชาวต่างชาติ (Floating Button) */}
+      {/* ปุ่มลอยลงทะเบียนสำหรับชาวต่างชาติ */}
       <button
         type="button"
         onClick={() => navigate('/register-foreigner')}
