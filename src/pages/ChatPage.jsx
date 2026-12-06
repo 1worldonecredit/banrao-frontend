@@ -13,6 +13,7 @@ export default function ChatPage() {
   const myId = String(userData?.account_id || '');
 
   const [rooms, setRooms] = useState([]);
+  const [villageMembers, setVillageMembers] = useState([]);
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [search, setSearch] = useState('');
   const [showAddFriend, setShowAddFriend] = useState(false);
@@ -26,22 +27,60 @@ export default function ChatPage() {
     } catch {}
   }, [myId]);
 
+  const loadVillageMembers = useCallback(async () => {
+    if (!myId) return;
+    try {
+      const res = await fetch(`${API_URL}/api/chat/village-members?account_id=${myId}`);
+      const data = await res.json();
+      if (data.success) setVillageMembers(data.data || []);
+    } catch {}
+  }, [myId]);
+
   useEffect(() => {
     if (!myId) return;
     fetch(`${API_URL}/api/chat/sync-village-group`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ account_id: myId })
-    }).finally(loadRooms);
+    }).finally(() => {
+      loadRooms();
+      loadVillageMembers();
+    });
 
     const timer = setInterval(loadRooms, 5000);
     return () => clearInterval(timer);
-  }, [myId, loadRooms]);
+  }, [myId, loadRooms, loadVillageMembers]);
 
-  const filtered = rooms.filter((r) => {
+  // กดที่ชื่อสมาชิกในหมู่บ้านเพื่อเปิดแชทเดี่ยวทันที
+  const handleStartDirectChat = async (targetAccountId) => {
+    try {
+      const res = await fetch(`${API_URL}/api/chat/direct`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ my_account_id: myId, target_account_id: targetAccountId })
+      });
+      const data = await res.json();
+      if (data.success && data.room) {
+        loadRooms();
+        setSelectedRoom(data.room);
+      }
+    } catch {}
+  };
+
+  const kw = search.toLowerCase();
+
+  const filteredRooms = rooms.filter((r) => {
     const name = r.room_type === 'DIRECT' ? (r.peer_name || '') : (r.room_name || '');
-    return name.toLowerCase().includes(search.toLowerCase());
+    return name.toLowerCase().includes(kw);
   });
+
+  // กรองสมาชิกในหมู่บ้านที่ยังไม่มีห้องแชทเดี่ยว (หรือจะแสดงทั้งหมดก็ได้ แต่กรองซ้ำจะสะอาดกว่า)
+  const existingPeerIds = new Set(
+    rooms.filter((r) => r.room_type === 'DIRECT').map((r) => String(r.peer_account_id))
+  );
+  const filteredMembers = villageMembers.filter(
+    (m) => !existingPeerIds.has(String(m.account_id)) && (m.full_name || '').toLowerCase().includes(kw)
+  );
 
   return (
     <div
@@ -50,9 +89,9 @@ export default function ChatPage() {
     >
       <div className="sticky top-0 z-40"><TopNavbar userData={userData} /></div>
 
-      <div className="flex-1 px-2 sm:px-4 pt-[76px] pb-[76px]">
+      <div className="flex-1 px-2 sm:px-4 pt-[68px] pb-[84px]">
         <div className="bchat-shell">
-          {/* Sidebar รายชื่อห้อง */}
+          {/* Sidebar รายชื่อห้อง + สมาชิกในหมู่บ้าน */}
           <div className={`bchat-sidebar ${selectedRoom ? 'hide-mobile' : ''}`}>
             <div className="p-3 border-b border-slate-200/70">
               <div className="flex items-center justify-between mb-2">
@@ -60,7 +99,6 @@ export default function ChatPage() {
                   <MessageCircle size={16} className="text-emerald-600" /> แชทชุมชนบ้านเรา
                 </strong>
 
-                {/* 🌟 ปุ่มเพิ่มเพื่อน (เบอร์โทร / QR ของฉัน / สแกน & คลังภาพ) */}
                 <button
                   type="button"
                   onClick={() => setShowAddFriend(true)}
@@ -75,14 +113,15 @@ export default function ChatPage() {
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="ค้นหาชื่อห้อง หรือ เพื่อน..."
+                  placeholder="ค้นหาชื่อห้อง หรือ สมาชิกในหมู่บ้าน..."
                   className="w-full pl-8 pr-3 py-1.5 rounded-full bg-white/90 border border-slate-200 text-xs outline-none"
                 />
               </div>
             </div>
 
             <div className="flex-1 overflow-y-auto">
-              {filtered.map((r) => {
+              {/* 1. ห้องแชทที่มีอยู่ */}
+              {filteredRooms.map((r) => {
                 const name = r.room_type === 'DIRECT' ? (r.peer_name || 'ผู้ใช้งาน') : r.room_name;
                 const avatar = r.room_type === 'DIRECT' ? r.peer_avatar : r.room_avatar;
                 return (
@@ -114,6 +153,44 @@ export default function ChatPage() {
                   </div>
                 );
               })}
+
+              {/* 2. รายชื่อสมาชิกทั้งหมดในหมู่บ้าน */}
+              {filteredMembers.length > 0 && (
+                <>
+                  <div className="px-3 py-1.5 text-[11px] font-extrabold text-emerald-800 bg-emerald-50/80 border-y border-emerald-100/80 flex items-center justify-between">
+                    <span>สมาชิกในหมู่บ้าน</span>
+                    <span className="text-emerald-600">{filteredMembers.length} คน</span>
+                  </div>
+                  {filteredMembers.map((m) => (
+                    <div
+                      key={m.account_id}
+                      onClick={() => handleStartDirectChat(m.account_id)}
+                      className="bchat-room-item"
+                    >
+                      <div className="w-9 h-9 rounded-full bg-teal-100 text-teal-700 font-bold flex items-center justify-center shrink-0 overflow-hidden border border-white shadow-xs">
+                        {m.avatar_url ? (
+                          <img src={m.avatar_url} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          (m.full_name || 'ส').charAt(0)
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-slate-800 truncate">{m.full_name}</span>
+                          {m.is_headman && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[9px] font-extrabold shrink-0">
+                              ผู้ใหญ่บ้าน
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          {m.house_no ? `บ้านเลขที่ ${m.house_no} • แตะเพื่อแชท` : 'แตะเพื่อเริ่มแชท'}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              )}
             </div>
           </div>
 
@@ -127,7 +204,7 @@ export default function ChatPage() {
             />
           ) : (
             <div className="bchat-main hide-mobile items-center justify-center text-slate-500 text-xs">
-              เลือกห้องแชทหรือกรุ๊ปหมู่บ้านทางซ้ายเพื่อเริ่มคุยได้เลยครับ
+              เลือกห้องแชทหรือสมาชิกในหมู่บ้านทางซ้ายเพื่อเริ่มคุยได้เลยครับ
             </div>
           )}
         </div>
