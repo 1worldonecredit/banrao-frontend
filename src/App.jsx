@@ -58,6 +58,7 @@ import LandingPage from './pages/LandingPage';
 import PwaInstallModal from './components/PwaInstallModal';
 // ด้านบน (ส่วน Import)
 import WaterRequestPage from './pages/WaterRequestPage';
+import ChatPage from './pages/ChatPage';
 
 function App() {
   return (
