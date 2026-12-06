@@ -161,6 +161,15 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
 
           return (
             <div key={m.message_id} className={`bchat-row ${isMe ? 'me' : 'other'}`}>
+              {!isMe && (
+                <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold flex items-center justify-center overflow-hidden shrink-0 border border-white shadow-xs">
+                  {m.sender_avatar ? (
+                    <img src={m.sender_avatar} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    (m.sender_name || 'ส').charAt(0)
+                  )}
+                </div>
+              )}
               <div className="bchat-bubble">
                 {!isMe && room.room_type !== 'DIRECT' && (
                   <div className="bchat-sender-name">{m.sender_name || 'สมาชิก'}</div>
