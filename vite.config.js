@@ -8,6 +8,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       workbox: {
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // ขยายเพดานเป็น 5 MB
         cleanupOutdatedCaches: true, // ลบแคชเวอร์ชันเก่าทิ้งอัตโนมัติ
         skipWaiting: true,           // บังคับใช้เวอร์ชันใหม่ทันทีไม่ต้องรอปิดแอป
         clientsClaim: true,          // ให้หน้าเว็บที่เปิดอยู่รับไฟล์ใหม่ทันที
