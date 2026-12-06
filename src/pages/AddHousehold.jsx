@@ -4,8 +4,11 @@ import { useJsApiLoader, GoogleMap, Marker } from '@react-google-maps/api';
 import { ArrowLeft, Home, Users, UserPlus, Save, Map, Search, CheckCircle, RefreshCcw, BarChart2, ChevronDown, ChevronUp, UserMinus, FileText, Edit2 } from 'lucide-react';
 import TopNavbar from '../components/TopNavbar';
 import BottomNavbar from '../components/BottomNavbar';
+import { GOOGLE_MAPS_API_KEY, GOOGLE_MAPS_LIBRARIES } from '../config/googleMaps';
 
-const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
+
+
+
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 const mapContainerStyle = { width: '100%', height: '350px', borderRadius: '12px' };
 
@@ -28,7 +31,11 @@ const AddHousehold = () => {
   const [isLocating, setIsLocating] = useState(true);
   const [mapStatus, setMapStatus] = useState("กำลังดึงตำแหน่ง...");
   
-  const { isLoaded } = useJsApiLoader({ googleMapsApiKey: GOOGLE_MAPS_API_KEY });
+  const { isLoaded } = useJsApiLoader({
+    id: 'google-map-script',
+    googleMapsApiKey: GOOGLE_MAPS_API_KEY,
+    libraries: GOOGLE_MAPS_LIBRARIES
+});
   const onMapLoad = useCallback((map) => setMapInstance(map), []);
   const onMapUnmount = useCallback(() => setMapInstance(null), []);
 
