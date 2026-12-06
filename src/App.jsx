@@ -98,6 +98,7 @@ function App() {
         <Route path="/orders" element={<Orders />} />
         <Route path="/bookings" element={<Bookings />} />
         <Route path="/jobs" element={<Jobs />} />
+        <Route path="/chat" element={<ChatPage/>} />
 
         {/* 🌟 เส้นทางสำหรับระบบบริหารจัดการชุมชน */}
         <Route path="/menu-management" element={<MenuManagement />} />
