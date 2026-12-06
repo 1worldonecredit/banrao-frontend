@@ -93,7 +93,12 @@ export default function PwaInstallModal() {
     }
   };
 
-  if (isInstalled) return null;
+ if (isInstalled) return null;
+  const userData = JSON.parse(localStorage.getItem('userData') || '{}');
+  const isLoggedIn = Boolean(userData?.account_id);
+  if (isLoggedIn) return null;
+
+
 
   return (
     <>
