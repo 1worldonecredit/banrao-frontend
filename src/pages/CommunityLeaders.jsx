@@ -25,6 +25,7 @@ import {
 import TopNavbar from "../components/TopNavbar";
 import BottomNavbar from "../components/BottomNavbar";
 import { authFetch } from "../utils/authFetch";
+import HeadmanGuideBanner from '../components/HeadmanGuideBanner';
 
 const API_URL = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -1230,7 +1231,8 @@ const CommunityLeaders = () => {
             </button>
           </div>
         </div>
-
+                <HeadmanGuideBanner />
+                
         {/* เฉพาะผู้ใหญ่บ้าน (HEADMAN): เช็กความพร้อม 5 ข้อ (100%) เพื่อปลดล็อก Copy Link เชิญผู้ใหญ่บ้านอื่น */}
         {isHeadman && (
           <div className="bg-white p-5 rounded-2xl shadow-sm mb-6 border border-slate-200">
