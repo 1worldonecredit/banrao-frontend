@@ -3,10 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { useJsApiLoader, GoogleMap, Marker, Circle } from '@react-google-maps/api';
 import {
     MapPin, Save, User, Key, ChevronLeft, Navigation, Home,
-    AlertTriangle, RefreshCcw, Eye, EyeOff, Users, CheckCircle, XCircle, Loader2
+    AlertTriangle, RefreshCcw, Eye, EyeOff, Users, CheckCircle, XCircle, Loader2,
+    Volume2, VolumeX
 } from 'lucide-react';
 import TopNavbar from '../components/TopNavbar';
 import BottomNavbar from '../components/BottomNavbar';
+import useCyrusVoice from '../hooks/useCyrusVoice';
 
 const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
@@ -29,6 +31,11 @@ const RegisterVillage = () => {
     const userData = JSON.parse(localStorage.getItem('userData') || '{}');
     const [isSubmitting, setIsSubmitting] = useState(false);
 
+    // 🔊 ระบบเสียง AI Cyrus (ดึงสคริปต์จากฐานข้อมูล REGISTER_VILLAGE)
+    const { scripts, voiceEnabled, isSpeaking, speak, stop, toggleVoice } = useCyrusVoice('REGISTER_VILLAGE');
+    const [showConfirmModal, setShowConfirmModal] = useState(false);
+    const [welcomed, setWelcomed] = useState(false);
+
     // State แผนที่
     const [mapInstance, setMapInstance] = useState(null);
     const [markerPos, setMarkerPos] = useState(null);
@@ -42,7 +49,6 @@ const RegisterVillage = () => {
     const [referrerPhone, setReferrerPhone] = useState('');
     const [referrerInfo, setReferrerInfo] = useState(null);
     const [isCheckingReferrer, setIsCheckingReferrer] = useState(false);
-
     const [isReferrerLocked, setIsReferrerLocked] = useState(false);
 
     const { isLoaded, loadError } = useJsApiLoader({
@@ -59,6 +65,14 @@ const RegisterVillage = () => {
     });
 
     const [villagesList, setVillagesList] = useState([]);
+
+    // พูดทักทายและแนะนำระบบทันทีเมื่อโหลดหน้าและสคริปต์พร้อม
+    useEffect(() => {
+        if (!welcomed && isLoaded && userLocation && scripts.WELCOME) {
+            setWelcomed(true);
+            speak('WELCOME');
+        }
+    }, [welcomed, isLoaded, userLocation, scripts, speak]);
 
     useEffect(() => {
         if (formData.sub_district) {
@@ -91,7 +105,7 @@ const RegisterVillage = () => {
                     setIsLocating(false);
                     if (isLoaded) reverseGeocode(pos);
                 },
-                (error) => {
+                () => {
                     setLocationStatus('ไม่สามารถดึงตำแหน่งได้ ระบบจะใช้ตำแหน่งเริ่มต้น');
                     setIsLocating(false);
                     const defaultPos = { lat: 13.7649, lng: 100.5383 };
@@ -168,21 +182,23 @@ const RegisterVillage = () => {
     }, [referrerPhone]);
 
     const extractAddressComponents = (components) => {
-        let newAddress = { ...formData };
-        components.forEach(component => {
-            const types = component.types;
-            if (types.includes('sublocality_level_1') || types.includes('locality')) {
-                const name = component.long_name.replace('แขวง', '').replace('ต.', '').trim();
-                if (name !== 'กรุงเทพมหานคร') newAddress.sub_district = name;
-            }
-            if (types.includes('administrative_area_level_2')) {
-                newAddress.district = component.long_name.replace('เขต', '').replace('อ.', '').trim();
-            }
-            if (types.includes('administrative_area_level_1')) {
-                newAddress.province = component.long_name.replace('จ.', '').trim();
-            }
+        setFormData((prev) => {
+            const newAddress = { ...prev };
+            components.forEach(component => {
+                const types = component.types;
+                if (types.includes('sublocality_level_1') || types.includes('locality')) {
+                    const name = component.long_name.replace('แขวง', '').replace('ต.', '').trim();
+                    if (name !== 'กรุงเทพมหานคร') newAddress.sub_district = name;
+                }
+                if (types.includes('administrative_area_level_2')) {
+                    newAddress.district = component.long_name.replace('เขต', '').replace('อ.', '').trim();
+                }
+                if (types.includes('administrative_area_level_1')) {
+                    newAddress.province = component.long_name.replace('จ.', '').trim();
+                }
+            });
+            return newAddress;
         });
-        setFormData(newAddress);
     };
 
     const handleMapClick = (event) => {
@@ -194,6 +210,7 @@ const RegisterVillage = () => {
         if (distance <= 500) {
             setMarkerPos(clickedPos);
             reverseGeocode(clickedPos);
+            speak('MAP_PIN');
         } else {
             alert("❌ กรุณาปักหมุดภายในรัศมี 500 เมตรรอบตัวคุณ (พื้นที่วงกลมสีเขียว)");
         }
@@ -242,7 +259,8 @@ const RegisterVillage = () => {
         setIsCheckingReferrer(false);
     };
 
-    const handleSubmit = async (e) => {
+    // ขั้นตอนที่ 1: ตรวจสอบข้อมูล -> เปิดหน้าต่างยืนยัน + ให้ AI Cyrus อ่านทวนข้อมูล
+    const handleSubmit = (e) => {
         e.preventDefault();
         if (!formData.village_id) return alert("กรุณาเลือกหมู่บ้านจากรายการ");
 
@@ -262,6 +280,21 @@ const RegisterVillage = () => {
         const cleanCitizenId = formData.citizen_id.replace(/-/g, '');
         if (cleanCitizenId && cleanCitizenId.length !== 13) return alert("เลขบัตรประชาชนต้องครบ 13 หลัก");
 
+        setShowConfirmModal(true);
+        speak('CONFIRM_SUBMIT', {
+            first_name: formData.first_name,
+            last_name: formData.last_name,
+            village_name: formData.village_name,
+            village_no: formData.village_no,
+            sub_district: formData.sub_district,
+            district: formData.district,
+            province: formData.province
+        });
+    };
+
+    // ขั้นตอนที่ 2: เมื่อผู้ใช้กด "ถูกต้อง" -> บันทึกข้อมูลจริงแล้วพาไปหน้า Login
+    const confirmAndRegister = async () => {
+        const cleanCitizenId = formData.citizen_id.replace(/-/g, '');
         const ceYear = Number(formData.dob_year) - 543;
         const finalDob = `${ceYear}-${String(formData.dob_month).padStart(2, '0')}-${String(formData.dob_day).padStart(2, '0')}`;
 
@@ -284,12 +317,18 @@ const RegisterVillage = () => {
             const data = await res.json();
 
             if (data.success) {
-                alert('ลงทะเบียนสำเร็จ! เข้าสู่ระบบด้วยเบอร์โทรศัพท์ได้เลยครับ');
-                navigate('/login');
+                setShowConfirmModal(false);
+                if (voiceEnabled && scripts.SUBMIT_SUCCESS) {
+                    speak('SUBMIT_SUCCESS', {}, () => navigate('/login'));
+                    setTimeout(() => navigate('/login'), 4500);
+                } else {
+                    alert('ลงทะเบียนสำเร็จ! เข้าสู่ระบบด้วยเบอร์โทรศัพท์ได้เลยครับ');
+                    navigate('/login');
+                }
             } else {
                 alert('ลงทะเบียนล้มเหลว: ' + data.message);
             }
-        } catch (error) {
+        } catch {
             alert('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
         }
         setIsSubmitting(false);
@@ -299,7 +338,6 @@ const RegisterVillage = () => {
     const registeredCount = villagesList.filter(v => isVillageRegistered(v)).length;
     const unregisteredCount = villagesList.length - registeredCount;
 
-    // สไตล์ Input ธีมกระจกใส
     const inputStyle =
         "w-full p-3 rounded-xl border border-emerald-500/30 bg-white/85 hover:bg-white focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition-all text-slate-800 text-sm shadow-xs";
     const labelStyle = "block text-xs font-bold text-slate-700 mb-1.5";
@@ -322,7 +360,6 @@ const RegisterVillage = () => {
             className="relative flex flex-col min-h-screen overflow-hidden bg-cover bg-center bg-fixed font-['Prompt',sans-serif]"
             style={{ backgroundImage: `url('${BG_IMAGE}')` }}
         >
-            {/* ฟิล์มบางๆ ช่วยให้พื้นหลังละมุนและตัวหนังสืออ่านง่าย */}
             <div className="fixed inset-0 bg-gradient-to-b from-emerald-950/15 via-slate-900/10 to-slate-950/25 pointer-events-none" />
 
             <div className="flex-shrink-0 z-40 sticky top-0 w-full">
@@ -332,19 +369,27 @@ const RegisterVillage = () => {
             <div className="relative z-10 flex-1 overflow-y-auto px-4 pt-[90px] pb-[110px] w-full">
                 <div className="max-w-3xl mx-auto">
 
-                    {/* Header Banner ธีมกระจก */}
+                    {/* Header Banner ธีมกระจก + ปุ่มเปิด-ปิดเสียง AI Cyrus */}
                     <div className="bg-gradient-to-r from-emerald-600/85 via-teal-600/85 to-sky-600/85 backdrop-blur-xl border border-white/45 rounded-3xl p-5 text-white flex items-center gap-4 mb-5 shadow-[0_14px_35px_rgba(6,78,59,0.28)]">
                         <button
                             type="button"
-                            onClick={() => navigate(-1)}
+                            onClick={() => { stop(); navigate(-1); }}
                             className="bg-white/20 p-2.5 rounded-full hover:bg-white/30 border border-white/30 transition-colors active:scale-95"
                         >
                             <ChevronLeft size={22} className="text-white" />
                         </button>
-                        <div>
-                            <h2 className="text-xl font-extrabold m-0 drop-shadow-xs">สร้างข้อมูลหมู่บ้าน และ ผู้ใหญ่บ้าน</h2>
+                        <div className="min-w-0 flex-1">
+                            <h2 className="text-lg sm:text-xl font-extrabold m-0 drop-shadow-xs">สร้างข้อมูลหมู่บ้าน และ ผู้ใหญ่บ้าน</h2>
                             <p className="text-xs sm:text-sm text-emerald-50 m-0 mt-1">สำหรับผู้นำชุมชน เพื่อใช้ล็อกอินเข้าสู่ระบบ Banrao.life</p>
                         </div>
+                        <button
+                            type="button"
+                            onClick={toggleVoice}
+                            className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-white/20 hover:bg-white/30 border border-white/40 text-xs font-bold text-white shrink-0 transition active:scale-95"
+                        >
+                            {voiceEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                            <span className="hidden sm:inline">{isSpeaking ? 'กำลังพูด...' : voiceEnabled ? 'เสียงเปิด' : 'เสียงปิด'}</span>
+                        </button>
                     </div>
 
                     {/* Alert Box ธีมกระจกอำพัน */}
@@ -353,12 +398,12 @@ const RegisterVillage = () => {
                         <div>
                             <strong className="text-amber-900 block text-sm mb-1">โปรดตรวจสอบตำแหน่งที่ตั้งและที่อยู่ให้ถูกต้อง!</strong>
                             <p className="text-xs text-amber-800 m-0 leading-relaxed">
-                                การปักหมุดที่แม่นยำจะช่วยให้ระบบระบุเขตการปกครองของคุณได้อย่างถูกต้อง และ 1 หมู่บ้านลงทะเบียนได้เพียง 1 ครั้งเท่านั้น
+                                การปักหมุดสีแดงที่หลังคาบ้านผู้ใหญ่บ้านอย่างแม่นยำจะช่วยให้ระบบระบุเขตการปกครองของคุณได้อย่างถูกต้อง และ 1 หมู่บ้านลงทะเบียนได้เพียง 1 ครั้งเท่านั้น
                             </p>
                         </div>
                     </div>
 
-                    {/* Main Form Container ธีมกระจกใส (Glassmorphism) */}
+                    {/* Main Form Container */}
                     <div className="bg-white/75 backdrop-blur-2xl p-6 md:p-8 rounded-3xl shadow-[0_24px_60px_rgba(6,78,59,0.2)] border border-white/85">
                         <form onSubmit={handleSubmit} className="flex flex-col gap-6">
 
@@ -392,6 +437,13 @@ const RegisterVillage = () => {
                                                     setFormData(prev => ({
                                                         ...prev, village_id: selected.village_id, village_no: selected.village_no, village_name: selected.village_name
                                                     }));
+                                                    speak('VILLAGE_SELECTED', {
+                                                        village_no: selected.village_no,
+                                                        village_name: selected.village_name,
+                                                        sub_district: formData.sub_district,
+                                                        district: formData.district,
+                                                        province: formData.province
+                                                    });
                                                 } else {
                                                     setFormData(prev => ({ ...prev, village_id: '', village_no: '', village_name: '' }));
                                                 }
@@ -449,12 +501,12 @@ const RegisterVillage = () => {
                                 </div>
                             </div>
 
-                            {/* Section: แผนที่ (ซูมใกล้ขึ้นเป็น 18) */}
+                            {/* Section: แผนที่ */}
                             <div>
                                 <div className="flex items-center justify-between mb-3">
                                     <div className="flex items-center gap-2 text-slate-700">
                                         <Navigation size={16} className="text-sky-600" />
-                                        <span className="font-bold text-xs">เลื่อนหมุดเพื่อปรับพิกัดศูนย์กลางหมู่บ้าน</span>
+                                        <span className="font-bold text-xs">เลื่อนหมุดสีแดงปักที่หลังคาบ้านผู้ใหญ่บ้าน</span>
                                     </div>
                                     <button
                                         type="button"
@@ -493,23 +545,41 @@ const RegisterVillage = () => {
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div className="col-span-full">
                                         <label className={labelStyle}>เบอร์โทรศัพท์ (ใช้เป็น Username สำหรับเข้าระบบ) *</label>
-                                        <input required type="tel" name="phone_number" value={formData.phone_number} onChange={handlePhoneChange} maxLength={10} placeholder="08xxxxxxxx (กรอกเฉพาะตัวเลข 10 หลัก)" className={`${inputStyle} border-sky-400/50 bg-sky-50/60 focus:bg-white`} />
+                                        <input
+                                            required
+                                            type="tel"
+                                            name="phone_number"
+                                            value={formData.phone_number}
+                                            onChange={handlePhoneChange}
+                                            onFocus={() => speak('PHONE_FOCUS')}
+                                            maxLength={10}
+                                            placeholder="08xxxxxxxx (กรอกเฉพาะตัวเลข 10 หลัก)"
+                                            className={`${inputStyle} border-sky-400/50 bg-sky-50/60 focus:bg-white`}
+                                        />
                                     </div>
                                     <div className="col-span-full">
                                         <label className={labelStyle}>เลขบัตรประชาชน (ตัวเลือก)</label>
-                                        <input type="text" value={formData.citizen_id} onChange={formatCitizenId} maxLength={17} placeholder="x-xxxx-xxxxx-xx-x" className={inputStyle} />
+                                        <input
+                                            type="text"
+                                            value={formData.citizen_id}
+                                            onChange={formatCitizenId}
+                                            onFocus={() => speak('CITIZEN_ID_FOCUS')}
+                                            maxLength={17}
+                                            placeholder="x-xxxx-xxxxx-xx-x"
+                                            className={inputStyle}
+                                        />
                                     </div>
                                     <div>
                                         <label className={labelStyle}>ชื่อจริง *</label>
-                                        <input required type="text" name="first_name" onChange={handleChange} className={inputStyle} />
+                                        <input required type="text" name="first_name" value={formData.first_name} onChange={handleChange} className={inputStyle} />
                                     </div>
                                     <div>
                                         <label className={labelStyle}>นามสกุล *</label>
-                                        <input required type="text" name="last_name" onChange={handleChange} className={inputStyle} />
+                                        <input required type="text" name="last_name" value={formData.last_name} onChange={handleChange} className={inputStyle} />
                                     </div>
                                     <div className="col-span-full">
                                         <label className={labelStyle}>ชื่อเรียก / ตำแหน่ง</label>
-                                        <input type="text" name="nickname" onChange={handleChange} placeholder="เช่น ผู้ใหญ่สมชาย" className={inputStyle} />
+                                        <input type="text" name="nickname" value={formData.nickname} onChange={handleChange} placeholder="เช่น ผู้ใหญ่สมชาย" className={inputStyle} />
                                     </div>
                                     <div className="col-span-full">
                                         <label className={labelStyle}>เพศ *</label>
@@ -529,26 +599,14 @@ const RegisterVillage = () => {
                                     <div className="col-span-full p-4 bg-white/60 backdrop-blur-md rounded-2xl border border-white/80 shadow-xs">
                                         <label className={labelStyle}>วันเดือนปีเกิด (แบบไทย) *</label>
                                         <div className="grid grid-cols-3 gap-3 mt-1">
-                                            <select
-                                                required
-                                                name="dob_day"
-                                                value={formData.dob_day}
-                                                onChange={handleChange}
-                                                className={inputStyle}
-                                            >
+                                            <select required name="dob_day" value={formData.dob_day} onChange={handleChange} className={inputStyle}>
                                                 <option value="">- วันที่ -</option>
                                                 {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
                                                     <option key={d} value={d}>{d}</option>
                                                 ))}
                                             </select>
 
-                                            <select
-                                                required
-                                                name="dob_month"
-                                                value={formData.dob_month}
-                                                onChange={handleChange}
-                                                className={inputStyle}
-                                            >
+                                            <select required name="dob_month" value={formData.dob_month} onChange={handleChange} className={inputStyle}>
                                                 <option value="">- เดือน -</option>
                                                 {[
                                                     'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
@@ -558,13 +616,7 @@ const RegisterVillage = () => {
                                                 ))}
                                             </select>
 
-                                            <select
-                                                required
-                                                name="dob_year"
-                                                value={formData.dob_year}
-                                                onChange={handleChange}
-                                                className={inputStyle}
-                                            >
+                                            <select required name="dob_year" value={formData.dob_year} onChange={handleChange} className={inputStyle}>
                                                 <option value="">- พ.ศ. -</option>
                                                 {Array.from({ length: 100 }, (_, i) => (new Date().getFullYear() + 543) - i).map((y) => (
                                                     <option key={y} value={y}>{y}</option>
@@ -680,6 +732,45 @@ const RegisterVillage = () => {
                     </div>
                 </div>
             </div>
+
+            {/* Modal ยืนยันข้อมูล: ถูกต้อง -> บันทึกแล้วไปหน้า Login / แก้ไข -> กลับไปแก้ */}
+            {showConfirmModal && (
+                <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-emerald-100">
+                        <h3 className="text-lg font-extrabold text-emerald-950 mb-2">ยืนยันข้อมูลการลงทะเบียน</h3>
+                        <p className="text-sm text-slate-700 leading-relaxed mb-4">
+                            คุณ <strong>{formData.first_name} {formData.last_name}</strong><br />
+                            ผู้ใหญ่บ้าน <strong>หมู่ที่ {formData.village_no} {formData.village_name}</strong><br />
+                            ต.{formData.sub_district} อ.{formData.district} จ.{formData.province}<br />
+                            เบอร์โทรเข้าสู่ระบบ: <strong>{formData.phone_number}</strong>
+                        </p>
+                        <p className="text-xs font-bold text-amber-700 bg-amber-50 p-3 rounded-xl mb-5">
+                            ข้อมูลข้างต้นถูกต้องใช่หรือไม่ครับ?
+                        </p>
+                        <div className="grid grid-cols-2 gap-3">
+                            <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => {
+                                    setShowConfirmModal(false);
+                                    speak('EDIT_AGAIN');
+                                }}
+                                className="py-3 rounded-2xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm"
+                            >
+                                แก้ไข
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={confirmAndRegister}
+                                className="py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-500 text-white font-extrabold text-sm shadow-lg"
+                            >
+                                {isSubmitting ? 'กำลังบันทึก...' : 'ถูกต้อง (บันทึก)'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             <div className="flex-shrink-0 fixed bottom-0 w-full z-40">
                 <BottomNavbar />
