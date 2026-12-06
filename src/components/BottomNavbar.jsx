@@ -1,41 +1,89 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-// 🌟 เปลี่ยนไอคอนนำเข้าใหม่ เอา Trophy กับ MessageCircle ออก แล้วใส่ Wallet กับ Store แทน
-import { LayoutGrid, Wallet, Users, Store, PlaySquare } from 'lucide-react'; 
+import { LayoutGrid, Wallet, PlaySquare, MessageCircle, Store } from 'lucide-react';
+
+const NAV_ITEMS = [
+  {
+    path: '/dashboard',
+    label: 'หน้าหลัก',
+    icon: LayoutGrid,
+    activeBg: 'from-emerald-500 to-teal-500',
+    activeText: 'text-emerald-700',
+    shadow: 'shadow-emerald-500/35'
+  },
+  {
+    path: '/wallet',
+    label: 'กระเป๋าเงิน',
+    icon: Wallet,
+    activeBg: 'from-sky-500 to-blue-500',
+    activeText: 'text-sky-700',
+    shadow: 'shadow-sky-500/35'
+  },
+  {
+    path: '/media',
+    label: 'วีดีโอ',
+    icon: PlaySquare,
+    activeBg: 'from-rose-500 to-pink-500',
+    activeText: 'text-rose-600',
+    shadow: 'shadow-rose-500/35'
+  },
+  {
+    path: '/chat',
+    label: 'แชท',
+    icon: MessageCircle,
+    activeBg: 'from-teal-500 to-emerald-500',
+    activeText: 'text-teal-700',
+    shadow: 'shadow-teal-500/35'
+  },
+  {
+    path: '/shop',
+    label: 'ร้านค้า',
+    icon: Store,
+    activeBg: 'from-amber-500 to-orange-500',
+    activeText: 'text-amber-700',
+    shadow: 'shadow-amber-500/35'
+  }
+];
 
 const BottomNavbar = () => {
   const location = useLocation();
 
   return (
-    <div className="bottom-navbar">
-      <Link to="/dashboard" className={`nav-item ${location.pathname === '/dashboard' ? 'active' : ''}`}>
-        <LayoutGrid size={22} />
-        <span>หน้าหลัก</span>
-      </Link>
-      
-      {/* 🌟 1. เปลี่ยนจาก ภารกิจ (/mission) เป็น กระเป๋าเงิน (/wallet) */}
-      <Link to="/wallet" className={`nav-item ${location.pathname === '/wallet' ? 'active' : ''}`}>
-        <Wallet size={22} />
-        <span>กระเป๋าเงิน</span>
-      </Link>
+    <nav className="fixed bottom-0 left-0 right-0 z-40 px-2 pb-2 pt-1 pointer-events-none">
+      <div className="max-w-xl mx-auto pointer-events-auto bg-white/75 backdrop-blur-xl border border-white/90 rounded-2xl shadow-[0_8px_32px_rgba(6,78,59,0.16)] px-2 py-1.5 flex items-center justify-around">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const isActive =
+            location.pathname === item.path ||
+            (item.path !== '/dashboard' && location.pathname.startsWith(item.path));
 
-      {/* 🌟 เปลี่ยนจาก /prelogin เป็น / ให้ตรงกับที่ตั้งไว้ใน App.jsx */}
-      <Link to="/media" className={`nav-item ${location.pathname === '/media' ? 'active' : ''}`}>
-        <PlaySquare size={22} />
-        <span>วีดีโอ</span>
-      </Link>
-      
-      <Link to="/team" className={`nav-item ${location.pathname === '/team' ? 'active' : ''}`}>
-        <Users size={22} />
-        <span>ทีม</span>
-      </Link>
-      
-      {/* 🌟 2. เปลี่ยนจาก แชท (/chat) เป็น ร้านค้า (/shop) */}
-      <Link to="/shop" className={`nav-item ${location.pathname === '/shop' ? 'active' : ''}`}>
-        <Store size={22} />
-        <span>ร้านค้า</span>
-      </Link>
-    </div>
+          return (
+            <Link
+              key={item.path}
+              to={item.path}
+              className="flex flex-col items-center justify-center flex-1 py-0.5 gap-0.5 no-underline group transition-all duration-200 active:scale-95"
+            >
+              <div
+                className={`flex items-center justify-center w-10 h-8 rounded-xl transition-all duration-200 ${
+                  isActive
+                    ? `bg-gradient-to-tr ${item.activeBg} text-white shadow-md ${item.shadow} -translate-y-0.5`
+                    : 'text-slate-500 group-hover:bg-white/80 group-hover:text-slate-700'
+                }`}
+              >
+                <Icon size={19} strokeWidth={isActive ? 2.4 : 2} />
+              </div>
+              <span
+                className={`text-[11px] leading-tight transition-colors ${
+                  isActive ? `${item.activeText} font-extrabold` : 'text-slate-500 font-semibold'
+                }`}
+              >
+                {item.label}
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+    </nav>
   );
 };
 
