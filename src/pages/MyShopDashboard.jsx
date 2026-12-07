@@ -26,6 +26,7 @@ import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 import MerchantOrdersTab from "../components/shop/MerchantOrdersTab";
 import ThaiPromoCountdown from "../components/shop/ThaiPromoCountdown";
 import FinancialSummaryPanel from "../components/shop/FinancialSummaryPanel";
+import ThaiDateTimePicker from "../components/shop/ThaiDateTimePicker";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -1294,21 +1295,18 @@ export default function MyShopDashboard() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">เริ่มโปรโมชั่น</label>
-                    <input
-                      type="datetime-local"
+                    <ThaiDateTimePicker
                       value={prodForm.promo_start_at}
-                      onChange={(e) => setProdForm({ ...prodForm, promo_start_at: e.target.value })}
-                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs"
+                      onChange={(val) => setProdForm({ ...prodForm, promo_start_at: val })}
+                      placeholder="เลือกวันเริ่มโปรโมชั่น"
                     />
                   </div>
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">สิ้นสุดโปรโมชั่น *</label>
-                    <input
-                      type="datetime-local"
+                    <ThaiDateTimePicker
                       value={prodForm.promo_end_at}
-                      onChange={(e) => setProdForm({ ...prodForm, promo_end_at: e.target.value })}
-                      className="w-full px-2.5 py-2 rounded-xl border border-rose-300 bg-white text-xs"
-                      required
+                      onChange={(val) => setProdForm({ ...prodForm, promo_end_at: val })}
+                      placeholder="เลือกวันสิ้นสุดโปรโมชั่น"
                     />
                   </div>
                 </div>
