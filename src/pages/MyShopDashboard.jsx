@@ -13,14 +13,20 @@ import {
   CheckCircle2,
   XCircle,
   X,
+  ChevronDown,
+  Search,
+  Scale,
+  Tag,
+  Sparkles,
+  Calculator,
 } from "lucide-react";
 import Layout from "../components/Layout";
 import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 import MerchantOrdersTab from "../components/shop/MerchantOrdersTab";
+import ThaiPromoCountdown from "../components/shop/ThaiPromoCountdown";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
-// ตัวเลือกเวลา 24 ชม. แบบไทย (00:00 น. - 23:30 น.)
 const THAI_TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
   const h = String(Math.floor(i / 2)).padStart(2, "0");
   const m = i % 2 === 0 ? "00" : "30";
@@ -37,17 +43,121 @@ const WEEKDAYS = [
   { id: "SUN", label: "หยุด อา." },
 ];
 
+const PROMO_OPTIONS = [
+  { id: "NONE", label: "ไม่มีโปร" },
+  { id: "BUY_1_GET_1", label: "ซื้อ 1 แถม 1" },
+  { id: "FREE_SHIPPING", label: "ฟรีจัดส่ง" },
+  { id: "MIN_SPEND", label: "ซื้อครบขั้นต่ำ" },
+];
+
+// แปลง ISO String -> ค่าสำหรับ input datetime-local
+function toLocalDateTimeInput(isoStr) {
+  if (!isoStr) return "";
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
+// Bottom Sheet เลือกหมวดหมู่สินค้า (ออกแบบเฉพาะมือถือ ไม่บีบเล็ก/เพี้ยน)
+function MobileBottomSheetSelect({
+  isOpen,
+  onClose,
+  title,
+  options,
+  selectedValue,
+  onSelect,
+}) {
+  const [q, setQ] = useState("");
+  if (!isOpen) return null;
+
+  const filtered = options.filter((o) =>
+    o.name_th.toLowerCase().includes(q.trim().toLowerCase())
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl max-h-[80vh] flex flex-col overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-100">
+          <span className="font-black text-slate-900 text-sm">{title}</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-full bg-slate-100 text-slate-500"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="p-3 border-b border-slate-100">
+          <div className="relative">
+            <Search
+              size={16}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+            <input
+              type="text"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="ค้นหาหมวดหมู่สินค้า..."
+              className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          {filtered.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-400">
+              ไม่พบหมวดหมู่สินค้าที่ค้นหา
+            </div>
+          ) : (
+            filtered.map((opt) => {
+              const active = String(selectedValue) === String(opt.category_id);
+              return (
+                <button
+                  key={opt.category_id}
+                  type="button"
+                  onClick={() => {
+                    onSelect(opt.category_id);
+                    onClose();
+                  }}
+                  className={`w-full text-left px-4 py-3 rounded-xl text-sm font-bold flex items-center justify-between transition ${
+                    active
+                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      : "text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <span>{opt.name_th}</span>
+                  {active && <CheckCircle2 size={18} className="text-emerald-600" />}
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function MyShopDashboard() {
   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
   const accountId = userData.account_id || userData.id || "";
 
-  const [activeTab, setActiveTab] = useState("ORDERS"); // ORDERS | SHOP_INFO | PRODUCTS
+  const [activeTab, setActiveTab] = useState("ORDERS");
   const [pendingCount, setPendingCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [shop, setShop] = useState(null);
   const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
 
-  // ฟอร์มแก้ไขร้านค้า
   const [shopForm, setShopForm] = useState({
     shop_name: "",
     description: "",
@@ -68,10 +178,20 @@ export default function MyShopDashboard() {
 
   // Modal เพิ่ม/แก้ไขสินค้า
   const [showProductModal, setShowProductModal] = useState(false);
+  const [showCategorySheet, setShowCategorySheet] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [prodForm, setProdForm] = useState({
     item_name: "",
+    category_id: "",
+    cost_price: "",
     price: "",
+    marketing_fee: "0",
+    marketing_fee_type: "BAHT",
+    weight_grams: "",
+    promo_type: "NONE",
+    promo_min_spend: "",
+    promo_start_at: "",
+    promo_end_at: "",
     description: "",
     image_url: "",
     image_title: "",
@@ -111,6 +231,20 @@ export default function MyShopDashboard() {
           tax_id: data.shop.tax_id || "",
           branch_name: data.shop.branch_name || "",
         });
+
+        // ดึงหมวดหมู่สินค้าตามประเภทร้าน (shop_type_id)
+        if (data.shop.shop_type_id) {
+          fetch(
+            `${API_BASE}/api/product-categories?shop_type_id=${encodeURIComponent(
+              data.shop.shop_type_id
+            )}`
+          )
+            .then((r) => r.json())
+            .then((cData) => {
+              if (cData.success) setCategories(cData.items || []);
+            })
+            .catch(() => {});
+        }
       }
     } catch (err) {
       console.error("Load my shop error:", err);
@@ -123,7 +257,6 @@ export default function MyShopDashboard() {
     loadMyShop();
   }, [loadMyShop]);
 
-  // อัปโหลดรูปปกร้านใหม่ขึ้น R2 (shops/covers)
   const handleUploadCover = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -139,7 +272,6 @@ export default function MyShopDashboard() {
     }
   };
 
-  // บันทึกการแก้ไขข้อมูลร้าน
   const handleSaveShop = async (e) => {
     e.preventDefault();
     if (!shop) return;
@@ -179,13 +311,21 @@ export default function MyShopDashboard() {
     }
   };
 
-  // เปิด Modal เพิ่มหรือแก้ไขสินค้า
   const openProductModal = (product = null) => {
     setEditingProduct(product);
     if (product) {
       setProdForm({
         item_name: product.item_name || "",
+        category_id: product.category_id || "",
+        cost_price: product.cost_price ?? "",
         price: product.price ?? "",
+        marketing_fee: product.marketing_fee ?? "0",
+        marketing_fee_type: product.marketing_fee_type || "BAHT",
+        weight_grams: product.weight_grams ?? "",
+        promo_type: product.promo_type || "NONE",
+        promo_min_spend: product.promo_min_spend ?? "",
+        promo_start_at: toLocalDateTimeInput(product.promo_start_at),
+        promo_end_at: toLocalDateTimeInput(product.promo_end_at),
         description: product.description || "",
         image_url: product.image_url || "",
         image_title: product.image_title || "",
@@ -197,7 +337,16 @@ export default function MyShopDashboard() {
     } else {
       setProdForm({
         item_name: "",
+        category_id: categories[0]?.category_id || "",
+        cost_price: "",
         price: "",
+        marketing_fee: "0",
+        marketing_fee_type: "BAHT",
+        weight_grams: "",
+        promo_type: "NONE",
+        promo_min_spend: "",
+        promo_start_at: "",
+        promo_end_at: "",
         description: "",
         image_url: "",
         image_title: "",
@@ -210,7 +359,6 @@ export default function MyShopDashboard() {
     setShowProductModal(true);
   };
 
-  // อัปโหลดรูปสินค้าขึ้น R2 (shops/menus)
   const handleUploadProductImg = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -226,10 +374,13 @@ export default function MyShopDashboard() {
     }
   };
 
-  // บันทึกสินค้า (เพิ่มใหม่ / แก้ไข)
   const handleSaveProduct = async (e) => {
     e.preventDefault();
     if (!shop) return;
+    if (prodForm.allow_delivery && (!prodForm.weight_grams || Number(prodForm.weight_grams) <= 0)) {
+      return alert("กรุณาระบุน้ำหนักรวมกล่องส่ง (กรัม) เนื่องจากเปิดบริการจัดส่ง");
+    }
+
     setSavingProd(true);
     try {
       const url = editingProduct
@@ -237,13 +388,30 @@ export default function MyShopDashboard() {
         : `${API_BASE}/api/merchant/shops/${shop.shop_id}/products`;
       const method = editingProduct ? "PUT" : "POST";
 
+      const payload = {
+        owner_account_id: accountId,
+        ...prodForm,
+        category_id: prodForm.category_id ? Number(prodForm.category_id) : null,
+        cost_price: Number(prodForm.cost_price || 0),
+        price: Number(prodForm.price || 0),
+        marketing_fee: Number(prodForm.marketing_fee || 0),
+        weight_grams: prodForm.allow_delivery ? Number(prodForm.weight_grams || 0) : 0,
+        promo_min_spend:
+          prodForm.promo_type === "MIN_SPEND" ? Number(prodForm.promo_min_spend || 0) : 0,
+        promo_start_at:
+          prodForm.promo_type !== "NONE" && prodForm.promo_start_at
+            ? new Date(prodForm.promo_start_at).toISOString()
+            : null,
+        promo_end_at:
+          prodForm.promo_type !== "NONE" && prodForm.promo_end_at
+            ? new Date(prodForm.promo_end_at).toISOString()
+            : null,
+      };
+
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          owner_account_id: accountId,
-          ...prodForm,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
@@ -256,7 +424,6 @@ export default function MyShopDashboard() {
     }
   };
 
-  // เปิด-ปิดการขายสินค้า (Soft Toggle)
   const handleToggleAvailable = async (product) => {
     try {
       await fetch(`${API_BASE}/api/merchant/products/${product.item_id}`, {
@@ -268,15 +435,28 @@ export default function MyShopDashboard() {
         }),
       });
       loadMyShop();
-    } catch (err) {
+    } catch {
       alert("เปลี่ยนสถานะไม่สำเร็จ");
     }
   };
 
+  // คำนวณกำไรสุทธิเรียลไทม์สำหรับเจ้าของร้าน
+  const sellPriceNum = Number(prodForm.price || 0);
+  const costPriceNum = Number(prodForm.cost_price || 0);
+  const rawFeeNum = Number(prodForm.marketing_fee || 0);
+  const feeInBaht =
+    prodForm.marketing_fee_type === "PERCENT"
+      ? (sellPriceNum * rawFeeNum) / 100
+      : rawFeeNum;
+  const netProfit = sellPriceNum - costPriceNum - feeInBaht;
+
+  const selectedCategoryName =
+    categories.find((c) => String(c.category_id) === String(prodForm.category_id))
+      ?.name_th || "แตะเพื่อเลือกหมวดหมู่สินค้า";
+
   return (
     <Layout>
       <div className="max-w-4xl mx-auto px-3 sm:px-5 pt-20 pb-24 space-y-4">
-        {/* หัวข้อหน้า */}
         <div className="bg-gradient-to-r from-emerald-600 to-teal-700 text-white rounded-2xl p-4 shadow-md flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center">
@@ -301,12 +481,11 @@ export default function MyShopDashboard() {
             <Store size={40} className="mx-auto text-slate-300" />
             <div className="font-bold text-slate-700">ยังไม่มีร้านค้าที่ผ่านการอนุมัติ</div>
             <p className="text-xs text-slate-500">
-              กรุณายื่นคำขอเปิดร้านค้าที่หน้า ร้านค้า และรอแอดมินอนุมัติก่อนครับ
+              กรุณายื่นคำขอเปิดร้านค้าที่หน้า ร้านค้า ก่อนครับ
             </p>
           </div>
         ) : (
           <>
-            {/* แท็บเมนูหลัก */}
             <div className="flex gap-2 bg-slate-100 p-1 rounded-xl">
               <button
                 type="button"
@@ -348,7 +527,6 @@ export default function MyShopDashboard() {
               </button>
             </div>
 
-            {/* แท็บ 0: ออเดอร์เข้า (เรียลไทม์ + เสียงเตือน + พิมพ์อัตโนมัติ) */}
             {activeTab === "ORDERS" && (
               <MerchantOrdersTab
                 shop={shop}
@@ -357,13 +535,11 @@ export default function MyShopDashboard() {
               />
             )}
 
-            {/* แท็บ 1: ข้อมูลร้านค้า (แก้ไขร้าน) */}
             {activeTab === "SHOP_INFO" && (
               <form
                 onSubmit={handleSaveShop}
                 className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-xs"
               >
-                {/* รูปปกร้าน */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
                     รูปปกร้านค้า
@@ -412,7 +588,6 @@ export default function MyShopDashboard() {
                     />
                   </div>
 
-                  {/* เวลาเปิด-ปิดแบบไทย (24 ชม.) + วันหยุด */}
                   <div className="sm:col-span-2 p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
                     <div className="font-bold text-slate-800">เวลาทำการและวันหยุด</div>
                     <div className="grid grid-cols-2 gap-3">
@@ -474,7 +649,6 @@ export default function MyShopDashboard() {
                     </div>
                   </div>
 
-                  {/* ข้อมูลภาษีมูลค่าเพิ่ม (VAT 7%) */}
                   <div className="sm:col-span-2 p-3 rounded-xl border border-slate-200 space-y-2.5">
                     <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
                       <input
@@ -536,7 +710,6 @@ export default function MyShopDashboard() {
                   </div>
                 </div>
 
-                {/* รูปแบบบริการของร้าน */}
                 <div className="flex flex-wrap gap-3 pt-1 text-xs">
                   <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer font-bold">
                     <input
@@ -567,7 +740,6 @@ export default function MyShopDashboard() {
               </form>
             )}
 
-            {/* แท็บ 2: จัดการสินค้า / เมนู */}
             {activeTab === "PRODUCTS" && (
               <div className="space-y-3">
                 <div className="flex justify-end">
@@ -598,7 +770,7 @@ export default function MyShopDashboard() {
                           alt={item.item_name}
                           className="w-20 h-20 rounded-xl object-cover border border-slate-200 shrink-0"
                         />
-                        <div className="flex-1 min-w-0 flex flex-col justify-between">
+                        <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
                           <div>
                             <div className="flex items-start justify-between gap-2">
                               <div className="font-extrabold text-slate-900 text-xs truncate">
@@ -608,31 +780,44 @@ export default function MyShopDashboard() {
                                 ฿{Number(item.price).toLocaleString()}
                               </div>
                             </div>
-                            {item.image_title && (
-                              <div className="text-[10px] text-slate-500 truncate">
-                                ภาพ: {item.image_title}
-                              </div>
-                            )}
-                            <div className="flex flex-wrap gap-1 mt-1.5">
-                              {item.allow_dine_in && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[9px] font-bold">
-                                  กินที่ร้าน
+
+                            {/* แสดงต้นทุน / ค่าการตลาด (เฉพาะเจ้าของร้าน) */}
+                            <div className="flex flex-wrap gap-1.5 mt-1 text-[10px]">
+                              {Number(item.cost_price) > 0 && (
+                                <span className="text-slate-500">
+                                  ทุน ฿{Number(item.cost_price).toLocaleString()}
                                 </span>
                               )}
-                              {item.allow_pickup && (
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[9px] font-bold">
-                                  มารับเอง
+                              {Number(item.marketing_fee) > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">
+                                  ค่าคอม{" "}
+                                  {item.marketing_fee_type === "PERCENT"
+                                    ? `${item.marketing_fee}%`
+                                    : `฿${Number(item.marketing_fee).toLocaleString()}`}
                                 </span>
                               )}
-                              {item.allow_delivery && (
-                                <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 text-[9px] font-bold">
-                                  จัดส่งได้
+                              {Number(item.weight_grams) > 0 && (
+                                <span className="text-slate-500">
+                                  • {item.weight_grams} กรัม
                                 </span>
                               )}
                             </div>
+
+                            {/* นาฬิกานับถอยหลังโปรโมชั่นแบบไทย */}
+                            {item.promo_type && item.promo_type !== "NONE" && (
+                              <div className="mt-1.5">
+                                <ThaiPromoCountdown
+                                  promoType={item.promo_type}
+                                  promoMinSpend={item.promo_min_spend}
+                                  promoStartAt={item.promo_start_at}
+                                  promoEndAt={item.promo_end_at}
+                                  compact
+                                />
+                              </div>
+                            )}
                           </div>
 
-                          <div className="flex items-center gap-1.5 pt-2">
+                          <div className="flex items-center gap-1.5 pt-1">
                             <button
                               type="button"
                               onClick={() => openProductModal(item)}
@@ -673,10 +858,10 @@ export default function MyShopDashboard() {
 
       {/* Modal เพิ่ม / แก้ไขสินค้า */}
       {showProductModal && (
-        <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3">
+        <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
           <form
             onSubmit={handleSaveProduct}
-            className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-4 space-y-3 shadow-2xl text-xs"
+            className="bg-white rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto p-4 space-y-3 shadow-2xl text-xs"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <div className="font-black text-slate-900 text-sm">
@@ -717,33 +902,190 @@ export default function MyShopDashboard() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="col-span-2 sm:col-span-1">
-                <label className="block font-bold text-slate-700 mb-1">ชื่อสินค้า *</label>
-                <input
-                  type="text"
-                  value={prodForm.item_name}
-                  onChange={(e) => setProdForm({ ...prodForm, item_name: e.target.value })}
-                  placeholder="เช่น ส้มตำปูปลาร้า"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                  required
-                />
+            {/* ชื่อสินค้า */}
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">ชื่อสินค้า *</label>
+              <input
+                type="text"
+                value={prodForm.item_name}
+                onChange={(e) => setProdForm({ ...prodForm, item_name: e.target.value })}
+                placeholder="เช่น ส้มตำปูปลาร้า, ผักสดแพ็ค"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                required
+              />
+            </div>
+
+            {/* หมวดหมู่สินค้าตามประเภทร้าน (เปิด Bottom Sheet เต็มจอ ไม่บีบเล็กบนมือถือ) */}
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                หมวดหมู่สินค้า (ตามประเภทร้านของคุณ)
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowCategorySheet(true)}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white flex items-center justify-between text-left text-sm font-semibold text-slate-800 hover:border-emerald-500"
+              >
+                <span className="truncate">{selectedCategoryName}</span>
+                <ChevronDown size={16} className="text-slate-400 shrink-0" />
+              </button>
+            </div>
+
+            {/* โซนราคาทุน / ราคาขาย / ค่าการตลาด */}
+            <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2.5">
+              <div className="flex items-center gap-1.5 font-extrabold text-emerald-900">
+                <Calculator size={14} /> ราคาและค่าการตลาด (เห็นเฉพาะร้านค้า)
               </div>
-              <div className="col-span-2 sm:col-span-1">
-                <label className="block font-bold text-slate-700 mb-1">ราคา (บาท) *</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={prodForm.price}
-                  onChange={(e) => setProdForm({ ...prodForm, price: e.target.value })}
-                  placeholder="50"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                  required
-                />
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">ราคาทุน (บาท)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={prodForm.cost_price}
+                    onChange={(e) => setProdForm({ ...prodForm, cost_price: e.target.value })}
+                    placeholder="0"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">ราคาขาย (บาท) *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={prodForm.price}
+                    onChange={(e) => setProdForm({ ...prodForm, price: e.target.value })}
+                    placeholder="50"
+                    className="w-full px-3 py-2 rounded-xl border border-emerald-400 bg-white text-sm font-bold text-emerald-700"
+                    required
+                  />
+                </div>
+              </div>
+
+              {/* ค่าการตลาด (สำหรับนักรีวิวปักตะกร้า 0 - ไม่จำกัด) */}
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  ค่าการตลาดให้นักรีวิวปักตะกร้า (0 = ไม่เปิดปักตะกร้า)
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={prodForm.marketing_fee}
+                    onChange={(e) => setProdForm({ ...prodForm, marketing_fee: e.target.value })}
+                    placeholder="0"
+                    className="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                  />
+                  <div className="flex rounded-xl border border-slate-300 overflow-hidden bg-white shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setProdForm({ ...prodForm, marketing_fee_type: "BAHT" })}
+                      className={`px-3 py-2 text-xs font-bold ${
+                        prodForm.marketing_fee_type === "BAHT"
+                          ? "bg-amber-500 text-white"
+                          : "text-slate-600"
+                      }`}
+                    >
+                      บาท
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProdForm({ ...prodForm, marketing_fee_type: "PERCENT" })}
+                      className={`px-3 py-2 text-xs font-bold ${
+                        prodForm.marketing_fee_type === "PERCENT"
+                          ? "bg-amber-500 text-white"
+                          : "text-slate-600"
+                      }`}
+                    >
+                      %
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* สรุปกำไรสุทธิเรียลไทม์ */}
+              <div className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-white border border-emerald-200 text-[11px]">
+                <span className="text-slate-600 font-bold">กำไรสุทธิต่อชิ้น (หลังหักทุน+ค่าคอม):</span>
+                <span
+                  className={`font-black text-sm ${
+                    netProfit >= 0 ? "text-emerald-700" : "text-rose-600"
+                  }`}
+                >
+                  ฿{netProfit.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                </span>
               </div>
             </div>
 
+            {/* โซนโปรโมชั่น + เวลานับถอยหลังแบบไทย */}
+            <div className="p-3 rounded-xl bg-rose-50/60 border border-rose-200 space-y-2.5">
+              <div className="flex items-center gap-1.5 font-extrabold text-rose-900">
+                <Tag size={14} /> โปรโมชั่นและเวลานับถอยหลัง
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {PROMO_OPTIONS.map((p) => {
+                  const active = prodForm.promo_type === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setProdForm({ ...prodForm, promo_type: p.id })}
+                      className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition ${
+                        active
+                          ? "bg-rose-600 text-white border-rose-600 shadow-xs"
+                          : "bg-white text-slate-600 border-slate-300"
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {prodForm.promo_type === "MIN_SPEND" && (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    ยอดซื้อขั้นต่ำ (บาท)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={prodForm.promo_min_spend}
+                    onChange={(e) => setProdForm({ ...prodForm, promo_min_spend: e.target.value })}
+                    placeholder="เช่น 200"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                  />
+                </div>
+              )}
+
+              {prodForm.promo_type !== "NONE" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">เริ่มโปรโมชั่น</label>
+                    <input
+                      type="datetime-local"
+                      value={prodForm.promo_start_at}
+                      onChange={(e) => setProdForm({ ...prodForm, promo_start_at: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">สิ้นสุดโปรโมชั่น *</label>
+                    <input
+                      type="datetime-local"
+                      value={prodForm.promo_end_at}
+                      onChange={(e) => setProdForm({ ...prodForm, promo_end_at: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-rose-300 bg-white text-xs"
+                      required
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* รายละเอียดสินค้า */}
             <div>
               <label className="block font-bold text-slate-700 mb-1">รายละเอียดสินค้า</label>
               <textarea
@@ -755,33 +1097,9 @@ export default function MyShopDashboard() {
               />
             </div>
 
-            {/* ชื่อภาพ + คำอธิบายภาพ */}
-            <div className="grid grid-cols-1 gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">ชื่อภาพ</label>
-                <input
-                  type="text"
-                  value={prodForm.image_title}
-                  onChange={(e) => setProdForm({ ...prodForm, image_title: e.target.value })}
-                  placeholder="เช่น ภาพสินค้าจริงจานใหญ่"
-                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">คำอธิบายภาพ</label>
-                <input
-                  type="text"
-                  value={prodForm.image_description}
-                  onChange={(e) => setProdForm({ ...prodForm, image_description: e.target.value })}
-                  placeholder="อธิบายเพิ่มเติมเกี่ยวกับรูปภาพนี้"
-                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white"
-                />
-              </div>
-            </div>
-
-            {/* ตัวเลือกรูปแบบการรับสินค้า */}
-            <div>
-              <label className="block font-bold text-slate-700 mb-1.5">
+            {/* ตัวเลือกรูปแบบการรับสินค้า + น้ำหนักรวมกล่องส่ง */}
+            <div className="space-y-2">
+              <label className="block font-bold text-slate-700">
                 ตัวเลือกการรับสินค้าสำหรับลูกค้า
               </label>
               <div className="grid grid-cols-3 gap-2">
@@ -813,12 +1131,29 @@ export default function MyShopDashboard() {
                   <span className="text-[10px] font-bold">จัดส่งได้</span>
                 </label>
               </div>
+
+              {prodForm.allow_delivery && (
+                <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200">
+                  <label className="flex items-center gap-1 font-bold text-sky-900 mb-1">
+                    <Scale size={13} /> น้ำหนักรวมกล่องส่ง (กรัม) *
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={prodForm.weight_grams}
+                    onChange={(e) => setProdForm({ ...prodForm, weight_grams: e.target.value })}
+                    placeholder="เช่น 500 (ครึ่งกิโลกรัม)"
+                    className="w-full px-3 py-2 rounded-xl border border-sky-300 bg-white text-sm"
+                    required
+                  />
+                </div>
+              )}
             </div>
 
             <button
               type="submit"
               disabled={savingProd}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-extrabold flex items-center justify-center gap-1.5 hover:bg-emerald-700"
+              className="w-full py-3 rounded-xl bg-emerald-600 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 hover:bg-emerald-700"
             >
               {savingProd && <Loader2 size={15} className="animate-spin" />}
               {editingProduct ? "บันทึกการแก้ไข" : "เพิ่มสินค้าลงร้าน"}
@@ -826,6 +1161,16 @@ export default function MyShopDashboard() {
           </form>
         </div>
       )}
+
+      {/* Bottom Sheet เลือกหมวดหมู่สินค้า */}
+      <MobileBottomSheetSelect
+        isOpen={showCategorySheet}
+        onClose={() => setShowCategorySheet(false)}
+        title="เลือกหมวดหมู่สินค้า"
+        options={categories}
+        selectedValue={prodForm.category_id}
+        onSelect={(catId) => setProdForm((prev) => ({ ...prev, category_id: catId }))}
+      />
     </Layout>
   );
 }
