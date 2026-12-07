@@ -2,6 +2,7 @@ import React from 'react';
 import { Outlet } from 'react-router-dom'; // นำเข้า Outlet จาก React Router
 import TopNavbar from './TopNavbar';
 import BottomNavbar from './BottomNavbar';
+import FloatingOrderNotifier from "./shop/FloatingOrderNotifier";
 
 const Layout = ({ children }) => {
   return (
@@ -25,6 +26,7 @@ const Layout = ({ children }) => {
       <div style={{ flexShrink: 0, zIndex: 50 }}>
         <BottomNavbar /> 
       </div>
+      <FloatingOrderNotifier/>
       
     </div>
   );
