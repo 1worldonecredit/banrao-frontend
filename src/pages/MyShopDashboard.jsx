@@ -19,11 +19,13 @@ import {
   Tag,
   Sparkles,
   Calculator,
+  TrendingUp,
 } from "lucide-react";
 import Layout from "../components/Layout";
 import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 import MerchantOrdersTab from "../components/shop/MerchantOrdersTab";
 import ThaiPromoCountdown from "../components/shop/ThaiPromoCountdown";
+import FinancialSummaryPanel from "../components/shop/FinancialSummaryPanel";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -525,7 +527,21 @@ export default function MyShopDashboard() {
               >
                 <Package size={15} /> สินค้า / เมนู ({products.length})
               </button>
+
+               <button
+                 type="button"
+                onClick={() => setActiveTab("SUMMARY")}
+                className={`flex-1 py-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+                  activeTab === "SUMMARY"
+                    ? "bg-white text-emerald-700 shadow-sm"
+                    : "text-slate-500"
+                }`}
+              >
+                <TrendingUp size={15} /> สรุปรายได้
+              </button>
             </div>
+
+               
 
             {activeTab === "ORDERS" && (
               <MerchantOrdersTab
@@ -738,6 +754,220 @@ export default function MyShopDashboard() {
                   บันทึกข้อมูลร้านค้า
                 </button>
               </form>
+            )}
+
+            {activeTab === "SHOP_INFO" && (
+              <form
+                onSubmit={handleSaveShop}
+                className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-xs"
+              >
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    รูปปกร้านค้า
+                  </label>
+                  <div className="relative h-44 rounded-xl overflow-hidden bg-slate-100 border border-slate-200">
+                    <img
+                      src={shopForm.cover_image_url || "https://placehold.co/800x400?text=Shop+Cover"}
+                      alt="Cover"
+                      className="w-full h-full object-cover"
+                    />
+                    <label className="absolute bottom-2.5 right-2.5 px-3 py-1.5 rounded-xl bg-slate-900/80 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-slate-900">
+                      {uploadingCover ? (
+                        <Loader2 size={14} className="animate-spin" />
+                      ) : (
+                        <Upload size={14} />
+                      )}
+                      เปลี่ยนรูปปก
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleUploadCover}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">ชื่อร้านค้า *</label>
+                    <input
+                      type="text"
+                      value={shopForm.shop_name}
+                      onChange={(e) => setShopForm({ ...shopForm, shop_name: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">เบอร์โทรร้าน</label>
+                    <input
+                      type="text"
+                      value={shopForm.phone}
+                      onChange={(e) => setShopForm({ ...shopForm, phone: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2 p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
+                    <div className="font-bold text-slate-800">เวลาทำการและวันหยุด</div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-bold text-slate-600 mb-1">เวลาเปิด</label>
+                        <select
+                          value={shopForm.open_time}
+                          onChange={(e) => setShopForm({ ...shopForm, open_time: e.target.value })}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"
+                        >
+                          {THAI_TIME_OPTIONS.map((t) => (
+                            <option key={t} value={t}>
+                              {t} น.
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 mb-1">เวลาปิด</label>
+                        <select
+                          value={shopForm.close_time}
+                          onChange={(e) => setShopForm({ ...shopForm, close_time: e.target.value })}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"
+                        >
+                          {THAI_TIME_OPTIONS.map((t) => (
+                            <option key={t} value={t}>
+                              {t} น.
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {WEEKDAYS.map((day) => {
+                        const isClosed = shopForm.closed_days.includes(day.id);
+                        return (
+                          <button
+                            key={day.id}
+                            type="button"
+                            onClick={() =>
+                              setShopForm((prev) => ({
+                                ...prev,
+                                closed_days: isClosed
+                                  ? prev.closed_days.filter((d) => d !== day.id)
+                                  : [...prev.closed_days, day.id],
+                              }))
+                            }
+                            className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition ${
+                              isClosed
+                                ? "bg-rose-600 text-white border-rose-600"
+                                : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100"
+                            }`}
+                          >
+                            {day.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-2 p-3 rounded-xl border border-slate-200 space-y-2.5">
+                    <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={shopForm.vat_registered}
+                        onChange={(e) =>
+                          setShopForm({ ...shopForm, vat_registered: e.target.checked })
+                        }
+                      />
+                      จดทะเบียนภาษีมูลค่าเพิ่ม (ออกใบกำกับภาษี VAT 7%)
+                    </label>
+                    {shopForm.vat_registered && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                        <div>
+                          <label className="block font-bold text-slate-600 mb-1">
+                            เลขประจำตัวผู้เสียภาษี
+                          </label>
+                          <input
+                            type="text"
+                            value={shopForm.tax_id}
+                            onChange={(e) => setShopForm({ ...shopForm, tax_id: e.target.value })}
+                            placeholder="13 หลัก"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-600 mb-1">ชื่อสาขา</label>
+                          <input
+                            type="text"
+                            value={shopForm.branch_name}
+                            onChange={(e) =>
+                              setShopForm({ ...shopForm, branch_name: e.target.value })
+                            }
+                            placeholder="สำนักงานใหญ่"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block font-bold text-slate-700 mb-1">คำอธิบายร้าน</label>
+                    <textarea
+                      rows={2}
+                      value={shopForm.description}
+                      onChange={(e) => setShopForm({ ...shopForm, description: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block font-bold text-slate-700 mb-1">ที่อยู่ร้านค้า</label>
+                    <input
+                      type="text"
+                      value={shopForm.address}
+                      onChange={(e) => setShopForm({ ...shopForm, address: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-3 pt-1 text-xs">
+                  <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer font-bold">
+                    <input
+                      type="checkbox"
+                      checked={shopForm.has_dine_in}
+                      onChange={(e) => setShopForm({ ...shopForm, has_dine_in: e.target.checked })}
+                    />
+                    <Utensils size={14} className="text-amber-600" /> มีที่นั่งทานที่ร้าน
+                  </label>
+                  <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer font-bold">
+                    <input
+                      type="checkbox"
+                      checked={shopForm.has_delivery}
+                      onChange={(e) => setShopForm({ ...shopForm, has_delivery: e.target.checked })}
+                    />
+                    <Bike size={14} className="text-sky-600" /> มีบริการจัดส่ง
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingShop}
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-emerald-700"
+                >
+                  {savingShop ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                  บันทึกข้อมูลร้านค้า
+                </button>
+              </form>
+            )}
+
+            {/* แท็บสรุปรายได้: ทุน-กำไร แยกสั่งตรง vs ผ่านรีวิว / ส่งสำเร็จ vs ส่งคืน */}
+            {activeTab === "SUMMARY" && (
+              <FinancialSummaryPanel
+                mode="MERCHANT"
+                shopId={shop.shop_id}
+                accountId={accountId}
+              />
             )}
 
             {activeTab === "PRODUCTS" && (
