@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import {
   Store,
   X,
@@ -9,8 +9,10 @@ import {
   Clock,
   UserCheck,
 } from "lucide-react";
+import { uploadToR2, compressImageToBlob } from "../../utils/uploadToR2";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
+const GMAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "";
 
 const DAYS_OF_WEEK = [
   { id: "mon", label: "จ." },
@@ -21,13 +23,102 @@ const DAYS_OF_WEEK = [
   { id: "sat", label: "ส." },
   { id: "sun", label: "อา." },
 ];
-import { uploadToR2, compressImageToBlob } from '../../utils/uploadToR2';
 
 const TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
   const h = String(Math.floor(i / 2)).padStart(2, "0");
   const m = i % 2 === 0 ? "00" : "30";
   return `${h}:${m}`;
 });
+
+// คอมโพเนนต์แผนที่ดาวเทียมแบบลากหมุดและคลิกปักหมุดได้
+function DraggablePinMap({ lat, lng, onChange }) {
+  const mapDivRef = useRef(null);
+  const mapRef = useRef(null);
+  const markerRef = useRef(null);
+  const [mapReady, setMapReady] = useState(Boolean(window.google?.maps));
+
+  // โหลด Google Maps JS API อัตโนมัติถ้ายังไม่ได้โหลด
+  useEffect(() => {
+    if (window.google?.maps) {
+      setMapReady(true);
+      return;
+    }
+    if (!GMAPS_KEY) return;
+    const scriptId = "banrao-gmaps-script";
+    if (!document.getElementById(scriptId)) {
+      const s = document.createElement("script");
+      s.id = scriptId;
+      s.src = `https://maps.googleapis.com/maps/api/js?key=${GMAPS_KEY}&language=th`;
+      s.async = true;
+      s.onload = () => setMapReady(true);
+      document.head.appendChild(s);
+    } else {
+      const timer = setInterval(() => {
+        if (window.google?.maps) {
+          setMapReady(true);
+          clearInterval(timer);
+        }
+      }, 300);
+      return () => clearInterval(timer);
+    }
+  }, []);
+
+  // สร้างแผนที่และหมุดที่ลากได้
+  useEffect(() => {
+    if (!mapReady || !mapDivRef.current) return;
+    const numLat = Number(lat) || 16.263706;
+    const numLng = Number(lng) || 101.097023;
+    const pos = { lat: numLat, lng: numLng };
+
+    if (!mapRef.current) {
+      const map = new window.google.maps.Map(mapDivRef.current, {
+        center: pos,
+        zoom: 18,
+        mapTypeId: "hybrid",
+        streetViewControl: false,
+        fullscreenControl: true,
+      });
+
+      const marker = new window.google.maps.Marker({
+        position: pos,
+        map,
+        draggable: true,
+        title: "ลากหมุดไปยังตำแหน่งร้านค้า",
+      });
+
+      // ลากหมุดแล้วอัปเดตพิกัด
+      marker.addListener("dragend", (e) => {
+        onChange(e.latLng.lat().toFixed(6), e.latLng.lng().toFixed(6));
+      });
+
+      // คลิกบนแผนที่เพื่อย้ายหมุดมาจุดนั้นทันที
+      map.addListener("click", (e) => {
+        marker.setPosition(e.latLng);
+        onChange(e.latLng.lat().toFixed(6), e.latLng.lng().toFixed(6));
+      });
+
+      mapRef.current = map;
+      markerRef.current = marker;
+    } else {
+      markerRef.current?.setPosition(pos);
+      mapRef.current?.panTo(pos);
+    }
+  }, [mapReady, lat, lng]);
+
+  // ถ้าไม่มี API Key ให้ fallback เป็น iframe (ยังพิมพ์/วางพิกัดด้านบนได้)
+  if (!mapReady) {
+    return (
+      <iframe
+        title="Shop Pin Preview"
+        src={`https://maps.google.com/maps?q=${lat},${lng}&t=h&z=18&output=embed`}
+        className="w-full h-44 border-0"
+        loading="lazy"
+      />
+    );
+  }
+
+  return <div ref={mapDivRef} className="w-full h-52" />;
+}
 
 export default function ShopApplyModal({
   isOpen,
@@ -112,6 +203,16 @@ export default function ShopApplyModal({
     );
   };
 
+  // รองรับการวางพิกัดแบบ "16.263706, 101.097023" ในช่อง Lat แล้วแยกให้อัตโนมัติ
+  const handleLatInput = (val) => {
+    if (val.includes(",")) {
+      const [a, b] = val.split(",").map((s) => s.trim());
+      setForm((prev) => ({ ...prev, lat: a || "", lng: b || prev.lng }));
+    } else {
+      setForm((prev) => ({ ...prev, lat: val.trim() }));
+    }
+  };
+
   const handleGetLocation = () => {
     if (!navigator.geolocation)
       return setError("เบราว์เซอร์นี้ไม่รองรับการดึงพิกัด GPS");
@@ -121,11 +222,8 @@ export default function ShopApplyModal({
       async (pos) => {
         const lat = pos.coords.latitude.toFixed(6);
         const lng = pos.coords.longitude.toFixed(6);
-
-        // อัปเดตพิกัดก่อนทันที
         setForm((prev) => ({ ...prev, lat, lng }));
 
-        // แปลงพิกัดเป็นชื่อที่อยู่ภาษาไทยอัตโนมัติ (Reverse Geocoding)
         try {
           const geoRes = await fetch(
             `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=th`,
@@ -148,7 +246,6 @@ export default function ShopApplyModal({
                 ? cleanParts.join(" ")
                 : geoData.display_name;
 
-            // เติมลงช่อง "ที่อยู่ร้านใหม่" อัตโนมัติ (และแก้ไขเพิ่มเติมได้)
             setForm((prev) => ({
               ...prev,
               lat,
@@ -157,14 +254,13 @@ export default function ShopApplyModal({
             }));
           }
         } catch {
-          // ถ้าแปลงที่อยู่ไม่สำเร็จ ยังคงใช้พิกัดที่ดึงมาได้ปกติ
         } finally {
           setLocating(false);
         }
       },
       () => {
         setError(
-          "ไม่สามารถดึงพิกัดได้ กรุณาเปิดอนุญาตตำแหน่ง (Location) ณ ที่ตั้งร้านค้าของคุณ",
+          "ไม่สามารถดึงพิกัดได้ สามารถพิมพ์พิกัดหรือลากหมุดบนแผนที่เองได้ครับ",
         );
         setLocating(false);
       },
@@ -180,7 +276,7 @@ export default function ShopApplyModal({
     if (!form.shop_name.trim()) return setError("กรุณากรอกชื่อร้านค้า");
     if (!form.shop_type_id) return setError("กรุณาเลือกประเภทร้านค้า");
     if (!form.lat || !form.lng)
-      return setError("กรุณากดดึงพิกัด GPS ณ ที่ตั้งร้านค้าจริงก่อนส่งคำขอ");
+      return setError("กรุณาระบุหรือปักหมุดพิกัด GPS ณ ที่ตั้งร้านค้าก่อนส่งคำขอ");
     if (!form.use_registered_address && !form.new_address.trim()) {
       return setError("กรุณากรอกที่อยู่ร้านค้าใหม่");
     }
@@ -188,20 +284,31 @@ export default function ShopApplyModal({
     setSubmitting(true);
     try {
       let coverImageUrl = null;
-            if (coverFile) {
-                const compressedCover = await compressImageToBlob(coverFile, { maxSide: 1200, quality: 0.8 });
-                coverImageUrl = await uploadToR2(compressedCover, 'shops/covers', 'shop-cover');
-            }
+      if (coverFile) {
+        const compressedCover = await compressImageToBlob(coverFile, {
+          maxSide: 1200,
+          quality: 0.8,
+        });
+        coverImageUrl = await uploadToR2(
+          compressedCover,
+          "shops/covers",
+          "shop-cover",
+        );
+      }
 
-            const galleryUrls = [];
-            for (const gf of galleryFiles) {
-                const compressedGallery = await compressImageToBlob(gf, { maxSide: 1200, quality: 0.78 });
-                const gUrl = await uploadToR2(compressedGallery, 'shops/gallery', 'shop-gallery');
-                if (gUrl) {
-                    galleryUrls.push(gUrl);
-                }
-            }
-
+      const galleryUrls = [];
+      for (const gf of galleryFiles) {
+        const compressedGallery = await compressImageToBlob(gf, {
+          maxSide: 1200,
+          quality: 0.78,
+        });
+        const gUrl = await uploadToR2(
+          compressedGallery,
+          "shops/gallery",
+          "shop-gallery",
+        );
+        if (gUrl) galleryUrls.push(gUrl);
+      }
 
       const res = await fetch(`${API_BASE}/api/shops/apply`, {
         method: "POST",
@@ -269,7 +376,7 @@ export default function ShopApplyModal({
             </div>
           )}
 
-          {/* ข้อมูลเจ้าของร้านจากระบบ (อ่านอย่างเดียว ห้ามแก้) */}
+          {/* ข้อมูลเจ้าของร้านจากระบบ */}
           <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 flex items-center gap-3">
             <img
               src={
@@ -298,7 +405,7 @@ export default function ShopApplyModal({
             </div>
           </div>
 
-          {/* รูปปกร้าน (อัปโหลดขึ้น R2) */}
+          {/* รูปปกร้าน */}
           <div>
             <label className="block font-bold text-slate-700 mb-1">
               รูปปกร้านค้า (เก็บที่ Cloudflare R2)
@@ -374,7 +481,7 @@ export default function ShopApplyModal({
             </select>
           </div>
 
-          {/* เลือกที่อยู่: ใช้ที่อยู่เดิม (ห้ามแก้) หรือ เพิ่มที่อยู่ใหม่ */}
+          {/* ที่ตั้งร้านค้า */}
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2">
             <div className="font-bold text-slate-700">
               ที่ตั้งร้านค้า (ใช้แสดงบนใบเสร็จและแผนที่)
@@ -417,7 +524,7 @@ export default function ShopApplyModal({
             )}
           </div>
 
-          {/* บังคับพิกัด GPS ณ ที่ตั้งร้านจริง */}
+          {/* พิกัด GPS ณ ที่ตั้งร้านจริง (พิมพ์/วาง/ลากหมุด/คลิกย้ายได้) */}
           <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-bold text-amber-900">
@@ -439,33 +546,54 @@ export default function ShopApplyModal({
                 </span>
               </button>
             </div>
+
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="text"
-                readOnly
-                placeholder="ละติจูด (Lat)"
+                placeholder="ละติจูด (หรือวาง Lat, Lng)"
                 value={form.lat}
-                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-[11px] text-slate-600"
+                onChange={(e) => handleLatInput(e.target.value)}
+                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-[11px] text-slate-800 focus:outline-none focus:border-emerald-500"
               />
               <input
                 type="text"
-                readOnly
                 placeholder="ลองจิจูด (Lng)"
                 value={form.lng}
-                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-[11px] text-slate-600"
+                onChange={(e) =>
+                  setForm({ ...form, lng: e.target.value.trim() })
+                }
+                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-[11px] text-slate-800 focus:outline-none focus:border-emerald-500"
               />
             </div>
 
-            {form.lat && form.lng && (
+            <div className="text-[10px] text-amber-800">
+              💡 แตะบนแผนที่หรือลากหมุดสีแดงเพื่อย้ายจุดได้ หรือก๊อปปี้พิกัดจาก Google Maps มาวางในช่องละติจูดได้เลย
+            </div>
+
+            {form.lat && form.lng ? (
               <div className="rounded-lg overflow-hidden border border-amber-300 bg-white">
-                <iframe
-                  title="Shop Pin Preview"
-                  //src={`https://maps.google.com/maps?q=${form.lat},${form.lng}&z=16&output=embed`} แผนที่ถนน อันล่าเป็นแผนที่ดาวเทียมเห็นหลังคาบ้าน
-                  src={`https://maps.google.com/maps?q=${form.lat},${form.lng}&t=h&z=18&output=embed`}
-                  className="w-full h-36 border-0"
-                  loading="lazy"
+                <DraggablePinMap
+                  lat={form.lat}
+                  lng={form.lng}
+                  onChange={(newLat, newLng) =>
+                    setForm((prev) => ({ ...prev, lat: newLat, lng: newLng }))
+                  }
                 />
               </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    lat: "16.263706",
+                    lng: "101.097023",
+                  }))
+                }
+                className="w-full py-2 rounded-lg border border-dashed border-amber-400 bg-white text-amber-800 font-bold text-[11px] hover:bg-amber-100/50"
+              >
+                เปิดแผนที่เพื่อเลื่อนปักหมุดเอง
+              </button>
             )}
           </div>
 
