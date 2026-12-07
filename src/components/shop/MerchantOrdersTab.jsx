@@ -23,6 +23,7 @@ import {
   Warehouse,
 } from "lucide-react";
 import { compressImageToBlob, uploadToR2 } from "../../utils/uploadToR2";
+import ThaiSalesReceiptModal from "../ThaiSalesReceiptModal";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -170,6 +171,9 @@ export default function MerchantOrdersTab({ shop, accountId, onPendingCountChang
   const [uploadingKey, setUploadingKey] = useState("");
   const [busyOrderId, setBusyOrderId] = useState("");
   const [printOrder, setPrintOrder] = useState(null);
+
+
+  const [receiptOrderId, setReceiptOrderId] = useState(null);
 
   const loadOrders = useCallback(
     async (silent = false) => {
@@ -717,20 +721,43 @@ export default function MerchantOrdersTab({ shop, accountId, onPendingCountChang
                     </div>
                   )}
 
-                  {order.status === "READY_FOR_PICKUP" && (
-                    <div className="flex items-center justify-between bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
-                      <span className="font-bold text-emerald-800">
-                        ส่งเข้ากระดานรับงานแล้ว รอไรเดอร์มารับสินค้า
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setPrintOrder(order)}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold flex items-center gap-1"
-                      >
-                        <QrCode size={13} /> ดู QR / พิมพ์ใบปะหน้า
-                      </button>
-                    </div>
-                  )}
+
+                    {order.status === "READY_FOR_PICKUP" && (
+  <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
+    <span className="font-bold text-emerald-800">
+      ส่งเข้ากระดานรับงานแล้ว รอไรเดอร์มารับสินค้า
+    </span>
+    <div className="flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() => setReceiptOrderId(order.order_id)}
+        className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1"
+      >
+        🖨️ พิมพ์บิลขาย
+      </button>
+      <button
+        type="button"
+        onClick={() => setPrintOrder(order)}
+        className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold flex items-center gap-1"
+      >
+        <QrCode size={13} /> ดู QR / พิมพ์ใบปะหน้า
+      </button>
+    </div>
+  </div>
+)}
+
+{order.status === "COMPLETED" && (
+  <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+    <span className="font-bold text-slate-700">ส่งมอบสำเร็จแล้ว</span>
+    <button
+      type="button"
+      onClick={() => setReceiptOrderId(order.order_id)}
+      className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1"
+    >
+      🖨️ พิมพ์บิลขายย้อนหลัง
+    </button>
+  </div>
+)}
 
                   {order.status === "REJECTED" && order.reject_reason && (
                     <div className="text-[11px] text-rose-700 bg-rose-50 p-2 rounded-lg font-bold">
@@ -742,6 +769,15 @@ export default function MerchantOrdersTab({ shop, accountId, onPendingCountChang
             );
           })}
         </div>
+      )}
+
+      {/* Modal พิมพ์บิลขายเต็มรูปแบบ */}
+      {receiptOrderId && (
+        <ThaiSalesReceiptModal
+          shopId={shop.shop_id}
+          orderId={receiptOrderId}
+          onClose={() => setReceiptOrderId(null)}
+        />
       )}
 
       {/* Modal ระบุเหตุผลไม่รับออเดอร์ */}
