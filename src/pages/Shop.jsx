@@ -7,7 +7,6 @@ import {
   Flame,
   Sparkles,
   Tag,
-  SlidersHorizontal,
   ShoppingBag,
   Star,
   X,
@@ -46,9 +45,8 @@ const BENTO_GRADIENTS = [
 ];
 
 export default function Shop() {
-
   const [showMyOrders, setShowMyOrders] = useState(false);
-const [activeOrderCount, setActiveOrderCount] = useState(0);
+  const [activeOrderCount, setActiveOrderCount] = useState(0);
   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
   const accountId = userData.account_id || userData.id || "";
 
@@ -65,15 +63,34 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [todayKeywords, setTodayKeywords] = useState([]);
 
-  // ข่าวส่วนลด & โฆษณาเด้งแทรก (ตั้งค่าจากหลังบ้านแอดมิน / ร้านที่จ่ายเงิน)
+  // ข่าวส่วนลด & โฆษณาเด้งแทรก
   const [heroBanners, setHeroBanners] = useState([]);
   const [bannerIdx, setBannerIdx] = useState(0);
   const [popupAd, setPopupAd] = useState(null);
   const [popupCountdown, setPopupCountdown] = useState(0);
 
-  // รายการสินค้า + สลับการ์ดอัตโนมัติแบบมีหลักการ (ไม่แสดงนิ่งๆ)
+  // รายการสินค้า + สลับการ์ดอัตโนมัติ
   const [products, setProducts] = useState([]);
   const [pulseTick, setPulseTick] = useState(0);
+
+  // พิกัดพื้นที่และร้านค้า
+  const [userCoords, setUserCoords] = useState(() => {
+    try {
+      const cached = JSON.parse(
+        localStorage.getItem("lastUserCoords") || "null",
+      );
+      if (cached?.lat && cached?.lng) return cached;
+    } catch {}
+    return { lat: 16.264304, lng: 101.09745 };
+  });
+
+  const [radiusKm, setRadiusKm] = useState(5);
+  const [nearbyShops, setNearbyShops] = useState([]);
+  const [locatingGps, setLocatingGps] = useState(false);
+
+  const [selectedShop, setSelectedShop] = useState(null);
+  const [navShop, setNavShop] = useState(null);
+  const [touchStartY, setTouchStartY] = useState(null);
 
   const checkMyShopStatus = useCallback(async () => {
     if (!accountId) return setShopStatus((p) => ({ ...p, loading: false }));
@@ -94,57 +111,6 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
     }
   }, [accountId]);
 
-
-  // สุ่มสลับลำดับการ์ดร้านค้าอัตโนมัติทุก 15 วินาที (หยุดสลับชั่วคราวเมื่อกำลังเปิดดูร้าน)
-  useEffect(() => {
-    if (nearbyShops.length <= 1 || selectedShop) return;
-    const t = setInterval(() => {
-      setNearbyShops((prev) => {
-        if (prev.length <= 1) return prev;
-        const copy = [...prev];
-        // เลื่อนร้านแรกไปท้าย หรือสลับแบบสุ่มเบาๆ
-        const first = copy.shift();
-        copy.push(first);
-        return copy;
-      });
-    }, 15000);
-    return () => clearInterval(t);
-  }, [nearbyShops.length, selectedShop]);
-
-  // ระบบไถซ้าย-ขวา (Swipe) ดูร้านถัดไปในประเภทร้านเดียวกัน
-  const [touchStartX, setTouchStartX] = useState(null);
-  const sameTypeShops = selectedShop
-    ? nearbyShops.filter((s) => String(s.shop_type_id) === String(selectedShop.shop_type_id))
-    : [];
-  const currentShopIdx = selectedShop
-    ? sameTypeShops.findIndex((s) => s.shop_id === selectedShop.shop_id)
-    : -1;
-
-  const goShopStep = (step) => {
-    if (sameTypeShops.length <= 1 || currentShopIdx < 0) return;
-    const nextIdx = (currentShopIdx + step + sameTypeShops.length) % sameTypeShops.length;
-    setSelectedShop(sameTypeShops[nextIdx]);
-  };
-
-  // วางเพิ่มในส่วน State ของ Shop.jsx
-  // ดึงพิกัดแคชจาก localStorage มาเป็นค่าเริ่มต้นทันที (ไม่ต้องรอ GPS ก่อนยิง API)
-  const [userCoords, setUserCoords] = useState(() => {
-    try {
-      const cached = JSON.parse(
-        localStorage.getItem("lastUserCoords") || "null",
-      );
-      if (cached?.lat && cached?.lng) return cached;
-    } catch {}
-    return { lat: 16.264304, lng: 101.09745 };
-  });
-
-  const [radiusKm, setRadiusKm] = useState(5);
-  const [nearbyShops, setNearbyShops] = useState([]);
-  const [locatingGps, setLocatingGps] = useState(false);
-
-  const [selectedShop, setSelectedShop] = useState(null);
-  const [navShop, setNavShop] = useState(null);
-
   const refreshCurrentLocation = useCallback(() => {
     if (!navigator.geolocation) return;
     setLocatingGps(true);
@@ -159,15 +125,12 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
       setLocatingGps(false);
     };
 
-    // รอบแรก: ดึงแบบแม่นยำสูง (GPS)
     navigator.geolocation.getCurrentPosition(
       onSuccess,
       () => {
-        // รอบสอง (Fallback): ถ้าในอาคารจับดาวเทียมช้า ให้ใช้ 4G/Wi-Fi แทน
         navigator.geolocation.getCurrentPosition(
           onSuccess,
           () => {
-            // ถ้ายังไม่ได้จริงๆ ให้ดึงพิกัดล่าสุดที่เคยบันทึกไว้มาใช้ก่อน
             const cached = JSON.parse(
               localStorage.getItem("lastUserCoords") || "null",
             );
@@ -186,7 +149,7 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
     refreshCurrentLocation();
   }, [refreshCurrentLocation]);
 
- // โหลดร้านค้า: ถ้าไม่ได้อยู่แท็บ "NEARBY" ให้ดึงทั้งหมด (show_all=true) | ถ้าอยู่แท็บ "NEARBY" กรองตามรัศมี + แสดงร้านของเจ้าของเสมอ
+  // โหลดร้านค้า
   useEffect(() => {
     const isNearbyTab = activeTab === "NEARBY";
     if (isNearbyTab && !userCoords) return;
@@ -290,7 +253,7 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
     return () => clearTimeout(t);
   }, [popupAd, popupCountdown]);
 
-  // สลับตำแหน่งการ์ดแบบนุ่มนวลทุก 20 วินาที (แยกกลุ่มร้านจ่ายเงินขึ้นก่อน แต่สลับภายในกลุ่ม)
+  // สลับตำแหน่งการ์ดสินค้าทุก 20 วินาที
   useEffect(() => {
     if (products.length <= 3) return;
     const t = setInterval(() => {
@@ -305,6 +268,38 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
     }, 20000);
     return () => clearInterval(t);
   }, [products.length]);
+
+  // สุ่มสลับลำดับการ์ดร้านค้าอัตโนมัติทุก 15 วินาที (หยุดสลับชั่วคราวเมื่อกำลังเปิดดูร้าน)
+  useEffect(() => {
+    if (nearbyShops.length <= 1 || selectedShop) return;
+    const t = setInterval(() => {
+      setNearbyShops((prev) => {
+        if (prev.length <= 1) return prev;
+        const copy = [...prev];
+        const first = copy.shift();
+        copy.push(first);
+        return copy;
+      });
+    }, 15000);
+    return () => clearInterval(t);
+  }, [nearbyShops.length, selectedShop]);
+
+  // ระบบไถขึ้น-ลง (Swipe Up/Down) ดูร้านถัดไปในประเภทร้านเดียวกัน
+  const sameTypeShops = selectedShop
+    ? nearbyShops.filter(
+        (s) => String(s.shop_type_id) === String(selectedShop.shop_type_id),
+      )
+    : [];
+  const currentShopIdx = selectedShop
+    ? sameTypeShops.findIndex((s) => s.shop_id === selectedShop.shop_id)
+    : -1;
+
+  const goShopStep = (step) => {
+    if (sameTypeShops.length <= 1 || currentShopIdx < 0) return;
+    const nextIdx =
+      (currentShopIdx + step + sameTypeShops.length) % sameTypeShops.length;
+    setSelectedShop(sameTypeShops[nextIdx]);
+  };
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -329,7 +324,7 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
   return (
     <Layout>
       <div className="w-full max-w-[1440px] mx-auto px-2 sm:px-4 lg:px-6 pt-3 pb-8 space-y-3">
-        {/* 1. แถบค้นหาอัจฉริยะ (บันทึกคำค้นหาวันนี้) */}
+        {/* 1. แถบค้นหาอัจฉริยะ */}
         <form
           onSubmit={handleSearchSubmit}
           className="sticky top-0 z-20 bg-[#f8fafc]/95 backdrop-blur-md py-1.5 -mx-2 px-2 sm:-mx-4 sm:px-4 lg:-mx-6 lg:px-6"
@@ -356,7 +351,6 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
             </button>
           </div>
 
-          {/* แท็กคำค้นหาล่าสุดของวันนี้ */}
           {todayKeywords.length > 0 && (
             <div className="flex items-center gap-1.5 mt-1.5 overflow-x-auto no-scrollbar">
               <span className="text-[10px] font-bold text-slate-400 shrink-0">
@@ -376,7 +370,7 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
           )}
         </form>
 
-        {/* 2. แบนเนอร์ข่าวส่วนลด / โปรโมชั่น (สไลด์อัตโนมัติ ไม่นิ่ง) */}
+        {/* 2. แบนเนอร์ข่าวส่วนลด / โปรโมชั่น */}
         {currentBanner ? (
           <div className="relative rounded-2xl overflow-hidden shadow-md h-32 sm:h-44 bg-gradient-to-r from-rose-600 to-amber-500 text-white">
             <img
@@ -403,7 +397,6 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
             </div>
           </div>
         ) : (
-          /* แบนเนอร์ขอเปิดร้านค้า: ซ่อนถาวรทันทีเมื่อมีร้านที่อนุมัติแล้ว */
           !shopStatus.loading &&
           !shopStatus.has_approved_shop && (
             <div className="bg-gradient-to-r from-emerald-700 via-teal-600 to-sky-600 text-white rounded-2xl px-4 py-3.5 shadow-sm flex items-center justify-between gap-3">
@@ -438,7 +431,7 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
           )
         )}
 
-        {/* 3. หมวดหมู่สีสันสดใสแบบ Bento Pill (ดึงจาก master_shop_types ไม่ฝังโค้ด) */}
+        {/* 3. หมวดหมู่สีสันสดใสแบบ Bento Pill */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
           <button
             type="button"
@@ -492,7 +485,8 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
             );
           })}
         </div>
-        {/* แถบพิกัดพื้นที่ปัจจุบัน (เปลี่ยนร้านค้าอัตโนมัติตามจุดที่อยู่) */}
+
+        {/* แถบพิกัดพื้นที่ปัจจุบัน */}
         <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 text-[11px]">
           <div className="flex items-center gap-1.5 text-slate-700 font-bold min-w-0">
             <MapPin size={14} className="text-emerald-600 shrink-0" />
@@ -524,7 +518,7 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
           </div>
         </div>
 
-              {/* การ์ดร้านค้าในพื้นที่ปัจจุบัน (ภาพเด่น + อักษรเล็กชิด + ไอคอนสีสัน) */}
+        {/* การ์ดร้านค้าในพื้นที่ปัจจุบัน (ภาพเด่น + อักษรเล็กชิด + ไอคอนสีสัน) */}
         {nearbyShops.length > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
             {nearbyShops.map((shop) => (
@@ -533,7 +527,7 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
                 onClick={() => setSelectedShop(shop)}
                 className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-xs hover:shadow-md transition-all duration-300 cursor-pointer flex flex-col"
               >
-                {/* ภาพเด่น (สัดส่วนใหญ่ขึ้น) */}
+                {/* ภาพเด่น */}
                 <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
                   <img
                     src={
@@ -549,7 +543,6 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
                   <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-emerald-600/95 text-white text-[9px] font-extrabold shadow-xs">
                     {shop.distance_km} กม.
                   </span>
-                  {/* รูปเจ้าของร้านซ้อนมุมล่างซ้าย ประหยัดพื้นที่ด้านล่าง */}
                   <img
                     src={
                       shop.owner_profile_image_url ||
@@ -620,12 +613,9 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
           </div>
         )}
 
-        
-
-        {/* 5. แยกแท็บ "ใกล้ฉัน 5 กม." ออกจากแท็บสินค้าอื่นๆ อย่างสะอาดตา */}
+        {/* 5. แยกแท็บ "ใกล้ฉัน 5 กม." ออกจากแท็บสินค้าอื่นๆ */}
         {activeTab === "NEARBY" ? (
           <div className="space-y-3">
-            {/* แถบพิกัดพื้นที่ปัจจุบัน */}
             <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 text-[11px]">
               <div className="flex items-center gap-1.5 text-slate-700 font-bold min-w-0">
                 <MapPin size={14} className="text-emerald-600 shrink-0" />
@@ -657,7 +647,6 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
               </div>
             </div>
 
-            {/* การ์ดร้านค้าใกล้ฉัน (รูปปก + รูป Profile เจ้าของ + ดาว + Like + ป้ายบริการ) */}
             {nearbyShops.length === 0 ? (
               <div className="bg-white border border-slate-200/80 rounded-2xl py-12 px-4 text-center space-y-2">
                 <MapPin size={28} className="mx-auto text-slate-400" />
@@ -692,7 +681,6 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
                       <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-bold">
                         {shop.distance_km} กม.
                       </span>
-                      {/* รูป Profile เจ้าของร้าน */}
                       <img
                         src={
                           shop.owner_profile_image_url ||
@@ -814,6 +802,7 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
           </div>
         )}
       </div>
+
       {/* แผนที่ดาวเทียมเต็มจอสำหรับแท็บ "ใกล้ฉัน 5 กม." */}
       {activeTab === "NEARBY" && (
         <NearbyShopsMap
@@ -831,7 +820,7 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
         />
       )}
 
-     {/* ขยายเต็มจอ 100% แบบวิดีโอสั้น ไถขึ้น-ลงดูร้านในประเภทเดียวกันได้เรื่อยๆ */}
+      {/* ขยายเต็มจอ 100% แบบวิดีโอสั้น ไถขึ้น-ลงดูร้านในประเภทเดียวกันได้เรื่อยๆ */}
       {selectedShop && (
         <div
           className="fixed inset-0 z-[130] bg-white h-[100dvh] w-full overflow-hidden"
@@ -839,7 +828,7 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
           onTouchEnd={(e) => {
             if (touchStartY === null) return;
             const diffY = touchStartY - e.changedTouches[0].clientY;
-            if (diffY > 80) goShopStep(1);        // ไถขึ้น -> ร้านถัดไป
+            if (diffY > 80) goShopStep(1); // ไถขึ้น -> ร้านถัดไป
             else if (diffY < -80) goShopStep(-1); // ไถลง -> ร้านก่อนหน้า
             setTouchStartY(null);
           }}
@@ -853,7 +842,8 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
           />
         </div>
       )}
-        {/* แผนที่ดาวเทียมนำทางเรียลไทม์ (รูปรถ GPS + หมุดร้านปลายทาง) */}
+
+      {/* แผนที่ดาวเทียมนำทางเรียลไทม์ */}
       {navShop && (
         <ShopNavigationMapModal
           shop={navShop}
@@ -861,7 +851,8 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
           onClose={() => setNavShop(null)}
         />
       )}
-      {/* โฆษณาเด้งแทรก (ตั้งค่าโดยแอดมิน / ร้านที่จ่ายเงิน ปิดเองได้และนับถอยหลังหายเอง) */}
+
+      {/* โฆษณาเด้งแทรก */}
       {popupAd && (
         <div className="fixed inset-0 z-[110] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="relative bg-white rounded-2xl max-w-xs w-full overflow-hidden shadow-2xl animate-bounce-once">
@@ -900,26 +891,26 @@ const [activeOrderCount, setActiveOrderCount] = useState(0);
       />
 
       {/* ปุ่มลอยดูออเดอร์ของฉันแบบเรียลไทม์ */}
-   <button
-     type="button"
-     onClick={() => setShowMyOrders(true)}
-     className="fixed bottom-20 right-4 z-40 px-4 py-3 rounded-full bg-slate-900 text-white font-extrabold text-xs shadow-xl flex items-center gap-2 hover:bg-slate-800 border-2 border-emerald-400"
-   >
-     <ShoppingBag size={16} className="text-emerald-400" />
-     ออเดอร์ของฉัน
-     {activeOrderCount > 0 && (
-       <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
-         {activeOrderCount}
-       </span>
-     )}
-   </button>
+      <button
+        type="button"
+        onClick={() => setShowMyOrders(true)}
+        className="fixed bottom-20 right-4 z-40 px-4 py-3 rounded-full bg-slate-900 text-white font-extrabold text-xs shadow-xl flex items-center gap-2 hover:bg-slate-800 border-2 border-emerald-400"
+      >
+        <ShoppingBag size={16} className="text-emerald-400" />
+        ออเดอร์ของฉัน
+        {activeOrderCount > 0 && (
+          <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
+            {activeOrderCount}
+          </span>
+        )}
+      </button>
 
-   {showMyOrders && (
-     <BuyerMyOrdersModal
-       onClose={() => setShowMyOrders(false)}
-       onActiveCountChange={setActiveOrderCount}
-     />
-   )}
+      {showMyOrders && (
+        <BuyerMyOrdersModal
+          onClose={() => setShowMyOrders(false)}
+          onActiveCountChange={setActiveOrderCount}
+        />
+      )}
     </Layout>
   );
 }
