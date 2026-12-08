@@ -22,6 +22,8 @@ import {
 } from "lucide-react";
 import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 import ThaiDateTimePicker from "../components/shop/ThaiDateTimePicker";
+import TopNavbar from "../components/TopNavbar";
+import BottomNavbar from "../components/BottomNavbar";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -564,6 +566,9 @@ export default function ShipperRegisterPage() {
 
   return (
     <div className="max-w-2xl mx-auto p-4 pb-24 space-y-4">
+        <div className="sticky top-0 z-40 w-full">
+        <TopNavbar userData={userData} />
+      </div>
       <div className="bg-slate-900 text-white rounded-2xl p-4 flex items-center justify-between gap-3">
         <div>
           <h1 className="text-base font-black flex items-center gap-2">
@@ -1006,6 +1011,10 @@ export default function ShipperRegisterPage() {
           )}
         </div>
       </form>
+
+      <div className="fixed bottom-0 left-0 right-0 z-40 w-full">
+        <BottomNavbar />
+      </div>
     </div>
   );
 }
