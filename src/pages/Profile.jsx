@@ -8,6 +8,7 @@ import {
 import Layout from '../components/Layout';
 import PinVaultSection from '../components/PinVaultSection';
 import AffiliateShowcaseSection from "../components/shop/AffiliateShowcaseSection";
+import ReferredShippersSection from "../components/shipper/ReferredShippersSection";
 
 // =========================================================================
 // ⚙️ ตั้งค่า URL และข้อมูลคงที่ (เดือนภาษาไทย / ระดับการมองเห็น Story)
@@ -917,6 +918,15 @@ return (
         {/* ================================================================= */}
 
         <AffiliateShowcaseSection />
+
+        <AffiliateShowcaseSection />
+
+<div style={{ marginTop: '22px' }}>
+  <ReferredShippersSection
+    accountId={userData?.account_id || userData?.id}
+    userPhone={userData?.phone}
+  />
+</div>
 
         {/* ================================================================= */}
         {/* 👥 ส่วนที่ 4: รายชื่อผู้ที่เราแนะนำ (สไตล์การ์ดรายชื่อสะอาดตา) */}
