@@ -58,6 +58,8 @@ import LandingPage from './pages/LandingPage';
 import PwaInstallModal from './components/PwaInstallModal';
 // ด้านบน (ส่วน Import)
 import WaterRequestPage from './pages/WaterRequestPage';
+import ShipperRegisterPage from "./pages/ShipperRegisterPage";
+import ShipperJobBoardPage from "./pages/ShipperJobBoardPage";
 import ChatPage from './pages/ChatPage';
 
 function App() {
@@ -100,6 +102,8 @@ function App() {
         <Route path="/bookings" element={<Bookings />} />
         <Route path="/jobs" element={<Jobs />} />
         <Route path="/chat" element={<ChatPage/>} />
+        <Route path="/shipper-register" element={<ShipperRegisterPage />} />
+        <Route path="/shipper-jobs" element={<ShipperJobBoardPage />} />
 
         {/* 🌟 เส้นทางสำหรับระบบบริหารจัดการชุมชน */}
         <Route path="/menu-management" element={<MenuManagement />} />
