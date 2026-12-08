@@ -588,7 +588,7 @@ const formatCitizenIdValue = (raw) => {
   );
 
   return (
-    <div className="flex-1 w-full" style={{ paddingTop: "96px", paddingBottom: "120px" }}>
+    <div className="flex flex-col min-h-screen bg-slate-50 font-sans">
         <div className="sticky top-0 z-40 w-full">
         <TopNavbar userData={userData} />
       </div>
