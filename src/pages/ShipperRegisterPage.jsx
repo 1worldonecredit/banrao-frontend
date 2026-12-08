@@ -137,24 +137,40 @@ export default function ShipperRegisterPage() {
   });
 
   // เล่นเสียง AI Cyrus จากตารางกลาง sys_cyrus_scripts ผ่าน /api/public/tts
-  const speakGuide = useCallback(
-    (stepKey) => {
-      if (!voiceEnabled) return;
-      const item = voiceGuides[stepKey];
-      if (!item?.text) return;
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
-      const audio = new Audio(
-        `${API_BASE}/api/public/tts?text=${encodeURIComponent(item.text)}`
-      );
-      audio.playbackRate = Number(item.rate || 1.1);
-      audioRef.current = audio;
-      audio.play().catch(() => {});
-    },
-    [voiceEnabled, voiceGuides]
-  );
+ const speakGuide = useCallback(
+  (stepKey, vars = {}) => {
+    if (!voiceEnabled) return;
+    const item = voiceGuides[stepKey];
+    if (!item?.text) return;
+
+    let finalText = item.text;
+    Object.entries(vars).forEach(([k, v]) => {
+      finalText = finalText.replaceAll(`{{${k}}}`, v || "");
+    });
+
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    const audio = new Audio(
+      `${API_BASE}/api/public/tts?text=${encodeURIComponent(finalText)}`
+    );
+    audio.playbackRate = Number(item.rate || 1.1);
+    audioRef.current = audio;
+
+    audio.play().catch(() => {
+      // หากเบราว์เซอร์บล็อก Autoplay ให้พูดทันทีที่ผู้ใช้แตะหน้าจอครั้งแรก
+      const unlock = () => {
+        if (audioRef.current === audio) {
+          audio.play().catch(() => {});
+        }
+        window.removeEventListener("pointerdown", unlock);
+      };
+      window.addEventListener("pointerdown", unlock, { once: true });
+    });
+  },
+  [voiceEnabled, voiceGuides]
+);
 
   // โหลดข้อมูลเริ่มต้น: เสียง AI Cyrus, Master Options, และโปรไฟล์ Shipper เดิม (ถ้ามี)
   useEffect(() => {
