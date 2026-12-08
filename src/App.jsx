@@ -61,6 +61,7 @@ import WaterRequestPage from './pages/WaterRequestPage';
 import ShipperRegisterPage from "./pages/ShipperRegisterPage";
 import ShipperJobBoardPage from "./pages/ShipperJobBoardPage";
 import ChatPage from './pages/ChatPage';
+import CustomerDeliveryTrackerPill from "./components/shop/CustomerDeliveryTrackerPill";
 
 function App() {
   return (
@@ -166,6 +167,8 @@ function App() {
           }
         />
       </Routes>
+
+      <CustomerDeliveryTrackerPill />
     </BrowserRouter>
   );
 }

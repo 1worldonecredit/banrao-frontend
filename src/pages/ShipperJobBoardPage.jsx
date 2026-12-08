@@ -14,7 +14,11 @@ import {
   RefreshCw,
   ShieldAlert,
   XCircle,
+  Camera,
+  Loader2,
+  Clock,
 } from "lucide-react";
+import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -29,9 +33,9 @@ export default function ShipperJobBoardPage() {
   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
   const accountId = userData.account_id || userData.id || "";
 
-  const [tab, setTab] = useState("BOARD"); // BOARD | HISTORY
+  const [tab, setTab] = useState("BOARD");
   const [category, setCategory] = useState("FOOD_DELIVERY");
-  const [mapType, setMapType] = useState("m"); // 'm' = แผนที่ถนน (ค่าเริ่มต้น), 'k' = ดาวเทียม
+  const [mapType, setMapType] = useState("m");
   const [loading, setLoading] = useState(true);
 
   const [shipper, setShipper] = useState(null);
@@ -40,6 +44,7 @@ export default function ShipperJobBoardPage() {
   const [openJobs, setOpenJobs] = useState([]);
   const [history, setHistory] = useState([]);
   const [busyJobId, setBusyJobId] = useState("");
+  const [uploadingKey, setUploadingKey] = useState("");
 
   const loadBoard = useCallback(async () => {
     if (!accountId) return;
@@ -75,16 +80,38 @@ export default function ShipperJobBoardPage() {
     if (tab === "HISTORY") loadHistory();
   }, [tab, loadHistory]);
 
+  // ส่งพิกัด GPS เรียลไทม์ทุก 15 วินาที เมื่อมีงานกำลังจัดส่ง
+  useEffect(() => {
+    if (!activeJobs.length || !navigator.geolocation) return;
+    const pushGPS = () => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          activeJobs.forEach((job) => {
+            fetch(`${API_BASE}/api/shipper/jobs/${job.job_id}/live-location`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                role: "SHIPPER",
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+              }),
+            }).catch(() => {});
+          });
+        },
+        () => {}
+      );
+    };
+    pushGPS();
+    const timer = setInterval(pushGPS, 15000);
+    return () => clearInterval(timer);
+  }, [activeJobs]);
+
   const handleAcceptJob = async (job) => {
     if (!compliance.can_accept_jobs) {
       return alert(compliance.blockers?.[0] || "ไม่สามารถรับงานได้ในขณะนี้");
     }
     const col = Number(job.item_collateral_amount || 0);
-    if (
-      !window.confirm(
-        `ยืนยันรับงาน #${job.job_no}?\nระบบจะกันวงเงินประกันสินค้า ฿${col.toLocaleString()} จากกระเป๋า และคืนให้ทันทีเมื่อส่งสำเร็จ`
-      )
-    ) {
+    if (!window.confirm(`ยืนยันรับงาน #${job.job_no}?\nระบบจะกันวงเงินประกันสินค้า ฿${col.toLocaleString()} จากกระเป๋า`)) {
       return;
     }
     setBusyJobId(job.job_id);
@@ -95,10 +122,56 @@ export default function ShipperJobBoardPage() {
         body: JSON.stringify({ account_id: accountId }),
       });
       const d = await res.json();
-      alert(d.message || (d.success ? "รับงานสำเร็จ" : "รับงานไม่สำเร็จ"));
+      alert(d.message || "ดำเนินการสำเร็จ");
       loadBoard();
     } finally {
       setBusyJobId("");
+    }
+  };
+
+  // คนขับถ่ายรูปรับสินค้าที่ร้าน
+  const handleShipperPickupPhoto = async (job, file) => {
+    if (!file) return;
+    setUploadingKey(`pickup-${job.job_id}`);
+    try {
+      const blob = await compressImageToBlob(file, { maxSide: 900, quality: 0.78 });
+      const url = await uploadToR2(blob, "shipper/pickup", `pickup-${job.job_no}`);
+      const res = await fetch(`${API_BASE}/api/shipper/jobs/${job.job_id}/shipper-pickup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account_id: accountId, shipper_pickup_photo_url: url }),
+      });
+      const d = await res.json();
+      alert(d.message || "บันทึกภาพรับสินค้าแล้ว");
+      loadBoard();
+    } catch (err) {
+      alert("อัปโหลดไม่สำเร็จ: " + (err.message || ""));
+    } finally {
+      setUploadingKey("");
+    }
+  };
+
+  // คนขับวางสินค้า + ถ่ายรูปป้องกันตัว -> เริ่มนับถอยหลังให้ลูกค้ากดรับอัตโนมัติ
+  const handleDropOffPhoto = async (job, file) => {
+    if (!file) return;
+    const note = window.prompt("ระบุจุดที่วางสินค้า (เช่น แขวนไว้หน้าประตูรั้ว):", "วางสินค้าไว้ตามจุดที่ลูกค้าแจ้ง");
+    if (note === null) return;
+    setUploadingKey(`dropoff-${job.job_id}`);
+    try {
+      const blob = await compressImageToBlob(file, { maxSide: 900, quality: 0.78 });
+      const url = await uploadToR2(blob, "shipper/dropoff", `dropoff-${job.job_no}`);
+      const res = await fetch(`${API_BASE}/api/shipper/jobs/${job.job_id}/drop-off`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account_id: accountId, dropoff_photo_url: url, dropoff_note: note }),
+      });
+      const d = await res.json();
+      alert(d.message || "ส่งภาพวางสินค้าแล้ว");
+      loadBoard();
+    } catch (err) {
+      alert("อัปโหลดไม่สำเร็จ: " + (err.message || ""));
+    } finally {
+      setUploadingKey("");
     }
   };
 
@@ -120,9 +193,7 @@ export default function ShipperJobBoardPage() {
   };
 
   const handleCancelJob = async (job) => {
-    const reason = window.prompt(
-      "ระบุเหตุผลยกเลิกงาน (คำเตือน: ยกเลิกหลังกดรับครบ 3 ครั้ง/เดือน จะถูกระงับสิทธิ์ 1 เดือน):"
-    );
+    const reason = window.prompt("ระบุเหตุผลยกเลิกงาน (ยกเลิกครบ 3 ครั้ง/เดือน ถูกระงับสิทธิ์ 1 เดือน):");
     if (!reason) return;
     setBusyJobId(job.job_id);
     try {
@@ -141,7 +212,6 @@ export default function ShipperJobBoardPage() {
 
   return (
     <div className="max-w-3xl mx-auto p-4 pb-24 space-y-4">
-      {/* ส่วนหัว */}
       <div className="bg-slate-900 text-white rounded-2xl p-4 flex items-center justify-between gap-2">
         <div>
           <h1 className="text-base font-black flex items-center gap-2">
@@ -161,16 +231,11 @@ export default function ShipperJobBoardPage() {
             <div className="text-[11px] text-amber-300 mt-0.5">ยังไม่ได้ลงทะเบียน Shipper</div>
           )}
         </div>
-        <button
-          type="button"
-          onClick={loadBoard}
-          className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white"
-        >
+        <button type="button" onClick={loadBoard} className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white">
           <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
         </button>
       </div>
 
-      {/* แจ้งเตือนเอกสารหมดอายุ / ยังไม่จ่ายค่าสมัคร (Hard-Lock) */}
       {compliance.blockers?.length > 0 && (
         <div className="bg-rose-50 border border-rose-300 rounded-2xl p-4 space-y-2">
           <div className="text-xs font-black text-rose-700 flex items-center gap-1.5">
@@ -189,35 +254,27 @@ export default function ShipperJobBoardPage() {
         </div>
       )}
 
-      {/* แจ้งเตือนล่วงหน้าก่อนเอกสารหมดอายุ */}
       {compliance.warnings?.length > 0 && (
         <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3 text-xs text-amber-900 space-y-1">
           <div className="font-black flex items-center gap-1.5">
             <AlertTriangle size={15} className="text-amber-600" /> แจ้งเตือนเอกสารใกล้หมดอายุ:
           </div>
-          {compliance.warnings.map((w, i) => (
-            <div key={i}>• {w}</div>
-          ))}
+          {compliance.warnings.map((w, i) => <div key={i}>• {w}</div>)}
         </div>
       )}
 
-      {/* แท็บสลับ กระดานงาน / ประวัติและคะแนน */}
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
           onClick={() => setTab("BOARD")}
-          className={`py-2.5 rounded-xl text-xs font-extrabold ${
-            tab === "BOARD" ? "bg-emerald-600 text-white" : "bg-white border text-slate-600"
-          }`}
+          className={`py-2.5 rounded-xl text-xs font-extrabold ${tab === "BOARD" ? "bg-emerald-600 text-white" : "bg-white border text-slate-600"}`}
         >
           กระดานรับงาน
         </button>
         <button
           type="button"
           onClick={() => setTab("HISTORY")}
-          className={`py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
-            tab === "HISTORY" ? "bg-emerald-600 text-white" : "bg-white border text-slate-600"
-          }`}
+          className={`py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${tab === "HISTORY" ? "bg-emerald-600 text-white" : "bg-white border text-slate-600"}`}
         >
           <History size={14} /> ประวัติรับงาน & คะแนน
         </button>
@@ -225,7 +282,6 @@ export default function ShipperJobBoardPage() {
 
       {tab === "BOARD" ? (
         <>
-          {/* แยกกระดานรับงาน 3 หมวดชัดเจน */}
           <div className="grid grid-cols-3 gap-2">
             {CATEGORIES.map((c) => {
               const Icon = c.icon;
@@ -235,9 +291,7 @@ export default function ShipperJobBoardPage() {
                   type="button"
                   onClick={() => setCategory(c.id)}
                   className={`p-2.5 rounded-xl border text-[11px] font-extrabold flex flex-col items-center gap-1 ${
-                    category === c.id
-                      ? "bg-slate-900 text-white border-slate-900"
-                      : "bg-white text-slate-600 border-slate-200"
+                    category === c.id ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-600 border-slate-200"
                   }`}
                 >
                   <Icon size={16} />
@@ -247,11 +301,13 @@ export default function ShipperJobBoardPage() {
             })}
           </div>
 
-          {/* งานที่กำลังดำเนินการอยู่ (แสดงรหัสรับงาน + แผนที่ถนน/ดาวเทียม + ปุ่มส่งสำเร็จ) */}
+          {/* งานที่กำลังดำเนินการอยู่ */}
           {activeJobs.map((job) => (
             <div key={job.job_id} className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black text-emerald-900">งานที่กำลังส่ง #{job.job_no}</span>
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <span className="text-xs font-black text-emerald-900">
+                  งาน #{job.job_no} ({job.status})
+                </span>
                 <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-amber-300 text-xs font-black tracking-widest">
                   รหัสรับงาน: {job.pickup_verify_code}
                 </span>
@@ -261,11 +317,11 @@ export default function ShipperJobBoardPage() {
                 <div><strong>จุดรับ:</strong> {job.pickup_name} ({job.pickup_address})</div>
                 <div><strong>จุดส่ง:</strong> {job.dropoff_name} ({job.dropoff_address})</div>
                 <div className="text-emerald-800 font-bold">
-                  เงินประกันที่กันไว้: ฿{Number(job.item_collateral_amount || 0).toLocaleString()} • ค่าส่งที่จะได้รับ: ฿{Number(job.shipper_net_earning || 0).toLocaleString()}
+                  ระยะทาง: {Number(job.distance_meters || 0).toLocaleString()} เมตร • ค่าส่งสุทธิ: ฿{Number(job.shipper_net_earning || 0).toLocaleString()}
                 </div>
               </div>
 
-              {/* แผนที่สลับ ถนน (ค่าเริ่มต้น) / ดาวเทียม */}
+              {/* แผนที่สลับ ถนน / ดาวเทียม */}
               {job.dropoff_lat && job.dropoff_lng && (
                 <div className="space-y-1.5">
                   <div className="flex justify-end">
@@ -285,24 +341,54 @@ export default function ShipperJobBoardPage() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={busyJobId === job.job_id}
-                  onClick={() => handleCancelJob(job)}
-                  className="py-2.5 rounded-xl bg-rose-100 text-rose-700 font-extrabold text-xs flex items-center justify-center gap-1"
-                >
-                  <XCircle size={14} /> ยกเลิกงาน
-                </button>
+              {/* ปุ่มการทำงานตามสถานะ */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {!job.shipper_pickup_photo_url ? (
+                  <label className="cursor-pointer py-2.5 px-3 rounded-xl bg-sky-600 text-white font-extrabold text-xs flex items-center justify-center gap-1.5">
+                    {uploadingKey === `pickup-${job.job_id}` ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
+                    ถ่ายรูปรับสินค้าจากร้าน
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => handleShipperPickupPhoto(job, e.target.files?.[0])}
+                    />
+                  </label>
+                ) : (
+                  <label className="cursor-pointer py-2.5 px-3 rounded-xl bg-amber-600 text-white font-extrabold text-xs flex items-center justify-center gap-1.5">
+                    {uploadingKey === `dropoff-${job.job_id}` ? <Loader2 size={14} className="animate-spin" /> : <Clock size={14} />}
+                    วางสินค้า + ถ่ายรูป (นับถอยหลังรับอัตโนมัติ)
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => handleDropOffPhoto(job, e.target.files?.[0])}
+                    />
+                  </label>
+                )}
+
                 <button
                   type="button"
                   disabled={busyJobId === job.job_id}
                   onClick={() => handleCompleteJob(job)}
                   className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1"
                 >
-                  <CheckCircle2 size={14} /> ส่งสินค้าสำเร็จ
+                  <CheckCircle2 size={14} /> ส่งมอบถึงมือสำเร็จ
                 </button>
               </div>
+
+              {job.status === "ACCEPTED" && (
+                <button
+                  type="button"
+                  disabled={busyJobId === job.job_id}
+                  onClick={() => handleCancelJob(job)}
+                  className="w-full py-2 rounded-xl bg-rose-100 text-rose-700 font-bold text-xs flex items-center justify-center gap-1"
+                >
+                  <XCircle size={13} /> ยกเลิกงาน (มีผลต่อโควต้ายกเลิกรายเดือน)
+                </button>
+              )}
             </div>
           ))}
 
@@ -317,7 +403,7 @@ export default function ShipperJobBoardPage() {
                 <div key={job.job_id} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5 shadow-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-black text-slate-900">
-                      #{job.job_no} {job.preferred_shipper_id ? "⭐ งานเรียกตรง (ลูกค้าพอใจ)" : ""}
+                      #{job.job_no} {job.preferred_shipper_id ? "⭐ งานเรียกตรง" : ""}
                     </span>
                     <span className="text-sm font-black text-emerald-700">
                       ค่าส่ง ฿{Number(job.shipper_net_earning || 0).toLocaleString()}
@@ -330,7 +416,7 @@ export default function ShipperJobBoardPage() {
                     </div>
                     <div className="flex items-start gap-1.5">
                       <MapPin size={13} className="text-rose-600 shrink-0 mt-0.5" />
-                      <span><strong>ส่ง:</strong> {job.dropoff_name} • {job.dropoff_address}</span>
+                      <span><strong>ส่ง:</strong> {job.dropoff_name} • {job.dropoff_address} ({Number(job.distance_meters || 0).toLocaleString()} ม.)</span>
                     </div>
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-slate-100">
@@ -352,12 +438,9 @@ export default function ShipperJobBoardPage() {
           </div>
         </>
       ) : (
-        /* แท็บประวัติรับงานและคะแนน */
         <div className="space-y-2.5">
           {history.length === 0 ? (
-            <div className="bg-white border rounded-2xl p-8 text-center text-xs text-slate-400">
-              ยังไม่มีประวัติการรับงาน
-            </div>
+            <div className="bg-white border rounded-2xl p-8 text-center text-xs text-slate-400">ยังไม่มีประวัติการรับงาน</div>
           ) : (
             history.map((h) => (
               <div key={h.job_id} className="bg-white border border-slate-200 rounded-2xl p-3.5 text-xs space-y-1">

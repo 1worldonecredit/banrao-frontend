@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { compressImageToBlob, uploadToR2 } from "../../utils/uploadToR2";
 import ThaiSalesReceiptModal from "../ThaiSalesReceiptModal";
+import ShopVerifyShipperModal from "./ShopVerifyShipperModal";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
