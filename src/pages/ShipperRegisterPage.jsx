@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Truck,
@@ -12,59 +12,95 @@ import {
   ArrowRight,
   Loader2,
   ShieldCheck,
+  MapPin,
+  Layers,
+  Crosshair,
+  Calendar,
+  Users,
+  RefreshCcw,
+  XCircle,
 } from "lucide-react";
 import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
+import ThaiDateTimePicker from "../components/shop/ThaiDateTimePicker";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
-const LICENSE_TYPES = [
-  { value: "PERSONAL", label: "ใบขับขี่ส่วนบุคคล" },
-  { value: "PUBLIC", label: "ใบขับขี่สาธารณะ" },
-  { value: "T2", label: "ใบขับขี่ ท.2" },
-  { value: "T3", label: "ใบขับขี่ ท.3" },
-  { value: "T4", label: "ใบขับขี่ ท.4" },
-];
+const STEP_VOICE_KEYS = {
+  1: "STEP_1_WELCOME",
+  2: "STEP_2_LICENSE",
+  3: "STEP_3_VEHICLE",
+  4: "STEP_4_TAX_PRB",
+  5: "STEP_5_LOCATION",
+};
 
-const VEHICLE_TYPES = [
-  { value: "MOTORCYCLE", label: "รถจักรยานยนต์ (ส่งอาหาร/พัสดุ)" },
-  { value: "SEDAN", label: "รถเก๋ง (รับส่งผู้โดยสาร)" },
-  { value: "SUV", label: "รถ SUV (รับส่งผู้โดยสาร)" },
-  { value: "VAN_VIP", label: "รถตู้ VIP" },
-  { value: "VAN_10", label: "รถตู้ 10 ที่นั่ง" },
-  { value: "PICKUP", label: "รถกระบะ (ย้ายของ/ส่งสินค้า)" },
-  { value: "PICKUP_BOX", label: "รถกระบะตู้ทึบ" },
-  { value: "TRUCK_6W", label: "รถบรรทุก 6 ล้อ" },
-  { value: "TRUCK_10W", label: "รถบรรทุก 10 ล้อ" },
-  { value: "TRAILER", label: "รถบรรทุกเทรลเลอร์" },
-];
+// คำนวณอายุรถแบบเดียวกับอายุคน (X ปี Y เดือน)
+function calcVehicleAge(regDateStr) {
+  if (!regDateStr) return null;
+  const reg = new Date(regDateStr);
+  if (Number.isNaN(reg.getTime())) return null;
+  const now = new Date();
+  let years = now.getFullYear() - reg.getFullYear();
+  let months = now.getMonth() - reg.getMonth();
+  if (now.getDate() < reg.getDate()) months -= 1;
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  if (years < 0) return { years: 0, months: 0, label: "รถใหม่ (ยังไม่ถึง 1 เดือน)", warning: false };
+  return {
+    years,
+    months,
+    label: `${years} ปี ${months} เดือน`,
+    warning: years >= 10,
+  };
+}
 
-const VEHICLE_BRANDS = [
-  "Honda", "Yamaha", "Suzuki", "Kawasaki", "Vespa",
-  "Toyota", "Isuzu", "Mitsubishi", "Ford", "Nissan",
-  "Mazda", "MG", "BYD", "Hino", "Fuso", "Scania", "Volvo", "อื่นๆ",
-];
-
-const REG_TYPES = [
-  "รถยนต์นั่งส่วนบุคคลไม่เกิน 7 คน (รย.1)",
-  "รถยนต์นั่งส่วนบุคคลเกิน 7 คน (รย.2)",
-  "รถยนต์บรรทุกส่วนบุคคล (รย.3)",
-  "รถจักรยานยนต์ส่วนบุคคล (รย.12)",
-  "รถจักรยานยนต์สาธารณะ (รย.17)",
-  "รถยนต์รับจ้าง / สาธารณะ",
-  "รถบรรทุกไม่ประจำทาง (ป้ายเหลือง/ท.)",
-];
+// คำนวณ Preview วันหมดอายุ (พ.ศ. ไทย + เหลืออีกกี่วัน)
+function calcExpiryPreview(dateStr, label) {
+  if (!dateStr) return null;
+  const target = new Date(dateStr);
+  if (Number.isNaN(target.getTime())) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diffDays = Math.floor((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  const thaiDate = target.toLocaleDateString("th-TH", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+  return {
+    label,
+    thaiDate,
+    diffDays,
+    status: diffDays < 0 ? "EXPIRED" : diffDays <= 30 ? "SOON" : "VALID",
+  };
+}
 
 export default function ShipperRegisterPage() {
   const navigate = useNavigate();
   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
   const accountId = userData.account_id || userData.id || "";
+  const audioRef = useRef(null);
 
   const [loading, setLoading] = useState(true);
   const [shipper, setShipper] = useState(null);
   const [settings, setSettings] = useState({ registration_fee: 3500, annual_renewal_fee: 500 });
+  const [masterOpts, setMasterOpts] = useState({
+    LICENSE_TYPE: [],
+    VEHICLE_TYPE: [],
+    VEHICLE_BRAND: [],
+    REG_TYPE: [],
+  });
   const [voiceGuides, setVoiceGuides] = useState({});
   const [voiceEnabled, setVoiceEnabled] = useState(true);
-  const [step, setStep] = useState(1); // 1=ข้อมูลบุคคล, 2=ใบขับขี่, 3=รถและภาพ4ด้าน, 4=ภาษีและพ.ร.บ.
+  const [step, setStep] = useState(1); // 1=บุคคล, 2=ใบขับขี่, 3=รถ+อายุรถ+4ด้าน, 4=ภาษี&พ.ร.บ., 5=ปักหมุดพิกัดรถ
+  const [mapType, setMapType] = useState("m"); // 'm'=ถนน, 'k'=ดาวเทียม
+
+  // ระบบผู้แนะนำมาตรฐานเดียวกับ RegisterVillage.jsx
+  const [referrerPhone, setReferrerPhone] = useState("");
+  const [referrerInfo, setReferrerInfo] = useState(null);
+  const [isCheckingReferrer, setIsCheckingReferrer] = useState(false);
+  const [isReferrerLocked, setIsReferrerLocked] = useState(false);
 
   const [uploadingField, setUploadingField] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -76,15 +112,15 @@ export default function ShipperRegisterPage() {
     full_name: "",
     phone: "",
     avatar_url: "",
-    license_type: "PERSONAL",
+    license_type: "",
     license_no: "",
     license_expiry_date: "",
     license_image_url: "",
-    vehicle_type: "MOTORCYCLE",
-    vehicle_brand: "Honda",
-    vehicle_model: "",
-    vehicle_reg_year: String(new Date().getFullYear() + 543),
-    vehicle_reg_type: REG_TYPES[3],
+    vehicle_type: "",
+    vehicle_brand: "",
+    vehicle_reg_date: "",
+    vehicle_reg_year: "",
+    vehicle_reg_type: "",
     license_plate: "",
     license_plate_province: "",
     vehicle_img_front: "",
@@ -95,40 +131,58 @@ export default function ShipperRegisterPage() {
     tax_image_url: "",
     prb_expiry_date: "",
     prb_image_url: "",
-    equipment_shipping_address: "",
+    base_lat: "",
+    base_lng: "",
+    base_address: "",
   });
 
-  // ฟังก์ชันพูดเสียงแนะนำ AI Cyrus
+  // เล่นเสียง AI Cyrus จากตารางกลาง sys_cyrus_scripts ผ่าน /api/public/tts
   const speakGuide = useCallback(
     (stepKey) => {
-      if (!voiceEnabled || !("speechSynthesis" in window)) return;
-      const text = voiceGuides[stepKey];
-      if (!text) return;
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = "th-TH";
-      utter.rate = 1.05;
-      window.speechSynthesis.speak(utter);
+      if (!voiceEnabled) return;
+      const item = voiceGuides[stepKey];
+      if (!item?.text) return;
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      const audio = new Audio(
+        `${API_BASE}/api/public/tts?text=${encodeURIComponent(item.text)}`
+      );
+      audio.playbackRate = Number(item.rate || 1.1);
+      audioRef.current = audio;
+      audio.play().catch(() => {});
     },
     [voiceEnabled, voiceGuides]
   );
 
+  // โหลดข้อมูลเริ่มต้น: เสียง AI Cyrus, Master Options, และโปรไฟล์ Shipper เดิม (ถ้ามี)
   useEffect(() => {
     const init = async () => {
       setLoading(true);
       try {
-        const [vRes, pRes] = await Promise.all([
-          fetch(`${API_BASE}/api/shipper/voice-guides`).then((r) => r.json()),
+        const [vRes, mRes, pRes] = await Promise.all([
+          fetch(`${API_BASE}/api/public/cyrus-scripts/SHIPPER_REGISTER`).then((r) => r.json()),
+          fetch(`${API_BASE}/api/shipper/master-options`).then((r) => r.json()),
           accountId
             ? fetch(`${API_BASE}/api/shipper/my-profile?account_id=${encodeURIComponent(accountId)}`).then((r) => r.json())
             : Promise.resolve({ success: false }),
         ]);
 
-        if (vRes.success && Array.isArray(vRes.guides)) {
+        if (vRes.success && Array.isArray(vRes.data)) {
           const map = {};
-          vRes.guides.forEach((g) => (map[g.step_key] = g.voice_text));
+          vRes.data.forEach((g) => {
+            map[g.step_key] = { text: g.speech_text, rate: Number(g.speech_rate || 1.1) };
+          });
           setVoiceGuides(map);
         }
+
+        let grouped = { LICENSE_TYPE: [], VEHICLE_TYPE: [], VEHICLE_BRAND: [], REG_TYPE: [] };
+        if (mRes.success && mRes.grouped) {
+          grouped = mRes.grouped;
+          setMasterOpts(grouped);
+        }
+
         if (pRes.success) {
           if (pRes.settings) setSettings(pRes.settings);
           if (pRes.shipper) {
@@ -138,9 +192,17 @@ export default function ShipperRegisterPage() {
               ...prev,
               ...pRes.shipper,
               license_expiry_date: pRes.shipper.license_expiry_date?.slice(0, 10) || "",
+              vehicle_reg_date: pRes.shipper.vehicle_reg_date?.slice(0, 10) || "",
               tax_expiry_date: pRes.shipper.tax_expiry_date?.slice(0, 10) || "",
               prb_expiry_date: pRes.shipper.prb_expiry_date?.slice(0, 10) || "",
-              vehicle_reg_year: String(pRes.shipper.vehicle_reg_year || ""),
+            }));
+          } else {
+            setForm((prev) => ({
+              ...prev,
+              license_type: grouped.LICENSE_TYPE?.[0]?.option_code || "",
+              vehicle_type: grouped.VEHICLE_TYPE?.[0]?.option_code || "",
+              vehicle_brand: grouped.VEHICLE_BRAND?.[0]?.option_label || "",
+              vehicle_reg_type: grouped.REG_TYPE?.[0]?.option_label || "",
             }));
           }
         }
@@ -150,17 +212,87 @@ export default function ShipperRegisterPage() {
     };
     init();
     return () => {
-      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
     };
   }, [accountId]);
 
+  // พูดแนะนำเมื่อเปลี่ยนขั้นตอน
   useEffect(() => {
     if (loading || (shipper && shipper.approval_status !== "NEEDS_REVISION")) return;
-    const keys = { 1: "WELCOME", 2: "LICENSE", 3: "VEHICLE_INFO", 4: "TAX_PRB" };
-    speakGuide(keys[step]);
+    speakGuide(STEP_VOICE_KEYS[step]);
   }, [step, loading, shipper, speakGuide]);
 
-  // ค้นหาข้อมูลบุคคลจากเลขบัตรประชาชนที่มีอยู่ในระบบ
+  // อ่าน ?ref= จากลิงก์เชิญ -> ล็อกเบอร์ผู้แนะนำอัตโนมัติ (ใช้ API กลางตัวเดียวกับ RegisterVillage)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const refParam = (params.get("ref") || "").trim();
+    if (!refParam) return;
+
+    const digitsOnly = refParam.replace(/\D/g, "");
+    if (/^0\d{9}$/.test(digitsOnly)) {
+      setReferrerPhone(digitsOnly);
+      setIsReferrerLocked(true);
+      return;
+    }
+
+    let cancelled = false;
+    setIsCheckingReferrer(true);
+    fetch(`${API_BASE}/api/referrers/resolve?ref=${encodeURIComponent(refParam)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.success && data?.referrer_phone) {
+          const cleanPhone = String(data.referrer_phone).replace(/\D/g, "").slice(0, 10);
+          setReferrerPhone(cleanPhone);
+          setIsReferrerLocked(true);
+          if (data.data) setReferrerInfo(data.data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsCheckingReferrer(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // เมื่อกรอกเบอร์ผู้แนะนำครบ 10 หลัก -> ค้นหาอัตโนมัติ
+  const checkReferrer = useCallback(
+    async (phone) => {
+      setIsCheckingReferrer(true);
+      try {
+        const res = await fetch(`${API_BASE}/api/users/referrer/${phone}`);
+        const data = await res.json();
+        if (data.success) {
+          if (String(data.data?.account_id) === String(accountId)) {
+            setReferrerInfo({ selfError: true });
+          } else {
+            setReferrerInfo(data.data);
+          }
+        } else {
+          setReferrerInfo({ notFound: true });
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      setIsCheckingReferrer(false);
+    },
+    [accountId]
+  );
+
+  useEffect(() => {
+    if (referrerPhone.length === 10) {
+      checkReferrer(referrerPhone);
+    } else {
+      setReferrerInfo(null);
+    }
+  }, [referrerPhone, checkReferrer]);
+
   const handleLookupCitizen = async () => {
     if (!form.citizen_id.trim()) return alert("กรุณากรอกเลขบัตรประชาชน 13 หลัก");
     try {
@@ -184,13 +316,26 @@ export default function ShipperRegisterPage() {
     }
   };
 
-  // อัปโหลดรูปขึ้น Cloudflare R2
+  const handleGetCurrentGPS = () => {
+    if (!navigator.geolocation) return alert("อุปกรณ์นี้ไม่รองรับการดึงพิกัด GPS");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setForm((f) => ({
+          ...f,
+          base_lat: pos.coords.latitude.toFixed(6),
+          base_lng: pos.coords.longitude.toFixed(6),
+        }));
+      },
+      () => alert("ไม่สามารถดึงพิกัด GPS ได้ กรุณาอนุญาตการเข้าถึงตำแหน่งบนเบราว์เซอร์")
+    );
+  };
+
   const handleUploadImage = async (fieldKey, file) => {
     if (!file) return;
     setUploadingField(fieldKey);
     try {
-      const blob = await compressImageToBlob(file, 1200, 0.82);
-      const url = await uploadToR2(blob, `shipper/${accountId || "guest"}_${fieldKey}_${Date.now()}.jpg`);
+      const blob = await compressImageToBlob(file, { maxSide: 1200, quality: 0.8 });
+      const url = await uploadToR2(blob, "shipper/docs", `${fieldKey}-${String(accountId || "guest").slice(0, 6)}`);
       setForm((f) => ({ ...f, [fieldKey]: url }));
     } catch (err) {
       alert("อัปโหลดรูปไม่สำเร็จ: " + (err.message || ""));
@@ -202,16 +347,32 @@ export default function ShipperRegisterPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!accountId) return alert("กรุณาเข้าสู่ระบบก่อนลงทะเบียน");
+    if (!form.base_lat || !form.base_lng) {
+      setStep(5);
+      return alert("กรุณาปักหมุดพิกัดรถในขั้นตอนที่ 5 ก่อนส่งคำขอครับ");
+    }
+    const regYearBE = form.vehicle_reg_date
+      ? new Date(form.vehicle_reg_date).getFullYear() + 543
+      : new Date().getFullYear() + 543;
+
     setSubmitting(true);
     try {
       const res = await fetch(`${API_BASE}/api/shipper/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, account_id: accountId }),
+        body: JSON.stringify({
+          ...form,
+          vehicle_reg_year: regYearBE,
+          account_id: accountId,
+          referrer_account_id:
+            referrerInfo && !referrerInfo.notFound && !referrerInfo.selfError
+              ? referrerInfo.account_id
+              : null,
+        }),
       });
       const d = await res.json();
       if (d.success) {
-        speakGuide("SUBMIT_DONE");
+        speakGuide("STEP_6_SUBMIT_DONE");
         alert(d.message || "ส่งคำขอลงทะเบียนเรียบร้อยแล้ว");
         setShipper(d.shipper);
       } else {
@@ -261,7 +422,6 @@ export default function ShipperRegisterPage() {
     );
   }
 
-  // กรณีสมัครผ่านแล้วและเปิดใช้งาน -> ปุ่มไปกระดานรับงาน
   if (shipper && shipper.approval_status === "ACTIVE") {
     return (
       <div className="max-w-lg mx-auto p-4 py-10 text-center space-y-4">
@@ -281,7 +441,6 @@ export default function ShipperRegisterPage() {
     );
   }
 
-  // กรณีรอ Admin ตรวจสอบ
   if (shipper && shipper.approval_status === "PENDING_REVIEW") {
     return (
       <div className="max-w-lg mx-auto p-4 py-10 text-center space-y-4">
@@ -299,7 +458,6 @@ export default function ShipperRegisterPage() {
     );
   }
 
-  // กรณีเอกสารผ่านแล้ว -> รอชำระค่าสมัคร 3,500 บาท
   if (shipper && shipper.approval_status === "APPROVED_WAITING_PAYMENT") {
     return (
       <div className="max-w-lg mx-auto p-4 py-6 space-y-4">
@@ -337,10 +495,37 @@ export default function ShipperRegisterPage() {
     );
   }
 
-  // ดึงจุดที่ Admin มาร์คว่าไม่ผ่าน (กรณีถูกส่งกลับแก้ไข)
   const failedChecklist = Object.entries(shipper?.review_checklist_json || {}).filter(
     ([, val]) => val && val.passed === false
   );
+
+  const vehicleAge = calcVehicleAge(form.vehicle_reg_date);
+  const licensePrev = calcExpiryPreview(form.license_expiry_date, "ใบขับขี่");
+  const taxPrev = calcExpiryPreview(form.tax_expiry_date, "ภาษีรถยนต์");
+  const prbPrev = calcExpiryPreview(form.prb_expiry_date, "พ.ร.บ.");
+  const currentVoiceText = voiceGuides[STEP_VOICE_KEYS[step]]?.text || "";
+
+  const renderExpiryBadge = (prev) => {
+    if (!prev) return null;
+    const cls =
+      prev.status === "EXPIRED"
+        ? "bg-rose-50 border-rose-300 text-rose-800"
+        : prev.status === "SOON"
+        ? "bg-amber-50 border-amber-300 text-amber-800"
+        : "bg-emerald-50 border-emerald-300 text-emerald-800";
+    return (
+      <div className={`mt-1.5 p-2 rounded-xl border text-[11px] font-bold flex items-center justify-between ${cls}`}>
+        <span className="flex items-center gap-1">
+          <Calendar size={13} /> หมดอายุ: {prev.thaiDate}
+        </span>
+        <span>
+          {prev.diffDays < 0
+            ? `หมดอายุแล้ว ${Math.abs(prev.diffDays)} วัน`
+            : `เหลืออีก ${prev.diffDays} วัน`}
+        </span>
+      </div>
+    );
+  };
 
   const renderUploadBox = (fieldKey, label) => (
     <div className="border border-dashed border-slate-300 rounded-xl p-3 bg-slate-50 flex flex-col gap-2">
@@ -363,15 +548,12 @@ export default function ShipperRegisterPage() {
 
   return (
     <div className="max-w-2xl mx-auto p-4 pb-24 space-y-4">
-      {/* ส่วนหัว + ปุ่มเปิด/ปิดเสียง AI Cyrus */}
       <div className="bg-slate-900 text-white rounded-2xl p-4 flex items-center justify-between gap-3">
         <div>
           <h1 className="text-base font-black flex items-center gap-2">
             <Truck className="text-emerald-400" size={20} /> ลงทะเบียน บ้านเรา Shipper
           </h1>
-          <p className="text-[11px] text-slate-300 mt-0.5">
-            ขั้นตอนที่ {step} จาก 4 • มีเสียง AI Cyrus แนะนำทีละขั้นตอน
-          </p>
+          <p className="text-[11px] text-slate-300 mt-0.5">ขั้นตอนที่ {step} จาก 5</p>
         </div>
         <button
           type="button"
@@ -384,6 +566,23 @@ export default function ShipperRegisterPage() {
           {voiceEnabled ? "เสียงแนะนำ: เปิด" : "ปิดเสียง"}
         </button>
       </div>
+
+      {/* กล่องข้อความ + เสียงแนะนำ AI Cyrus */}
+      {currentVoiceText && (
+        <div className="bg-sky-50 border border-sky-200 rounded-2xl p-3.5 flex items-start justify-between gap-3">
+          <div className="text-xs text-sky-950 leading-relaxed">
+            <div className="font-black text-sky-800 mb-0.5">คำแนะนำขั้นตอนที่ {step}:</div>
+            {currentVoiceText}
+          </div>
+          <button
+            type="button"
+            onClick={() => speakGuide(STEP_VOICE_KEYS[step])}
+            className="shrink-0 px-3 py-1.5 rounded-xl bg-sky-600 text-white text-[11px] font-bold flex items-center gap-1"
+          >
+            <Volume2 size={13} /> ฟังซ้ำ
+          </button>
+        </div>
+      )}
 
       {/* แจ้งเตือนจุดที่ต้องแก้ไข (ถ้าถูก Admin ส่งกลับ) */}
       {shipper?.approval_status === "NEEDS_REVISION" && (
@@ -404,17 +603,15 @@ export default function ShipperRegisterPage() {
         </div>
       )}
 
-      {/* แถบ Step */}
-      <div className="grid grid-cols-4 gap-1.5 text-[11px] font-bold text-center">
-        {["1. ข้อมูลบุคคล", "2. ใบขับขี่", "3. รถ 4 ด้าน", "4. ภาษี & พ.ร.บ."].map((label, i) => (
+      {/* แถบ 5 ขั้นตอน */}
+      <div className="grid grid-cols-5 gap-1 text-[10px] font-bold text-center">
+        {["1. บุคคล", "2. ใบขับขี่", "3. รถ & อายุ", "4. ภาษี/พรบ", "5. พิกัดรถ"].map((label, i) => (
           <button
             key={label}
             type="button"
             onClick={() => setStep(i + 1)}
             className={`py-2 rounded-xl border ${
-              step === i + 1
-                ? "bg-emerald-600 text-white border-emerald-600"
-                : "bg-white text-slate-600 border-slate-200"
+              step === i + 1 ? "bg-emerald-600 text-white border-emerald-600" : "bg-white text-slate-600 border-slate-200"
             }`}
           >
             {label}
@@ -423,9 +620,9 @@ export default function ShipperRegisterPage() {
       </div>
 
       <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 shadow-xs">
-        {/* ขั้นที่ 1: ดึงข้อมูลจากบัตรประชาชน */}
+        {/* ขั้นที่ 1: ข้อมูลบุคคล + ผู้แนะนำ */}
         {step === 1 && (
-          <div className="space-y-3">
+          <div className="space-y-3 text-xs">
             <div className="text-sm font-black text-slate-900">1. ยืนยันตัวตนด้วยเลขบัตรประชาชน</div>
             <div className="flex gap-2">
               <input
@@ -439,13 +636,12 @@ export default function ShipperRegisterPage() {
               <button
                 type="button"
                 onClick={handleLookupCitizen}
-                className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold flex items-center gap-1"
+                className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-extrabold flex items-center gap-1"
               >
                 <Search size={14} /> ดึงข้อมูล
               </button>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className="font-bold text-slate-600">ชื่อ - นามสกุล *</label>
                 <input
@@ -469,6 +665,73 @@ export default function ShipperRegisterPage() {
                 <div className="text-xs text-emerald-700 font-bold">ดึงรูปโปรไฟล์จากระบบบ้านเราเรียบร้อยแล้ว</div>
               </div>
             )}
+
+            {/* กล่องผู้แนะนำ (มาตรฐานเดียวกับ RegisterVillage.jsx) */}
+            <div className="bg-sky-50/70 p-4 rounded-2xl border border-sky-200 mt-2 space-y-2">
+              <label className="font-extrabold text-sky-900 text-xs flex items-center gap-1.5">
+                <Users size={15} className="text-sky-600" /> ผู้แนะนำการสมัคร Shipper (ถ้ามี — เพื่อรับสิทธิ์แชร์รายได้ระบบ)
+              </label>
+              <input
+                type="tel"
+                maxLength={10}
+                readOnly={isReferrerLocked}
+                disabled={isReferrerLocked}
+                placeholder="08xxxxxxxx (กรอกเฉพาะตัวเลข 10 หลัก)"
+                value={referrerPhone}
+                onChange={(e) => {
+                  if (!isReferrerLocked) setReferrerPhone(e.target.value.replace(/\D/g, ""));
+                }}
+                className={`w-full rounded-xl border border-sky-300 px-3 py-2 text-xs font-bold ${
+                  isReferrerLocked ? "bg-slate-100 text-slate-600 cursor-not-allowed" : "bg-white"
+                }`}
+              />
+              {isReferrerLocked && (
+                <p className="text-[11px] text-emerald-700 font-bold">
+                  ฝังเบอร์ผู้แนะนำจากลิงก์เชิญแล้ว (ล็อกอัตโนมัติ แก้ไขไม่ได้)
+                </p>
+              )}
+
+              {isCheckingReferrer ? (
+                <p className="text-xs text-sky-600 font-bold flex items-center gap-1">
+                  <RefreshCcw size={12} className="animate-spin" /> กำลังค้นหาข้อมูลผู้แนะนำ...
+                </p>
+              ) : referrerInfo && !referrerInfo.notFound && !referrerInfo.selfError ? (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-3">
+                  {referrerInfo.profile_image ? (
+                    <img
+                      src={referrerInfo.profile_image}
+                      alt={referrerInfo.first_name}
+                      className="w-12 h-12 rounded-full object-cover border-2 border-emerald-400 shrink-0 bg-white"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-full bg-emerald-100 border-2 border-emerald-300 flex items-center justify-center text-emerald-700 font-bold text-base shrink-0">
+                      {(referrerInfo.first_name || "ส").charAt(0)}
+                    </div>
+                  )}
+                  <div className="min-w-0 text-xs">
+                    <div className="font-bold text-emerald-700 flex items-center gap-1">
+                      <CheckCircle2 size={13} /> พบข้อมูลผู้แนะนำ
+                    </div>
+                    <div className="font-black text-slate-800 truncate">
+                      {referrerInfo.first_name} {referrerInfo.last_name}
+                      {referrerInfo.nickname ? ` (${referrerInfo.nickname})` : ""}
+                    </div>
+                    <div className="text-[11px] text-emerald-800 truncate">
+                      หมู่ {referrerInfo.village_no || "-"} {referrerInfo.village_name || ""}
+                      {referrerInfo.province ? ` จ.${referrerInfo.province.replace(/^จ\.|^จังหวัด/, "").trim()}` : ""}
+                    </div>
+                  </div>
+                </div>
+              ) : referrerInfo?.selfError ? (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-700 flex items-center gap-1">
+                  <AlertTriangle size={13} /> ไม่สามารถใช้เบอร์โทรของตัวเองเป็นผู้แนะนำได้ครับ
+                </div>
+              ) : referrerInfo?.notFound ? (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-600 flex items-center gap-1">
+                  <XCircle size={13} /> ไม่พบข้อมูลเบอร์โทรศัพท์นี้ในระบบ
+                </div>
+              ) : null}
+            </div>
           </div>
         )}
 
@@ -484,29 +747,31 @@ export default function ShipperRegisterPage() {
                   onChange={(e) => setForm((f) => ({ ...f, license_type: e.target.value }))}
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
                 >
-                  {LICENSE_TYPES.map((t) => (
-                    <option key={t.value} value={t.value}>{t.label}</option>
+                  {masterOpts.LICENSE_TYPE.map((t) => (
+                    <option key={t.option_code} value={t.option_code}>{t.option_label}</option>
                   ))}
                 </select>
               </div>
               <div>
-                <label className="font-bold text-slate-600">วันหมดอายุใบขับขี่ *</label>
-                <input
-                  type="date"
-                  value={form.license_expiry_date}
-                  onChange={(e) => setForm((f) => ({ ...f, license_expiry_date: e.target.value }))}
-                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
-                />
+                <label className="font-bold text-slate-600">วันหมดอายุใบขับขี่ (พ.ศ.) *</label>
+                <div className="mt-1">
+                  <ThaiDateTimePicker
+                    value={form.license_expiry_date}
+                    onChange={(val) => setForm((f) => ({ ...f, license_expiry_date: String(val || "").slice(0, 10) }))}
+                    placeholder="เลือกวันหมดอายุใบขับขี่ (พ.ศ.)"
+                  />
+                </div>
+                {renderExpiryBadge(licensePrev)}
               </div>
             </div>
             {renderUploadBox("license_image_url", "ภาพถ่ายใบขับขี่ (ชัดเจนเห็นวันหมดอายุ)")}
           </div>
         )}
 
-        {/* ขั้นที่ 3: ข้อมูลรถ + ภาพ 4 ด้าน */}
+        {/* ขั้นที่ 3: ข้อมูลรถ + วันเดือนปีจดทะเบียนคำนวณอายุรถ + ภาพ 4 ด้าน */}
         {step === 3 && (
           <div className="space-y-3 text-xs">
-            <div className="text-sm font-black text-slate-900">3. ข้อมูลรถและภาพถ่ายรถ 4 ด้าน</div>
+            <div className="text-sm font-black text-slate-900">3. ข้อมูลรถ อายุรถ และภาพถ่าย 4 ด้าน</div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className="font-bold text-slate-600">ประเภทรถที่ลงทะเบียน *</label>
@@ -515,8 +780,8 @@ export default function ShipperRegisterPage() {
                   onChange={(e) => setForm((f) => ({ ...f, vehicle_type: e.target.value }))}
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
                 >
-                  {VEHICLE_TYPES.map((v) => (
-                    <option key={v.value} value={v.value}>{v.label}</option>
+                  {masterOpts.VEHICLE_TYPE.map((v) => (
+                    <option key={v.option_code} value={v.option_code}>{v.option_label}</option>
                   ))}
                 </select>
               </div>
@@ -527,28 +792,32 @@ export default function ShipperRegisterPage() {
                   onChange={(e) => setForm((f) => ({ ...f, vehicle_brand: e.target.value }))}
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
                 >
-                  {VEHICLE_BRANDS.map((b) => (
-                    <option key={b} value={b}>{b}</option>
+                  {masterOpts.VEHICLE_BRAND.map((b) => (
+                    <option key={b.option_code} value={b.option_label}>{b.option_label}</option>
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="font-bold text-slate-600">รุ่นรถ / สี</label>
-                <input
-                  placeholder="เช่น Wave 125i สีแดง"
-                  value={form.vehicle_model}
-                  onChange={(e) => setForm((f) => ({ ...f, vehicle_model: e.target.value }))}
-                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="font-bold text-slate-600">ปีรถจดทะเบียน (พ.ศ.) *</label>
-                <input
-                  type="number"
-                  value={form.vehicle_reg_year}
-                  onChange={(e) => setForm((f) => ({ ...f, vehicle_reg_year: e.target.value }))}
-                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
-                />
+              <div className="md:col-span-2">
+                <label className="font-bold text-slate-600">วัน/เดือน/ปี จดทะเบียนรถ (พ.ศ. ตามเล่มทะเบียน) *</label>
+                <div className="mt-1">
+                  <ThaiDateTimePicker
+                    value={form.vehicle_reg_date}
+                    onChange={(val) => setForm((f) => ({ ...f, vehicle_reg_date: String(val || "").slice(0, 10) }))}
+                    placeholder="เลือกวัน/เดือน/ปี ที่จดทะเบียนรถ (พ.ศ.)"
+                  />
+                </div>
+                {vehicleAge && (
+                  <div
+                    className={`mt-1.5 p-2.5 rounded-xl border text-xs font-extrabold flex items-center justify-between ${
+                      vehicleAge.warning
+                        ? "bg-amber-50 border-amber-300 text-amber-800"
+                        : "bg-emerald-50 border-emerald-300 text-emerald-800"
+                    }`}
+                  >
+                    <span>อายุรถคำนวณได้: {vehicleAge.label}</span>
+                    <span>{vehicleAge.warning ? "รถอายุเกิน 10 ปี (รอเจ้าหน้าที่พิจารณา)" : "อายุรถอยู่ในเกณฑ์ดี"}</span>
+                  </div>
+                )}
               </div>
               <div className="md:col-span-2">
                 <label className="font-bold text-slate-600">ประเภทการจดทะเบียน *</label>
@@ -557,8 +826,8 @@ export default function ShipperRegisterPage() {
                   onChange={(e) => setForm((f) => ({ ...f, vehicle_reg_type: e.target.value }))}
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
                 >
-                  {REG_TYPES.map((r) => (
-                    <option key={r} value={r}>{r}</option>
+                  {masterOpts.REG_TYPE.map((r) => (
+                    <option key={r.option_code} value={r.option_label}>{r.option_label}</option>
                   ))}
                 </select>
               </div>
@@ -581,7 +850,6 @@ export default function ShipperRegisterPage() {
                 />
               </div>
             </div>
-
             <div className="grid grid-cols-2 gap-3 pt-2">
               {renderUploadBox("vehicle_img_front", "ภาพรถด้านหน้า")}
               {renderUploadBox("vehicle_img_left", "ภาพรถด้านซ้าย")}
@@ -594,28 +862,29 @@ export default function ShipperRegisterPage() {
         {/* ขั้นที่ 4: ภาษีรถ + พ.ร.บ. */}
         {step === 4 && (
           <div className="space-y-3 text-xs">
-            <div className="text-sm font-black text-slate-900">4. วันหมดอายุภาษีรถ และ พ.ร.บ.</div>
-            <p className="text-[11px] text-amber-700 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
-              หากภาษีรถหรือ พ.ร.บ. ตัวใดตัวหนึ่งหมดอายุ ระบบจะระงับปุ่มรับงานอัตโนมัติจนกว่าจะอัปโหลดเอกสารฉบับใหม่
-            </p>
+            <div className="text-sm font-black text-slate-900">4. วันหมดอายุภาษีรถ และ พ.ร.บ. (ปฏิทินไทย)</div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className="font-bold text-slate-600">วันหมดอายุภาษีรถยนต์ (ป้ายวงกลม) *</label>
-                <input
-                  type="date"
-                  value={form.tax_expiry_date}
-                  onChange={(e) => setForm((f) => ({ ...f, tax_expiry_date: e.target.value }))}
-                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
-                />
+                <div className="mt-1">
+                  <ThaiDateTimePicker
+                    value={form.tax_expiry_date}
+                    onChange={(val) => setForm((f) => ({ ...f, tax_expiry_date: String(val || "").slice(0, 10) }))}
+                    placeholder="เลือกวันหมดอายุภาษี (พ.ศ.)"
+                  />
+                </div>
+                {renderExpiryBadge(taxPrev)}
               </div>
               <div>
                 <label className="font-bold text-slate-600">วันหมดอายุ พ.ร.บ. *</label>
-                <input
-                  type="date"
-                  value={form.prb_expiry_date}
-                  onChange={(e) => setForm((f) => ({ ...f, prb_expiry_date: e.target.value }))}
-                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
-                />
+                <div className="mt-1">
+                  <ThaiDateTimePicker
+                    value={form.prb_expiry_date}
+                    onChange={(val) => setForm((f) => ({ ...f, prb_expiry_date: String(val || "").slice(0, 10) }))}
+                    placeholder="เลือกวันหมดอายุ พ.ร.บ. (พ.ศ.)"
+                  />
+                </div>
+                {renderExpiryBadge(prbPrev)}
               </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -625,7 +894,71 @@ export default function ShipperRegisterPage() {
           </div>
         )}
 
-        {/* ปุ่มเปลี่ยนขั้นตอน / ส่งคำขอ */}
+        {/* ขั้นที่ 5: แผนที่ปักหมุดพิกัดรถจริง */}
+        {step === 5 && (
+          <div className="space-y-3 text-xs">
+            <div className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+              <MapPin size={16} className="text-emerald-600" /> 5. ปักหมุดพิกัดพื้นที่จอด/วิ่งงานจริงของรถ
+            </div>
+            <p className="text-[11px] text-slate-600">
+              กรุณากดดึงพิกัดปัจจุบันหรือระบุจุดที่รถจอดวิ่งงานจริง เพื่อให้ระบบส่งงานใกล้คุณได้แม่นยำครับ
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleGetCurrentGPS}
+                className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-extrabold flex items-center gap-1.5"
+              >
+                <Crosshair size={14} /> ดึงพิกัด GPS ปัจจุบันของรถ
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapType((m) => (m === "m" ? "k" : "m"))}
+                className="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold flex items-center gap-1"
+              >
+                <Layers size={14} /> {mapType === "m" ? "สลับเป็นดาวเทียม" : "สลับเป็นแผนที่ถนน"}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="font-bold text-slate-600">ละติจูด (Lat) *</label>
+                <input
+                  value={form.base_lat}
+                  onChange={(e) => setForm((f) => ({ ...f, base_lat: e.target.value }))}
+                  placeholder="เช่น 16.418900"
+                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-600">ลองจิจูด (Lng) *</label>
+                <input
+                  value={form.base_lng}
+                  onChange={(e) => setForm((f) => ({ ...f, base_lng: e.target.value }))}
+                  placeholder="เช่น 101.158800"
+                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="font-bold text-slate-600">จุดสังเกต / พื้นที่วิ่งงานประจำ</label>
+              <input
+                value={form.base_address}
+                onChange={(e) => setForm((f) => ({ ...f, base_address: e.target.value }))}
+                placeholder="เช่น หน้าตลาดบ้านขมวด ต.นายม อ.เมืองเพชรบูรณ์"
+                className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
+              />
+            </div>
+            {form.base_lat && form.base_lng && (
+              <iframe
+                title="shipper-base-map"
+                className="w-full h-56 rounded-2xl border"
+                src={`https://maps.google.com/maps?q=${form.base_lat},${form.base_lng}&t=${mapType}&z=16&output=embed`}
+              />
+            )}
+          </div>
+        )}
+
+        {/* ปุ่มเปลี่ยนขั้นตอน */}
         <div className="flex justify-between gap-2 pt-3 border-t border-slate-100">
           {step > 1 ? (
             <button
@@ -638,8 +971,7 @@ export default function ShipperRegisterPage() {
           ) : (
             <div />
           )}
-
-          {step < 4 ? (
+          {step < 5 ? (
             <button
               type="button"
               onClick={() => setStep((s) => s + 1)}
