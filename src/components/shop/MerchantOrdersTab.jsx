@@ -340,11 +340,21 @@ export default function MerchantOrdersTab({ shop, accountId, onPendingCountChang
           after_pack_url: photos.after || null,
         }),
       });
+      
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
+
+      // เพิ่มตรงนี้: ยิงงานเข้ากระดาน บ้านเรา Shipper (คิดค่าส่งเป็นเมตร + ดึงข้อมูลร้านเต็ม)
+      if (order.fulfillment_type === "DELIVERY") {
+        await fetch(`${API_BASE}/api/shipper/jobs/dispatch-from-order`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ order_id: order.order_id }),
+        });
+      }
       alert("ส่งงานเข้ากระดานรับงานเรียบร้อยแล้ว!");
       loadOrders(true);
-    } catch (err) {
+       } catch (err) {
       alert(err.message);
     } finally {
       setBusyOrderId("");
