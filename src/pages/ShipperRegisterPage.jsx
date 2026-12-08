@@ -174,6 +174,7 @@ export default function ShipperRegisterPage() {
   [voiceEnabled, voiceGuides]
 );
 
+
   // โหลดข้อมูลเริ่มต้น: เสียง AI Cyrus, Master Options, และโปรไฟล์ Shipper เดิม (ถ้ามี)
   useEffect(() => {
     const init = async () => {
@@ -311,20 +312,42 @@ export default function ShipperRegisterPage() {
     }
   }, [referrerPhone, checkReferrer]);
 
+  
+const formatCitizenIdValue = (raw) => {
+    const digits = String(raw || "").replace(/\D/g, "").slice(0, 13);
+    let formatted = "";
+    if (digits.length > 0) formatted += digits.substring(0, 1);
+    if (digits.length > 1) formatted += "-" + digits.substring(1, 5);
+    if (digits.length > 5) formatted += "-" + digits.substring(5, 10);
+    if (digits.length > 10) formatted += "-" + digits.substring(10, 12);
+    if (digits.length > 12) formatted += "-" + digits.substring(12, 13);
+    return formatted;
+  };
+
+  const handleCitizenIdChange = (e) => {
+    setForm((f) => ({ ...f, citizen_id: formatCitizenIdValue(e.target.value) }));
+  };
+
+
+
+
   const handleLookupCitizen = async () => {
-    if (!form.citizen_id.trim()) return alert("กรุณากรอกเลขบัตรประชาชน 13 หลัก");
+    const cleanCitizenId = String(form.citizen_id || "").replace(/\D/g, "");
+    if (cleanCitizenId.length !== 13) {
+      return alert("กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลัก");
+    }
     try {
       const res = await fetch(
-        `${API_BASE}/api/shipper/lookup-citizen?citizen_id=${encodeURIComponent(form.citizen_id.trim())}&account_id=${encodeURIComponent(accountId)}`
+        `${API_BASE}/api/shipper/lookup-citizen?citizen_id=${encodeURIComponent(cleanCitizenId)}&account_id=${encodeURIComponent(accountId)}`
       );
       const d = await res.json();
       if (d.success && d.citizen) {
         setForm((f) => ({
           ...f,
           full_name: d.citizen.full_name || f.full_name,
-          phone: d.citizen.phone || f.phone,
+          phone: String(d.citizen.phone || f.phone || "").replace(/\D/g, "").slice(0, 10),
           avatar_url: d.citizen.avatar_url || f.avatar_url,
-          citizen_id: d.citizen.citizen_id || f.citizen_id,
+          citizen_id: formatCitizenIdValue(d.citizen.citizen_id || cleanCitizenId),
         }));
       } else {
         alert(d.message || "ไม่พบข้อมูลบัตรประชาชนในระบบ");
@@ -646,14 +669,16 @@ export default function ShipperRegisterPage() {
           <div className="space-y-3 text-xs">
             <div className="text-sm font-black text-slate-900">1. ยืนยันตัวตนด้วยเลขบัตรประชาชน</div>
             <div className="flex gap-2">
-              <input
-                type="text"
-                maxLength={13}
-                placeholder="กรอกเลขบัตรประชาชน 13 หลัก"
-                value={form.citizen_id}
-                onChange={(e) => setForm((f) => ({ ...f, citizen_id: e.target.value }))}
-                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold"
-              />
+              {/* ช่องเลขบัตรประชาชน x-xxxx-xxxxx-xx-x */}
+<input
+  type="text"
+  inputMode="numeric"
+  maxLength={17}
+  placeholder="x-xxxx-xxxxx-xx-x (กรอกเลข 13 หลัก)"
+  value={form.citizen_id}
+  onChange={handleCitizenIdChange}
+  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold tracking-wider"
+/>
               <button
                 type="button"
                 onClick={handleLookupCitizen}
@@ -673,11 +698,18 @@ export default function ShipperRegisterPage() {
               </div>
               <div>
                 <label className="font-bold text-slate-600">เบอร์โทรศัพท์ *</label>
-                <input
-                  value={form.phone}
-                  onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
-                />
+               {/* ช่องเบอร์โทรศัพท์ บังคับตัวเลข 10 หลัก */}
+<input
+  type="tel"
+  inputMode="numeric"
+  maxLength={10}
+  placeholder="08xxxxxxxx (ตัวเลข 10 หลัก)"
+  value={form.phone}
+  onChange={(e) =>
+    setForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, "").slice(0, 10) }))
+  }
+  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2 font-bold"
+/>
               </div>
             </div>
             {form.avatar_url && (
