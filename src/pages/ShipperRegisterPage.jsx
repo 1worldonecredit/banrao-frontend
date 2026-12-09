@@ -768,7 +768,7 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
 
           <button
             type="button"
-            onClick={() => navigate("/shipper-fleet")}
+            onClick={() => navigate("/shipper-jobs")}
             className="rounded-xl bg-sky-600 hover:bg-sky-500 px-4 py-3 text-sm font-extrabold text-white"
           >
             จัดการรถ

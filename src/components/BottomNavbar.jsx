@@ -164,7 +164,7 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
       list.push({
         key: "MANAGE_FLEET",
         label: "จัดการรถ",
-        to: "/shipper-fleet",
+        to: "/shipper-jobs",
         isDriver: false,
         bg: "#0f766e",
         icon: ClipboardList,
