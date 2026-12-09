@@ -19,6 +19,8 @@ import {
   Users,
   RefreshCcw,
   XCircle,
+  LogIn,
+  SlidersHorizontal,
 } from "lucide-react";
 import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 import ThaiDateTimePicker from "../components/shop/ThaiDateTimePicker";
@@ -26,6 +28,8 @@ import TopNavbar from "../components/TopNavbar";
 import BottomNavbar from "../components/BottomNavbar";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
+const DRAFT_STORAGE_KEY = "banrao_shipper_register_draft_v1";
+const REF_STORAGE_KEY = "banrao_shipper_ref_code";
 
 const STEP_VOICE_KEYS = {
   1: "STEP_1_WELCOME",
@@ -130,12 +134,22 @@ function formatCitizenIdValue(raw) {
   return formatted;
 }
 
+function readSavedDraft() {
+  try {
+    return JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
+
 export default function ShipperRegisterPage() {
   const navigate = useNavigate();
   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
   const accountId = userData.account_id || userData.id || "";
   const audioRef = useRef(null);
   const resolvedRefRef = useRef(false);
+
+  const savedDraft = readSavedDraft();
 
   const [loading, setLoading] = useState(true);
   const [shipper, setShipper] = useState(null);
@@ -144,13 +158,13 @@ export default function ShipperRegisterPage() {
   const [voiceGuides, setVoiceGuides] = useState({});
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [activeSpeechText, setActiveSpeechText] = useState("");
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(() => Number(savedDraft?.step) || 1);
   const [mapType, setMapType] = useState("m");
 
-  const [referrerPhone, setReferrerPhone] = useState("");
+  const [referrerPhone, setReferrerPhone] = useState(() => savedDraft?.referrerPhone || "");
   const [referrerInfo, setReferrerInfo] = useState(null);
   const [isCheckingReferrer, setIsCheckingReferrer] = useState(false);
-  const [isReferrerLocked, setIsReferrerLocked] = useState(false);
+  const [isReferrerLocked, setIsReferrerLocked] = useState(() => Boolean(savedDraft?.isReferrerLocked));
 
   const [uploadingField, setUploadingField] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -158,7 +172,7 @@ export default function ShipperRegisterPage() {
   const [shippingAddress, setShippingAddress] = useState("");
   const [hasSpokenInitial, setHasSpokenInitial] = useState(false);
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => ({
     citizen_id: "",
     full_name: "",
     phone: "",
@@ -185,7 +199,38 @@ export default function ShipperRegisterPage() {
     base_lat: "",
     base_lng: "",
     base_address: "",
-  });
+    ...(savedDraft?.form || {}),
+  }));
+
+  useEffect(() => {
+    if (shipper && shipper.approval_status !== "NEEDS_REVISION") return;
+    try {
+      localStorage.setItem(
+        DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          step,
+          form,
+          referrerPhone,
+          isReferrerLocked,
+          updatedAt: Date.now(),
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [step, form, referrerPhone, isReferrerLocked, shipper]);
+
+  const handleGoToLogin = () => {
+    const savedRef = localStorage.getItem(REF_STORAGE_KEY) || "";
+    const currentSearch = window.location.search || (savedRef ? `?ref=${encodeURIComponent(savedRef)}` : "");
+    const returnPath = `/shipper-register${currentSearch}`;
+    try {
+      localStorage.setItem("postLoginRedirect", returnPath);
+    } catch {
+      // ignore
+    }
+    navigate(`/login?redirect=${encodeURIComponent(returnPath)}`);
+  };
 
   // เล่นเสียง AI Cyrus จากตารางกลาง sys_cyrus_scripts + รองรับแทนค่าตัวแปร {{...}}
   const speakGuide = useCallback(
@@ -289,10 +334,10 @@ export default function ShipperRegisterPage() {
           } else {
             setForm((prev) => ({
               ...prev,
-              license_type: mergedOpts.LICENSE_TYPE[0]?.option_code || "",
-              vehicle_type: mergedOpts.VEHICLE_TYPE[0]?.option_code || "",
-              vehicle_brand: mergedOpts.VEHICLE_BRAND[0]?.option_label || "",
-              vehicle_reg_type: mergedOpts.REG_TYPE[0]?.option_label || "",
+              license_type: prev.license_type || mergedOpts.LICENSE_TYPE[0]?.option_code || "",
+              vehicle_type: prev.vehicle_type || mergedOpts.VEHICLE_TYPE[0]?.option_code || "",
+              vehicle_brand: prev.vehicle_brand || mergedOpts.VEHICLE_BRAND[0]?.option_label || "",
+              vehicle_reg_type: prev.vehicle_reg_type || mergedOpts.REG_TYPE[0]?.option_label || "",
             }));
           }
         }
@@ -329,7 +374,7 @@ export default function ShipperRegisterPage() {
         const res = await fetch(`${API_BASE}/api/users/referrer/${phone}`);
         const data = await res.json();
         if (data.success) {
-          if (String(data.data?.account_id) === String(accountId)) {
+          if (accountId && String(data.data?.account_id) === String(accountId)) {
             setReferrerInfo({ selfError: true });
           } else {
             setReferrerInfo(data.data);
@@ -351,14 +396,22 @@ export default function ShipperRegisterPage() {
     [accountId, speakGuide]
   );
 
-  // อ่าน ?ref= จากลิงก์เชิญ -> ล็อกเบอร์ผู้แนะนำอัตโนมัติ (ห้ามแก้ไข) + ดึงข้อมูลทันที
+  // อ่าน ?ref= จากลิงก์เชิญ -> ล็อกเบอร์ผู้แนะนำอัตโนมัติ + ดึงข้อมูลทันที
   useEffect(() => {
     if (resolvedRefRef.current) return;
     const params = new URLSearchParams(window.location.search);
-    const refParam = (params.get("ref") || "").trim();
+    const fromUrl = (params.get("ref") || "").trim();
+    const fromStorage = (localStorage.getItem(REF_STORAGE_KEY) || "").trim();
+    const refParam = fromUrl || fromStorage;
     if (!refParam) return;
 
     resolvedRefRef.current = true;
+    try {
+      localStorage.setItem(REF_STORAGE_KEY, refParam);
+    } catch {
+      // ignore
+    }
+
     const digitsOnly = refParam.replace(/\D/g, "");
     if (/^0\d{9}$/.test(digitsOnly)) {
       setReferrerPhone(digitsOnly);
@@ -395,7 +448,6 @@ export default function ShipperRegisterPage() {
     };
   }, []);
 
-  // เมื่อเบอร์ผู้แนะนำครบ 10 หลัก (ทั้งจากลิงก์และพิมพ์เอง) ให้ดึงข้อมูลและทักทาย
   useEffect(() => {
     if (referrerPhone.length === 10) {
       checkReferrer(referrerPhone);
@@ -462,6 +514,16 @@ export default function ShipperRegisterPage() {
 
   const handleUploadImage = async (fieldKey, file) => {
     if (!file) return;
+    if (!accountId) {
+      if (
+        window.confirm(
+          "ต้องเข้าสู่ระบบก่อนอัปโหลดรูปภาพครับ (ระบบบันทึกข้อมูลที่คุณกรอกและรหัสผู้แนะนำไว้ให้แล้ว กดตกลงเพื่อไปเข้าสู่ระบบและกลับมาหน้านี้อัตโนมัติ)"
+        )
+      ) {
+        handleGoToLogin();
+      }
+      return;
+    }
     setUploadingField(fieldKey);
     try {
       const blob = await compressImageToBlob(file, { maxSide: 1200, quality: 0.8 });
@@ -476,7 +538,16 @@ export default function ShipperRegisterPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!accountId) return alert("กรุณาเข้าสู่ระบบก่อนลงทะเบียน");
+    if (!accountId) {
+      if (
+        window.confirm(
+          "กรุณาเข้าสู่ระบบก่อนส่งใบสมัครครับ (ข้อมูลที่คุณกรอกไว้ทั้งหมดจะถูกกู้คืนให้อัตโนมัติหลังเข้าสู่ระบบ)"
+        )
+      ) {
+        handleGoToLogin();
+      }
+      return;
+    }
     const cleanCitizenId = String(form.citizen_id || "").replace(/\D/g, "");
     const cleanPhone = String(form.phone || "").replace(/\D/g, "");
     if (cleanCitizenId.length !== 13) {
@@ -514,6 +585,12 @@ export default function ShipperRegisterPage() {
       });
       const d = await res.json();
       if (d.success) {
+        try {
+          localStorage.removeItem(DRAFT_STORAGE_KEY);
+          localStorage.removeItem(REF_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
         speakGuide(
           "STEP_6_SUBMIT_DONE",
           { full_name: form.full_name || "ผู้สมัคร" },
@@ -585,6 +662,7 @@ export default function ShipperRegisterPage() {
     </div>
   );
 
+  // หน้าเมื่อลงทะเบียนและเปิดใช้งานแล้ว -> ให้ไปจัดการภายใน (กองรถ / คนขับ / สัญญาเช่า / รับงาน)
   if (shipper && shipper.approval_status === "ACTIVE") {
     return wrapWithNavbars(
       <div className="max-w-lg mx-auto p-4 py-8 text-center space-y-4">
@@ -593,29 +671,39 @@ export default function ShipperRegisterPage() {
         <p className="text-sm text-slate-600">
           รหัสผู้ให้บริการ: <strong className="text-emerald-700">{shipper.shipper_code}</strong> • ทะเบียน {shipper.license_plate}
         </p>
-        <button
-          type="button"
-          onClick={() => navigate("/shipper-jobs")}
-          className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm flex items-center justify-center gap-2"
-        >
-          เข้าสู่กระดานรับงาน <ArrowRight size={16} />
-        </button>
+        <div className="space-y-2.5 pt-2">
+          <button
+            type="button"
+            onClick={() => navigate("/shipper-jobs")}
+            className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm flex items-center justify-center gap-2"
+          >
+            เข้าสู่กระดานรับงาน & จัดการรถ/คนขับ <ArrowRight size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/profile")}
+            className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5"
+          >
+            <SlidersHorizontal size={14} /> ไปที่หน้าโปรไฟล์เพื่อจัดการกองรถ / คนขับ / สัญญาเช่า
+          </button>
+        </div>
       </div>
     );
   }
 
+  // หน้าเมื่อส่งใบสมัครแล้ว -> รอตรวจและไปจัดการภายในต่อเมื่ออนุมัติ
   if (shipper && shipper.approval_status === "PENDING_REVIEW") {
     return wrapWithNavbars(
       <div className="max-w-lg mx-auto p-4 py-8 text-center space-y-4">
         <div className="w-16 h-16 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center mx-auto">
           <ShieldCheck size={36} />
         </div>
-        <h1 className="text-xl font-black text-slate-900">อยู่ระหว่างรอเจ้าหน้าที่ตรวจสอบเอกสาร</h1>
+        <h1 className="text-xl font-black text-slate-900">ลงทะเบียนส่งคำขอเรียบร้อยแล้ว</h1>
         <p className="text-sm text-slate-600">
-          รหัสคำขอ: <strong>{shipper.shipper_code}</strong> ({shipper.application_type === "RESUBMITTED" ? "คำขอแก้ไข" : "คำขอใหม่"})
+          รหัสคำขอ: <strong>{shipper.shipper_code}</strong> • อยู่ระหว่างรอเจ้าหน้าที่ตรวจสอบเอกสาร
         </p>
-        <p className="text-xs text-slate-500">
-          เมื่อเจ้าหน้าที่อนุมัติเอกสารแล้ว ระบบจะแจ้งให้ชำระค่าสมัคร ฿{Number(settings.registration_fee || 3500).toLocaleString()} ภายใน 24 ชั่วโมง เพื่อรับอุปกรณ์และเปิดรับงานได้ทันที
+        <p className="text-xs text-slate-500 leading-relaxed">
+          เมื่อลงทะเบียนและได้รับการอนุมัติแล้ว คุณสามารถเข้าไปเพิ่มรถหลายคัน ตั้งโหมดคนขับ/อู่แท็กซี่ให้เช่า กำหนดระยะเวลา และตั้ง PIN 6 หลักได้จากระบบภายในครับ
         </p>
       </div>
     );
@@ -629,7 +717,7 @@ export default function ShipperRegisterPage() {
             <CheckCircle2 size={22} /> เอกสารผ่านการตรวจสอบแล้ว!
           </div>
           <p className="text-xs text-emerald-900 leading-relaxed">
-            กรุณาชำระค่าสมัครแรกเข้า <strong>฿{Number(settings.registration_fee || 3500).toLocaleString()}</strong> ผ่าน Banrao Wallet เพื่อเปิดสิทธิ์รับงานทันที
+            กรุณาชำระค่าสมัครแรกเข้า <strong>฿{Number(settings.registration_fee || 3500).toLocaleString()}</strong> ผ่าน Banrao Wallet เพื่อเปิดสิทธิ์รับงานและจัดการกองรถภายในระบบ
             <br />• รถจักรยานยนต์: รับเสื้อ 2 ตัว + กระเป๋าเก็บอาหาร จัดส่งฟรีถึงบ้าน
             <br />• รถยนต์/รถบรรทุก: รับสติ๊กเกอร์บ้านเรา Shipper จัดส่งฟรีถึงบ้าน
             <br />• ต่ออายุการใช้งานระบบปีถัดไปเพียงปีละ ฿{Number(settings.annual_renewal_fee || 500).toLocaleString()}
@@ -716,7 +804,9 @@ export default function ShipperRegisterPage() {
           <h1 className="text-base font-black flex items-center gap-2">
             <Truck className="text-emerald-400" size={20} /> ลงทะเบียน บ้านเรา Shipper
           </h1>
-          <p className="text-[11px] text-slate-300 mt-0.5">ขั้นตอนที่ {step} จาก 5</p>
+          <p className="text-[11px] text-slate-300 mt-0.5">
+            ขั้นตอนที่ {step} จาก 5 • ลงทะเบียนเสร็จแล้วค่อยเพิ่มรถ/คนขับ/สัญญาเช่าในระบบภายในได้ครับ
+          </p>
         </div>
         <button
           type="button"
@@ -730,7 +820,22 @@ export default function ShipperRegisterPage() {
         </button>
       </div>
 
-      {/* กล่องข้อความ + เสียงแนะนำ AI Cyrus */}
+      {!accountId && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 flex items-center justify-between gap-3 flex-wrap">
+          <div className="text-xs text-amber-950 leading-relaxed">
+            <div className="font-black text-amber-900">กรุณาเข้าสู่ระบบก่อนอัปโหลดเอกสารและส่งใบสมัคร</div>
+            <div>ระบบบันทึกข้อมูลที่กรอกและรหัสผู้แนะนำไว้ให้แล้ว กดเข้าสู่ระบบแล้วจะกลับมาหน้านี้อัตโนมัติครับ</div>
+          </div>
+          <button
+            type="button"
+            onClick={handleGoToLogin}
+            className="shrink-0 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold flex items-center gap-1.5"
+          >
+            <LogIn size={14} /> เข้าสู่ระบบตอนนี้
+          </button>
+        </div>
+      )}
+
       {displaySpeechText && (
         <div className="bg-sky-50 border border-sky-200 rounded-2xl p-3.5 flex items-start justify-between gap-3">
           <div className="text-xs text-sky-950 leading-relaxed">
@@ -747,7 +852,6 @@ export default function ShipperRegisterPage() {
         </div>
       )}
 
-      {/* แจ้งเตือนจุดที่ต้องแก้ไข (ถ้าถูก Admin ส่งกลับ) */}
       {shipper?.approval_status === "NEEDS_REVISION" && (
         <div className="bg-rose-50 border border-rose-300 rounded-2xl p-4 space-y-2">
           <div className="text-xs font-black text-rose-700 flex items-center gap-1.5">
@@ -766,7 +870,6 @@ export default function ShipperRegisterPage() {
         </div>
       )}
 
-      {/* แถบ 5 ขั้นตอน */}
       <div className="grid grid-cols-5 gap-1 text-[10px] font-bold text-center">
         {["1. บุคคล", "2. ใบขับขี่", "3. รถ & อายุ", "4. ภาษี/พรบ", "5. พิกัดรถ"].map((label, i) => (
           <button
@@ -783,7 +886,6 @@ export default function ShipperRegisterPage() {
       </div>
 
       <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 shadow-xs">
-        {/* ขั้นที่ 1: ข้อมูลบุคคล + ผู้แนะนำ */}
         {step === 1 && (
           <div className="space-y-3 text-xs">
             <div className="text-sm font-black text-slate-900">1. ยืนยันตัวตนด้วยเลขบัตรประชาชน</div>
@@ -836,7 +938,6 @@ export default function ShipperRegisterPage() {
               </div>
             )}
 
-            {/* กล่องผู้แนะนำ (มาตรฐานเดียวกับ RegisterVillage.jsx — ล็อกห้ามแก้เมื่อมาจากลิงก์เชิญ) */}
             <div className="bg-sky-50/70 p-4 rounded-2xl border border-sky-200 mt-2 space-y-2">
               <label className="font-extrabold text-sky-900 text-xs flex items-center gap-1.5">
                 <Users size={15} className="text-sky-600" /> ผู้แนะนำการสมัคร Shipper (ถ้ามี — เพื่อรับสิทธิ์แชร์รายได้ระบบ)
@@ -912,7 +1013,6 @@ export default function ShipperRegisterPage() {
           </div>
         )}
 
-        {/* ขั้นที่ 2: ใบขับขี่ */}
         {step === 2 && (
           <div className="space-y-3 text-xs">
             <div className="text-sm font-black text-slate-900">2. ข้อมูลใบอนุญาตขับขี่</div>
@@ -967,7 +1067,6 @@ export default function ShipperRegisterPage() {
           </div>
         )}
 
-        {/* ขั้นที่ 3: ข้อมูลรถ + วันเดือนปีจดทะเบียนคำนวณอายุรถ + ภาพ 4 ด้าน */}
         {step === 3 && (
           <div className="space-y-3 text-xs">
             <div className="text-sm font-black text-slate-900">3. ข้อมูลรถ อายุรถ และภาพถ่าย 4 ด้าน</div>
@@ -1089,7 +1188,6 @@ export default function ShipperRegisterPage() {
           </div>
         )}
 
-        {/* ขั้นที่ 4: ภาษีรถ + พ.ร.บ. */}
         {step === 4 && (
           <div className="space-y-3 text-xs">
             <div className="text-sm font-black text-slate-900">4. วันหมดอายุภาษีรถ และ พ.ร.บ. (ปฏิทินไทย)</div>
@@ -1146,7 +1244,6 @@ export default function ShipperRegisterPage() {
           </div>
         )}
 
-        {/* ขั้นที่ 5: แผนที่ปักหมุดพิกัดรถจริง */}
         {step === 5 && (
           <div className="space-y-3 text-xs">
             <div className="text-sm font-black text-slate-900 flex items-center gap-1.5">
@@ -1210,7 +1307,6 @@ export default function ShipperRegisterPage() {
           </div>
         )}
 
-        {/* ปุ่มเปลี่ยนขั้นตอน */}
         <div className="flex justify-between gap-2 pt-3 border-t border-slate-100">
           {step > 1 ? (
             <button
