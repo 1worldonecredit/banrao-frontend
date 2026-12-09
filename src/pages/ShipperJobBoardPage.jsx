@@ -151,8 +151,6 @@ function ensureLeafletLoaded() {
     document.body.appendChild(script);
   });
 }
-
-// แผนที่นำทางในแอปด้วย Leaflet: ปักหมุดร้านตามพิกัดจริง + รูปรถคนรับงาน + เส้นนำทางเมื่อเลือก/กดนำทาง + ขยายเต็มจอในแอป
 function InteractiveRouteMap({
   driverPos,
   markers = [],
@@ -185,7 +183,6 @@ function InteractiveRouteMap({
     return null;
   }, [navTarget, markers, selectedMarkerId]);
 
-  // ดึงเส้นทางจริงตามถนนผ่าน OSRM (fallback เป็นเส้นตรงเมื่อไม่ได้เชื่อมต่อ)
   useEffect(() => {
     let cancelled = false;
     if (
@@ -220,7 +217,7 @@ function InteractiveRouteMap({
           return;
         }
       } catch {
-        // fallback ด้านล่าง
+        // fallback
       }
 
       if (!cancelled) {
@@ -282,7 +279,6 @@ function InteractiveRouteMap({
 
       const boundsPoints = [];
 
-      // หมุดคนรับงานเป็นรูปรถ
       if (
         driverPos &&
         Number.isFinite(Number(driverPos.lat)) &&
@@ -303,7 +299,6 @@ function InteractiveRouteMap({
           .addTo(group);
       }
 
-      // ปักหมุดร้านค้า/จุดรับออเดอร์ตามพิกัดจริง
       markers.forEach((m) => {
         if (!Number.isFinite(Number(m.lat)) || !Number.isFinite(Number(m.lng))) return;
         const pt = [Number(m.lat), Number(m.lng)];
@@ -333,7 +328,6 @@ function InteractiveRouteMap({
         });
       });
 
-      // วาดเส้นนำทางจากรถไปยังร้านค้าที่เลือก
       if (routeCoords.length > 1) {
         L.polyline(routeCoords, {
           color: "#2563eb",
@@ -349,14 +343,26 @@ function InteractiveRouteMap({
       }
 
       setTimeout(() => {
-        map.invalidateSize();
-      }, 120);
+        map.invalidateSize(true);
+      }, 150);
     })();
 
     return () => {
       destroyed = true;
     };
   }, [driverPos, markers, selectedMarkerId, activeTarget, routeCoords, mapStyle, onSelectMarker]);
+
+  // บังคับ Leaflet วาดแผนที่ใหม่ทันทีเมื่อกดขยาย/ย่อจอ
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const t1 = setTimeout(() => map.invalidateSize(true), 60);
+    const t2 = setTimeout(() => map.invalidateSize(true), 250);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [isExpandedInApp]);
 
   useEffect(() => {
     return () => {
@@ -381,19 +387,18 @@ function InteractiveRouteMap({
     } else if (driverPos) {
       map.setView([Number(driverPos.lat), Number(driverPos.lng)], 15);
     }
-    map.invalidateSize();
+    map.invalidateSize(true);
   };
 
   return (
     <div
       className={
         isExpandedInApp
-          ? "fixed inset-0 z-50 bg-slate-950 flex flex-col"
+          ? "fixed inset-x-0 top-16 bottom-20 z-50 bg-slate-100 flex flex-col shadow-2xl border-t border-slate-300"
           : "bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs"
       }
     >
-      {/* แถบหัวแผนที่ */}
-      <div className="p-3 bg-slate-900 text-white flex items-center justify-between gap-2 flex-wrap">
+      <div className="p-3 bg-slate-900 text-white flex items-center justify-between gap-2 flex-wrap shrink-0">
         <span className="text-xs font-extrabold">
           แผนที่นำทางโซนรับงาน (รัศมี {radiusKm} กม. • {jobsCount} งาน • {shopsCount} ร้าน)
         </span>
@@ -423,9 +428,8 @@ function InteractiveRouteMap({
         </div>
       </div>
 
-      {/* แถบแจ้งเส้นทางและระยะทางเมื่อคลิกออเดอร์/กดนำทาง */}
       {activeTarget && (
-        <div className="px-3 py-2 bg-emerald-700 text-white flex items-center justify-between gap-2 flex-wrap text-xs">
+        <div className="px-3 py-2 bg-emerald-700 text-white flex items-center justify-between gap-2 flex-wrap text-xs shrink-0">
           <div className="flex items-center gap-2 font-extrabold">
             <Navigation size={14} className="shrink-0" />
             <span>
@@ -454,15 +458,14 @@ function InteractiveRouteMap({
         </div>
       )}
 
-      {/* พื้นที่แผนที่ Leaflet */}
       <div
         ref={containerRef}
-        className={isExpandedInApp ? "flex-1 w-full" : "w-full h-72 relative z-0"}
+        style={{ background: "#e2e8f0" }}
+        className={isExpandedInApp ? "flex-1 w-full min-h-[300px]" : "w-full h-72 relative z-0"}
       />
 
-      {/* แถบรายการร้าน/ออเดอร์ใต้แผนที่ เพื่อกดดูเส้นทางและกดนำทาง */}
       {markers.length > 0 && (
-        <div className="p-2.5 bg-slate-50 border-t border-slate-200 flex items-center gap-2 overflow-x-auto">
+        <div className="p-2.5 bg-slate-50 border-t border-slate-200 flex items-center gap-2 overflow-x-auto shrink-0">
           {markers.map((m) => {
             const active = activeTarget && String(activeTarget.id) === String(m.id);
             return (
