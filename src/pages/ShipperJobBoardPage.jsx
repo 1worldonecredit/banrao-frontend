@@ -1099,59 +1099,121 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
               </div>
             </div>
 
-            {viewMode === "MAP" && (
-              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-                <div className="p-3 bg-slate-900 text-white flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold">
-                    แผนที่ถนนโซนรับงาน (รัศมี {adminAssignedRadiusKm} กม. • {filteredOpenJobs.length} งาน • {nearbyShops.length} ร้าน)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setMapType((m) => (m === "m" ? "k" : "m"))}
-                    className="px-2.5 py-1 rounded-lg bg-white/10 text-[11px] font-bold flex items-center gap-1"
-                  >
-                    <Layers size={12} /> {mapType === "m" ? "สลับเป็นดาวเทียม" : "สลับเป็นแผนที่ถนน"}
-                  </button>
-                </div>
+                    
+                    {viewMode === "MAP" && (
+  <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+    <div className="p-3 bg-slate-900 text-white flex items-center justify-between gap-2">
+      <span className="text-xs font-extrabold">
+        แผนที่ถนนโซนรับงาน (รัศมี {adminAssignedRadiusKm} กม. • {filteredOpenJobs.length} งาน • {nearbyShops.length} ร้าน)
+      </span>
+      <button
+        type="button"
+        onClick={() => setMapType((m) => (m === "m" ? "k" : "m"))}
+        className="px-2.5 py-1 rounded-lg bg-white/10 text-[11px] font-bold flex items-center gap-1"
+      >
+        <Layers size={12} /> {mapType === "m" ? "สลับเป็นดาวเทียม" : "สลับเป็นแผนที่ถนน"}
+      </button>
+    </div>
 
-                <iframe
-                  title="shipper-jobs-radar-map"
-                  className="w-full h-64 border-b"
-                  src={`https://maps.google.com/maps?q=${mapCenterLat},${mapCenterLng}&t=${mapType}&z=15&output=embed`}
-                />
+    <div className="relative w-full h-72 border-b bg-slate-200 overflow-hidden">
+      <iframe
+        title="shipper-jobs-radar-map"
+        className="w-full h-full"
+        src={`https://maps.google.com/maps?q=${mapCenterLat},${mapCenterLng}&t=${mapType}&z=15&output=embed`}
+      />
 
-                {filteredOpenJobs.length > 0 && (
-                  <div className="p-3 bg-slate-50 flex items-center gap-2 overflow-x-auto">
-                    {filteredOpenJobs.map((job) => {
-                      const active = mapFocusJob?.job_id === job.job_id;
-                      return (
-                        <button
-                          key={job.job_id}
-                          type="button"
-                          onClick={() => setSelectedMapJob(job)}
-                          className={`px-3 py-2 rounded-xl border text-left shrink-0 transition ${
-                            active
-                              ? "bg-emerald-600 text-white border-emerald-600 shadow"
-                              : "bg-white text-slate-800 border-slate-200"
-                          }`}
-                        >
-                          <div className="text-xs font-black">{job.pickup_name}</div>
-                          <div
-                            className={`text-[10px] font-bold ${
-                              active ? "text-emerald-100" : "text-slate-500"
-                            }`}
-                          >
-                            {job.routeKm} กม. • รับ ฿
-                            {Number(job.shipper_net_earning || 0).toLocaleString()} •{" "}
-                            {formatMinutesAgo(job.created_at, nowTs)}
-                          </div>
-                        </button>
-                      );
-                    })}
+      {nearbyShops.length > 0 && (
+        <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 flex items-center gap-2 overflow-x-auto pb-1">
+          {nearbyShops.map((shop) => {
+            const shopImg =
+              shop.cover_image_url ||
+              shop.logo_url ||
+              (Array.isArray(shop.gallery_urls) ? shop.gallery_urls[0] : "") ||
+              "";
+            const isSelected = String(focusShop?.shop_id) === String(shop.shop_id);
+
+            return (
+              <button
+                key={shop.shop_id}
+                type="button"
+                onClick={() =>
+                  setSelectedMapJob({
+                    job_id: `shop-${shop.shop_id}`,
+                    pickup_name: shop.shop_name,
+                    pickup_lat: shop.lat,
+                    pickup_lng: shop.lng,
+                  })
+                }
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-left shrink-0 backdrop-blur-md shadow-lg transition ${
+                  isSelected
+                    ? "bg-emerald-950/95 text-white border-emerald-400"
+                    : "bg-white/95 text-slate-900 border-slate-200 hover:bg-white"
+                }`}
+              >
+                {shopImg ? (
+                  <img
+                    src={shopImg}
+                    alt={shop.shop_name}
+                    className="w-10 h-10 rounded-lg object-cover border border-white/40 shrink-0"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                    <Store size={16} />
                   </div>
                 )}
+
+                <div className="min-w-0">
+                  <div className="text-[11px] font-black truncate max-w-[140px]">
+                    {shop.shop_name}
+                  </div>
+                  <div
+                    className={`text-[10px] font-bold ${
+                      isSelected ? "text-emerald-300" : "text-emerald-700"
+                    }`}
+                  >
+                    {shop.distance_km != null ? `${shop.distance_km} กม.` : "โซนนี้"} •{" "}
+                    {Number(shop.product_count || 0)} เมนู
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+
+    {filteredOpenJobs.length > 0 && (
+      <div className="p-3 bg-slate-50 flex items-center gap-2 overflow-x-auto">
+        {filteredOpenJobs.map((job) => {
+          const active = mapFocusJob?.job_id === job.job_id;
+          return (
+            <button
+              key={job.job_id}
+              type="button"
+              onClick={() => setSelectedMapJob(job)}
+              className={`px-3 py-2 rounded-xl border text-left shrink-0 transition ${
+                active
+                  ? "bg-emerald-600 text-white border-emerald-600 shadow"
+                  : "bg-white text-slate-800 border-slate-200"
+              }`}
+            >
+              <div className="text-xs font-black">{job.pickup_name}</div>
+              <div
+                className={`text-[10px] font-bold ${
+                  active ? "text-emerald-100" : "text-slate-500"
+                }`}
+              >
+                {job.routeKm} กม. • รับ ฿
+                {Number(job.shipper_net_earning || 0).toLocaleString()} •{" "}
+                {formatMinutesAgo(job.created_at, nowTs)}
               </div>
-            )}
+            </button>
+          );
+        })}
+      </div>
+    )}
+  </div>
+)}
 
             {/* ร้านค้าใกล้ฉันในโซนรับงาน (ดึงจาก /api/shops/nearby ตามพิกัดลงทะเบียน & รัศมีที่ Admin กำหนด) */}
             <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5 shadow-xs">
