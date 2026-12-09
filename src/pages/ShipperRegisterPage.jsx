@@ -26,6 +26,8 @@ import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 import ThaiDateTimePicker from "../components/shop/ThaiDateTimePicker";
 import TopNavbar from "../components/TopNavbar";
 import BottomNavbar from "../components/BottomNavbar";
+import ShipperPaymentStepCard from "../components/shipper/ShipperPaymentStepCard";
+import useSmartShipperState from "../hooks/useSmartShipperState";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 const DRAFT_STORAGE_KEY = "banrao_shipper_register_draft_v1";
@@ -153,6 +155,13 @@ export default function ShipperRegisterPage() {
 
   const [loading, setLoading] = useState(true);
   const [shipper, setShipper] = useState(null);
+
+
+  // [BLOCK: SHIPPER_PAYMENT_AND_BENEFITS] ดึงชุดอุปกรณ์ตามประเภทรถและสถานะอายุ 1 ปี
+const smartState = useSmartShipperState(accountId);
+const queryStep = new URLSearchParams(window.location.search).get("step");
+
+
   const [settings, setSettings] = useState({ registration_fee: 3500, annual_renewal_fee: 500 });
   const [masterOpts, setMasterOpts] = useState(DEFAULT_MASTER_OPTS);
   const [voiceGuides, setVoiceGuides] = useState({});
@@ -663,7 +672,12 @@ export default function ShipperRegisterPage() {
   );
 
   // หน้าเมื่อลงทะเบียนและเปิดใช้งานแล้ว -> ให้ไปจัดการภายใน (กองรถ / คนขับ / สัญญาเช่า / รับงาน)
-  if (shipper && shipper.approval_status === "ACTIVE") {
+  if (
+  shipper &&
+  shipper.approval_status === "ACTIVE" &&
+  queryStep !== "renew" &&
+  queryStep !== "payment"
+) {
     return wrapWithNavbars(
       <div className="max-w-lg mx-auto p-4 py-8 text-center space-y-4">
         <CheckCircle2 size={56} className="text-emerald-600 mx-auto" />
@@ -708,40 +722,40 @@ export default function ShipperRegisterPage() {
       </div>
     );
   }
-
-  if (shipper && shipper.approval_status === "APPROVED_WAITING_PAYMENT") {
+// ============================================================================
+  // [BLOCK: SHIPPER_PAYMENT_GATE] ชำระค่าบริการ 1 คันแรก / ต่ออายุ 1 ปี + AI Cyrus
+  // ============================================================================
+  if (
+    shipper &&
+    (shipper.approval_status === "APPROVED_WAITING_PAYMENT" ||
+      queryStep === "payment" ||
+      queryStep === "renew")
+  ) {
+    const isRenewal = queryStep === "renew" && shipper.approval_status === "ACTIVE";
     return wrapWithNavbars(
       <div className="max-w-lg mx-auto p-4 py-4 space-y-4">
-        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 space-y-3">
-          <div className="flex items-center gap-2 text-emerald-800 font-black text-base">
-            <CheckCircle2 size={22} /> เอกสารผ่านการตรวจสอบแล้ว!
-          </div>
-          <p className="text-xs text-emerald-900 leading-relaxed">
-            กรุณาชำระค่าสมัครแรกเข้า <strong>฿{Number(settings.registration_fee || 3500).toLocaleString()}</strong> ผ่าน Banrao Wallet เพื่อเปิดสิทธิ์รับงานและจัดการกองรถภายในระบบ
-            <br />• รถจักรยานยนต์: รับเสื้อ 2 ตัว + กระเป๋าเก็บอาหาร จัดส่งฟรีถึงบ้าน
-            <br />• รถยนต์/รถบรรทุก: รับสติ๊กเกอร์บ้านเรา Shipper จัดส่งฟรีถึงบ้าน
-            <br />• ต่ออายุการใช้งานระบบปีถัดไปเพียงปีละ ฿{Number(settings.annual_renewal_fee || 500).toLocaleString()}
-          </p>
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-slate-700">ที่อยู่จัดส่งอุปกรณ์ถึงบ้าน *</label>
-            <textarea
-              rows={3}
-              value={shippingAddress}
-              onChange={(e) => setShippingAddress(e.target.value)}
-              placeholder="บ้านเลขที่ หมู่ ตำบล อำเภอ จังหวัด รหัสไปรษณีย์ และเบอร์โทร..."
-              className="w-full rounded-xl border border-slate-300 p-2.5 text-xs bg-white"
-            />
-          </div>
-          <button
-            type="button"
-            disabled={paying}
-            onClick={handlePayRegistration}
-            className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm flex items-center justify-center gap-2"
-          >
-            <CreditCard size={16} />
-            {paying ? "กำลังตัดยอดจาก Banrao Wallet..." : `ชำระค่าสมัคร ฿${Number(settings.registration_fee || 3500).toLocaleString()} และเปิดรับงาน`}
-          </button>
-        </div>
+        <ShipperPaymentStepCard
+          accountId={accountId}
+          shipper={shipper}
+          settings={smartState?.profileState?.settings || settings}
+          benefitPackage={smartState?.profileState?.benefit_package}
+          isRenewal={isRenewal}
+          speakCyrus={(txt) => {
+            try {
+              if (typeof window !== "undefined" && "speechSynthesis" in window) {
+                window.speechSynthesis.cancel();
+                const u = new SpeechSynthesisUtterance(txt);
+                u.lang = "th-TH";
+                window.speechSynthesis.speak(u);
+              }
+            } catch {}
+          }}
+          onPaymentSuccess={(resData) => {
+            if (resData?.shipper) setShipper(resData.shipper);
+            smartState?.refresh?.();
+            navigate("/shipper-jobs");
+          }}
+        />
       </div>
     );
   }
