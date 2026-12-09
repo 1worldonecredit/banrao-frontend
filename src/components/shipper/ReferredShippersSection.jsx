@@ -12,98 +12,107 @@ const STATUS_MAP = {
   BANNED: { text: "ตัดสิทธิ์", cls: "bg-slate-200 text-slate-600" },
 };
 
+function extractPhone10(obj) {
+  if (!obj || typeof obj !== "object") return "";
+  const candidates = [
+    obj.phone,
+    obj.phone_number,
+    obj.mobile,
+    obj.tel,
+    obj.contact_phone,
+    obj.user_phone,
+  ];
+  for (const val of candidates) {
+    const digits = String(val || "").replace(/\D/g, "");
+    if (digits.length >= 9 && digits.length <= 10) {
+      return digits.length === 9 && !digits.startsWith("0") ? `0${digits}` : digits.slice(0, 10);
+    }
+  }
+  return "";
+}
+
 export default function ReferredShippersSection({ accountId, userPhone }) {
   const [shippers, setShippers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
-  const [resolvedPhone, setResolvedPhone] = useState(
-    String(userPhone || "").replace(/\D/g, "").slice(0, 10)
-  );
+
+  const localUser = JSON.parse(localStorage.getItem("userData") || "{}");
+  const effectiveAccountId = String(accountId || localUser?.account_id || localUser?.id || "").trim();
+
+  const [resolvedRefCode, setResolvedRefCode] = useState(() => {
+    const direct = String(userPhone || "").replace(/\D/g, "").slice(0, 10);
+    if (direct.length === 10) return direct;
+    const fromLocal = extractPhone10(localUser);
+    if (fromLocal.length === 10) return fromLocal;
+    return effectiveAccountId;
+  });
 
   useEffect(() => {
-    if (!accountId) {
+    if (!effectiveAccountId) {
       setLoading(false);
       return;
     }
-    fetch(`${API_BASE}/api/shipper/my-referred-shippers?account_id=${encodeURIComponent(accountId)}`)
+    fetch(`${API_BASE}/api/shipper/my-referred-shippers?account_id=${encodeURIComponent(effectiveAccountId)}`)
       .then((r) => r.json())
       .then((d) => {
         if (d.success) setShippers(d.shippers || []);
       })
       .finally(() => setLoading(false));
-  }, [accountId]);
+  }, [effectiveAccountId]);
 
   useEffect(() => {
-    const fromProp = String(userPhone || "").replace(/\D/g, "").slice(0, 10);
-    if (fromProp.length === 10) {
-      setResolvedPhone(fromProp);
+    const direct = String(userPhone || "").replace(/\D/g, "").slice(0, 10);
+    if (direct.length === 10) {
+      setResolvedRefCode(direct);
       return;
     }
-    const localUser = JSON.parse(localStorage.getItem("userData") || "{}");
-    const fromLocal = String(
-      localUser?.phone || localUser?.phone_number || localUser?.mobile || ""
-    )
-      .replace(/\D/g, "")
-      .slice(0, 10);
+    const freshLocal = JSON.parse(localStorage.getItem("userData") || "{}");
+    const fromLocal = extractPhone10(freshLocal);
     if (fromLocal.length === 10) {
-      setResolvedPhone(fromLocal);
+      setResolvedRefCode(fromLocal);
       return;
     }
-    if (!accountId) return;
-    fetch(`${API_BASE}/api/users/profile?account_id=${encodeURIComponent(accountId)}`)
+    if (!effectiveAccountId) return;
+
+    setResolvedRefCode(effectiveAccountId);
+
+    fetch(`${API_BASE}/api/users/profile?account_id=${encodeURIComponent(effectiveAccountId)}`)
       .then((r) => r.json())
       .then((d) => {
-        const raw =
-          d?.data?.phone ||
-          d?.data?.phone_number ||
-          d?.user?.phone ||
-          d?.user?.phone_number ||
-          d?.phone ||
-          "";
-        const p = String(raw).replace(/\D/g, "").slice(0, 10);
-        if (p.length === 10) setResolvedPhone(p);
+        const p =
+          extractPhone10(d?.data) ||
+          extractPhone10(d?.user) ||
+          extractPhone10(d);
+        if (p.length === 10) {
+          setResolvedRefCode(p);
+        }
       })
       .catch(() => {});
-  }, [accountId, userPhone]);
+  }, [effectiveAccountId, userPhone]);
 
-  const handleCopyInviteLink = async () => {
-    let phone = resolvedPhone;
-    if (!phone) {
-      const localUser = JSON.parse(localStorage.getItem("userData") || "{}");
-      phone = String(
-        userPhone || localUser?.phone || localUser?.phone_number || localUser?.mobile || ""
-      )
-        .replace(/\D/g, "")
-        .slice(0, 10);
-    }
-    if (!phone && accountId) {
-      try {
-        const res = await fetch(
-          `${API_BASE}/api/users/profile?account_id=${encodeURIComponent(accountId)}`
-        );
-        const d = await res.json();
-        const raw =
-          d?.data?.phone ||
-          d?.data?.phone_number ||
-          d?.user?.phone ||
-          d?.user?.phone_number ||
-          d?.phone ||
-          "";
-        phone = String(raw).replace(/\D/g, "").slice(0, 10);
-        if (phone) setResolvedPhone(phone);
-      } catch {
-        // ข้ามหากดึงไม่ได้
-      }
-    }
+  const handleCopyInviteLink = () => {
+    const freshLocal = JSON.parse(localStorage.getItem("userData") || "{}");
+    const fallbackId = String(effectiveAccountId || freshLocal?.account_id || freshLocal?.id || "").trim();
+    const fallbackPhone =
+      String(userPhone || "").replace(/\D/g, "").slice(0, 10) ||
+      extractPhone10(freshLocal);
 
-    const refParam = phone ? `?ref=${encodeURIComponent(phone)}` : "";
-    const url = `${window.location.origin}/shipper-register${refParam}`;
+    const refValue =
+      (resolvedRefCode && resolvedRefCode.length === 10 ? resolvedRefCode : "") ||
+      (fallbackPhone.length === 10 ? fallbackPhone : "") ||
+      resolvedRefCode ||
+      fallbackId;
+
+    const url = refValue
+      ? `${window.location.origin}/shipper-register?ref=${encodeURIComponent(refValue)}`
+      : `${window.location.origin}/shipper-register`;
+
+    navigator.clipboard?.writeText(url).catch(() => {});
     if (navigator.share) {
       navigator.share({ title: "สมัคร บ้านเรา Shipper", url }).catch(() => {});
     }
-    navigator.clipboard?.writeText(url).catch(() => {});
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setTimeout(() => setCopied(false), 2500);
   };
 
   return (
