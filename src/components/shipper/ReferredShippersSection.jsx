@@ -16,6 +16,9 @@ export default function ReferredShippersSection({ accountId, userPhone }) {
   const [shippers, setShippers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [resolvedPhone, setResolvedPhone] = useState(
+    String(userPhone || "").replace(/\D/g, "").slice(0, 10)
+  );
 
   useEffect(() => {
     if (!accountId) {
@@ -30,10 +33,39 @@ export default function ReferredShippersSection({ accountId, userPhone }) {
       .finally(() => setLoading(false));
   }, [accountId]);
 
+  useEffect(() => {
+    const fromProp = String(userPhone || "").replace(/\D/g, "").slice(0, 10);
+    if (fromProp.length === 10) {
+      setResolvedPhone(fromProp);
+      return;
+    }
+    const localUser = JSON.parse(localStorage.getItem("userData") || "{}");
+    const fromLocal = String(localUser?.phone || localUser?.phone_number || "")
+      .replace(/\D/g, "")
+      .slice(0, 10);
+    if (fromLocal.length === 10) {
+      setResolvedPhone(fromLocal);
+      return;
+    }
+    if (!accountId) return;
+    fetch(`${API_BASE}/api/users/profile?account_id=${encodeURIComponent(accountId)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        const p = String(d?.data?.phone || d?.user?.phone || "")
+          .replace(/\D/g, "")
+          .slice(0, 10);
+        if (p.length === 10) setResolvedPhone(p);
+      })
+      .catch(() => {});
+  }, [accountId, userPhone]);
+
   const handleCopyInviteLink = () => {
-    const refParam = userPhone ? `?ref=${encodeURIComponent(userPhone)}` : "";
+    const refParam = resolvedPhone ? `?ref=${encodeURIComponent(resolvedPhone)}` : "";
     const url = `${window.location.origin}/shipper-register${refParam}`;
-    navigator.clipboard?.writeText(url);
+    if (navigator.share) {
+      navigator.share({ title: "สมัคร บ้านเรา Shipper", url }).catch(() => {});
+    }
+    navigator.clipboard?.writeText(url).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

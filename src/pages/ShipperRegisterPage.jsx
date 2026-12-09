@@ -156,6 +156,8 @@ export default function ShipperRegisterPage() {
   const [paying, setPaying] = useState(false);
   const [shippingAddress, setShippingAddress] = useState("");
 
+  const [hasSpokenInitial, setHasSpokenInitial] = useState(false);
+
   const [form, setForm] = useState({
     citizen_id: "",
     full_name: "",
@@ -254,6 +256,9 @@ export default function ShipperRegisterPage() {
             map[g.step_key] = { text: g.speech_text, rate: Number(g.speech_rate || 1.1) };
           });
           setVoiceGuides(map);
+          if (map.STEP_1_WELCOME?.text) {
+            setActiveSpeechText(map.STEP_1_WELCOME.text);
+          }
         }
 
         let mergedOpts = { ...DEFAULT_MASTER_OPTS };
@@ -306,11 +311,15 @@ export default function ShipperRegisterPage() {
   }, [accountId]);
 
   // พูดแนะนำเมื่อเปิดหน้าหรือเปลี่ยนขั้นตอน
-  useEffect(() => {
+ useEffect(() => {
     if (loading || (shipper && shipper.approval_status !== "NEEDS_REVISION")) return;
-    speakGuide(STEP_VOICE_KEYS[step]);
-  }, [step, loading, shipper, speakGuide]);
-
+    const key = STEP_VOICE_KEYS[step];
+    if (!voiceGuides[key]?.text) return;
+    if (!hasSpokenInitial && step === 1) {
+      setHasSpokenInitial(true);
+    }
+    speakGuide(key);
+  }, [step, loading, shipper, voiceGuides, hasSpokenInitial, speakGuide]);
   // อ่าน ?ref= จากลิงก์เชิญ -> ล็อกเบอร์ผู้แนะนำอัตโนมัติ
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
