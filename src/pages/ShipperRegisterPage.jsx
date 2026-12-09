@@ -138,8 +138,7 @@ export default function ShipperRegisterPage() {
     base_address: "",
   });
 
-  // เล่นเสียง AI Cyrus จากตารางกลาง sys_cyrus_scripts ผ่าน /api/public/tts
- const speakGuide = useCallback(
+const speakGuide = useCallback(
   (stepKey, vars = {}) => {
     if (!voiceEnabled) return;
     const item = voiceGuides[stepKey];
@@ -154,6 +153,18 @@ export default function ShipperRegisterPage() {
       audioRef.current.pause();
       audioRef.current = null;
     }
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+
+    const speakFallbackBrowserTTS = () => {
+      if (!("speechSynthesis" in window)) return;
+      const utter = new SpeechSynthesisUtterance(finalText);
+      utter.lang = "th-TH";
+      utter.rate = Number(item.rate || 1.05);
+      window.speechSynthesis.speak(utter);
+    };
+
     const audio = new Audio(
       `${API_BASE}/api/public/tts?text=${encodeURIComponent(finalText)}`
     );
@@ -161,10 +172,10 @@ export default function ShipperRegisterPage() {
     audioRef.current = audio;
 
     audio.play().catch(() => {
-      // หากเบราว์เซอร์บล็อก Autoplay ให้พูดทันทีที่ผู้ใช้แตะหน้าจอครั้งแรก
+      speakFallbackBrowserTTS();
       const unlock = () => {
         if (audioRef.current === audio) {
-          audio.play().catch(() => {});
+          audio.play().catch(() => speakFallbackBrowserTTS());
         }
         window.removeEventListener("pointerdown", unlock);
       };
@@ -329,7 +340,48 @@ const formatCitizenIdValue = (raw) => {
   };
 
 
-
+const DEFAULT_MASTER_OPTS = {
+  LICENSE_TYPE: [
+    { option_code: "PERSONAL", option_label: "ใบขับขี่ส่วนบุคคล" },
+    { option_code: "PUBLIC", option_label: "ใบขับขี่สาธารณะ" },
+    { option_code: "T2", option_label: "ใบขับขี่ ท.2" },
+    { option_code: "T3", option_label: "ใบขับขี่ ท.3" },
+    { option_code: "T4", option_label: "ใบขับขี่ ท.4" },
+  ],
+  VEHICLE_TYPE: [
+    { option_code: "MOTORCYCLE", option_label: "รถจักรยานยนต์ (ส่งอาหาร/พัสดุ)" },
+    { option_code: "SEDAN", option_label: "รถเก๋ง (รับส่งผู้โดยสาร)" },
+    { option_code: "SUV", option_label: "รถ SUV (รับส่งผู้โดยสาร)" },
+    { option_code: "VAN_VIP", option_label: "รถตู้ VIP" },
+    { option_code: "VAN_10", option_label: "รถตู้ 10 ที่นั่ง" },
+    { option_code: "PICKUP", option_label: "รถกระบะ (ย้ายของ/ส่งสินค้า)" },
+    { option_code: "PICKUP_BOX", option_label: "รถกระบะตู้ทึบ" },
+    { option_code: "TRUCK_6W", option_label: "รถบรรทุก 6 ล้อ" },
+    { option_code: "TRUCK_10W", option_label: "รถบรรทุก 10 ล้อ" },
+    { option_code: "TRAILER", option_label: "รถบรรทุกเทรลเลอร์" },
+  ],
+  VEHICLE_BRAND: [
+    { option_code: "HONDA", option_label: "Honda" },
+    { option_code: "YAMAHA", option_label: "Yamaha" },
+    { option_code: "TOYOTA", option_label: "Toyota" },
+    { option_code: "ISUZU", option_label: "Isuzu" },
+    { option_code: "MITSUBISHI", option_label: "Mitsubishi" },
+    { option_code: "FORD", option_label: "Ford" },
+    { option_code: "NISSAN", option_label: "Nissan" },
+    { option_code: "HINO", option_label: "Hino" },
+    { option_code: "FUSO", option_label: "Fuso" },
+    { option_code: "OTHER", option_label: "อื่นๆ" },
+  ],
+  REG_TYPE: [
+    { option_code: "RY1", option_label: "รถยนต์นั่งส่วนบุคคลไม่เกิน 7 คน (รย.1)" },
+    { option_code: "RY2", option_label: "รถยนต์นั่งส่วนบุคคลเกิน 7 คน (รย.2)" },
+    { option_code: "RY3", option_label: "รถยนต์บรรทุกส่วนบุคคล (รย.3)" },
+    { option_code: "RY12", option_label: "รถจักรยานยนต์ส่วนบุคคล (รย.12)" },
+    { option_code: "RY17", option_label: "รถจักรยานยนต์สาธารณะ (รย.17)" },
+    { option_code: "PUBLIC_CAR", option_label: "รถยนต์รับจ้าง / สาธารณะ" },
+    { option_code: "TRUCK_YELLOW", option_label: "รถบรรทุกไม่ประจำทาง (ป้ายเหลือง/ท.)" },
+  ],
+};
 
   const handleLookupCitizen = async () => {
     const cleanCitizenId = String(form.citizen_id || "").replace(/\D/g, "");
@@ -588,7 +640,10 @@ const formatCitizenIdValue = (raw) => {
   );
 
   return (
-    <div className="max-w-lg mx-auto p-4 py-6 space-y-4">
+    <div
+  className="flex-1 w-full"
+  style={{ paddingTop: "112px", paddingBottom: "136px" }}
+>
         <div className="sticky top-0 z-40 w-full">
         <TopNavbar userData={userData} />
       </div>
