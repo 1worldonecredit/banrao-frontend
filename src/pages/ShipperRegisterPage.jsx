@@ -135,6 +135,7 @@ export default function ShipperRegisterPage() {
   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
   const accountId = userData.account_id || userData.id || "";
   const audioRef = useRef(null);
+  const resolvedRefRef = useRef(false);
 
   const [loading, setLoading] = useState(true);
   const [shipper, setShipper] = useState(null);
@@ -155,7 +156,6 @@ export default function ShipperRegisterPage() {
   const [submitting, setSubmitting] = useState(false);
   const [paying, setPaying] = useState(false);
   const [shippingAddress, setShippingAddress] = useState("");
-
   const [hasSpokenInitial, setHasSpokenInitial] = useState(false);
 
   const [form, setForm] = useState({
@@ -311,7 +311,7 @@ export default function ShipperRegisterPage() {
   }, [accountId]);
 
   // พูดแนะนำเมื่อเปิดหน้าหรือเปลี่ยนขั้นตอน
- useEffect(() => {
+  useEffect(() => {
     if (loading || (shipper && shipper.approval_status !== "NEEDS_REVISION")) return;
     const key = STEP_VOICE_KEYS[step];
     if (!voiceGuides[key]?.text) return;
@@ -320,7 +320,7 @@ export default function ShipperRegisterPage() {
     }
     speakGuide(key);
   }, [step, loading, shipper, voiceGuides, hasSpokenInitial, speakGuide]);
-  
+
   // ค้นหาผู้แนะนำเมื่อกรอกครบ 10 หลัก + ให้ AI Cyrus ทักทายชื่อผู้แนะนำ
   const checkReferrer = useCallback(
     async (phone) => {
@@ -351,17 +351,18 @@ export default function ShipperRegisterPage() {
     [accountId, speakGuide]
   );
 
-  // อ่าน ?ref= จากลิงก์เชิญ -> ล็อกเบอร์ผู้แนะนำอัตโนมัติ + ดึงข้อมูลทันที
+  // อ่าน ?ref= จากลิงก์เชิญ -> ล็อกเบอร์ผู้แนะนำอัตโนมัติ (ห้ามแก้ไข) + ดึงข้อมูลทันที
   useEffect(() => {
+    if (resolvedRefRef.current) return;
     const params = new URLSearchParams(window.location.search);
     const refParam = (params.get("ref") || "").trim();
     if (!refParam) return;
 
+    resolvedRefRef.current = true;
     const digitsOnly = refParam.replace(/\D/g, "");
     if (/^0\d{9}$/.test(digitsOnly)) {
       setReferrerPhone(digitsOnly);
       setIsReferrerLocked(true);
-      checkReferrer(digitsOnly);
       return;
     }
 
@@ -382,7 +383,6 @@ export default function ShipperRegisterPage() {
           setReferrerPhone(cleanPhone);
           setIsReferrerLocked(true);
           if (data.data) setReferrerInfo(data.data);
-          checkReferrer(cleanPhone);
         }
       })
       .catch(() => {})
@@ -393,15 +393,16 @@ export default function ShipperRegisterPage() {
     return () => {
       cancelled = true;
     };
-  }, [checkReferrer]);
+  }, []);
 
+  // เมื่อเบอร์ผู้แนะนำครบ 10 หลัก (ทั้งจากลิงก์และพิมพ์เอง) ให้ดึงข้อมูลและทักทาย
   useEffect(() => {
     if (referrerPhone.length === 10) {
       checkReferrer(referrerPhone);
-    } else {
+    } else if (!isReferrerLocked) {
       setReferrerInfo(null);
     }
-  }, [referrerPhone, checkReferrer]);
+  }, [referrerPhone, isReferrerLocked, checkReferrer]);
 
   const handleCitizenIdChange = (e) => {
     setForm((f) => ({ ...f, citizen_id: formatCitizenIdValue(e.target.value) }));
@@ -835,7 +836,7 @@ export default function ShipperRegisterPage() {
               </div>
             )}
 
-            {/* กล่องผู้แนะนำ (มาตรฐานเดียวกับ RegisterVillage.jsx) */}
+            {/* กล่องผู้แนะนำ (มาตรฐานเดียวกับ RegisterVillage.jsx — ล็อกห้ามแก้เมื่อมาจากลิงก์เชิญ) */}
             <div className="bg-sky-50/70 p-4 rounded-2xl border border-sky-200 mt-2 space-y-2">
               <label className="font-extrabold text-sky-900 text-xs flex items-center gap-1.5">
                 <Users size={15} className="text-sky-600" /> ผู้แนะนำการสมัคร Shipper (ถ้ามี — เพื่อรับสิทธิ์แชร์รายได้ระบบ)
@@ -849,10 +850,16 @@ export default function ShipperRegisterPage() {
                 placeholder="08xxxxxxxx (กรอกเฉพาะตัวเลข 10 หลัก)"
                 value={referrerPhone}
                 onChange={(e) => {
-                  if (!isReferrerLocked) setReferrerPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
+                  if (isReferrerLocked) return;
+                  setReferrerPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
+                }}
+                onKeyDown={(e) => {
+                  if (isReferrerLocked) e.preventDefault();
                 }}
                 className={`w-full rounded-xl border border-sky-300 px-3 py-2 text-xs font-bold ${
-                  isReferrerLocked ? "bg-slate-100 text-slate-600 cursor-not-allowed" : "bg-white"
+                  isReferrerLocked
+                    ? "bg-slate-200 text-slate-700 cursor-not-allowed select-none"
+                    : "bg-white"
                 }`}
               />
               {isReferrerLocked && (
