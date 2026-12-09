@@ -33,14 +33,11 @@ import BottomNavbar from "../components/BottomNavbar";
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
 const ALL_CATEGORIES = [
-  { id: "FOOD_DELIVERY", label: "ส่งอาหาร / สินค้า", icon: Utensils, defaultRadius: 10 },
-  { id: "PASSENGER", label: "รถโดยสาร", icon: Car, defaultRadius: 25 },
-  { id: "FREIGHT_MOVING", label: "ย้ายของ / ขนส่ง", icon: Package, defaultRadius: 50 },
+  { id: "FOOD_DELIVERY", label: "ส่งอาหาร / สินค้า", icon: Utensils, defaultRadius: 5 },
+  { id: "PASSENGER", label: "รถโดยสาร", icon: Car, defaultRadius: 15 },
+  { id: "FREIGHT_MOVING", label: "ย้ายของ / ขนส่ง", icon: Package, defaultRadius: 30 },
 ];
 
-const RADIUS_OPTIONS = [5, 10, 15, 30, 50];
-
-// แปลงตัวเลขเป็นคำอ่านภาษาไทย ป้องกัน TTS อ่านตัวเลขเป็นภาษาอังกฤษ
 function numberToThaiWords(num) {
   const n = Math.floor(Math.abs(Number(num)));
   if (!Number.isFinite(n)) return "";
@@ -73,6 +70,9 @@ function numberToThaiWords(num) {
 
 function formatThaiSpeechText(raw = "") {
   return String(raw)
+    .replace(/AI\s*Cyrus/gi, "เอไอ ไซรัส")
+    .replace(/Shipper/gi, "ชิปเปอร์")
+    .replace(/Wallet/gi, "วอลเล็ต")
     .replace(/(\d+)\.(\d+)\s*กิโลเมตร/g, (_, a, b) => {
       const decWords = String(b)
         .split("")
@@ -121,7 +121,6 @@ function formatMinutesAgo(createdAt, nowTs) {
   return `ขอมาแล้ว ${hrs} ชม. ${remMin} นาที`;
 }
 
-// โซนเสียบหน้าเสริมสำหรับ QR ให้ร้านค้าสแกน (พร้อมต่อยอดเป็น Component แยกได้ทันที)
 function ShopPickupQrPlugSlot({ job, shipper, isOpen, onToggle }) {
   if (!job) return null;
 
@@ -178,9 +177,6 @@ function ShopPickupQrPlugSlot({ job, shipper, isOpen, onToggle }) {
             <div>
               <strong>ผู้รับงาน:</strong> {shipper?.full_name || shipper?.shipper_code || "-"}
             </div>
-            <div className="text-[11px] text-slate-500">
-              * รองรับการเสียบหน้าโมดูลสแกน/ยืนยันรับสินค้าของร้านค้าในขั้นตอนถัดไป
-            </div>
           </div>
         </div>
       )}
@@ -201,13 +197,12 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
 
   const [tab, setTab] = useState("BOARD");
   const [category, setCategory] = useState("");
-  const [viewMode, setViewMode] = useState("MAP"); // MAP เป็นหลัก | LIST
-  const [radiusKm, setRadiusKm] = useState(10);
+  const [viewMode, setViewMode] = useState("MAP");
   const [mapType, setMapType] = useState("m");
   const [loading, setLoading] = useState(true);
   const [nowTs, setNowTs] = useState(() => Date.now());
 
-  const [driverPos, setDriverPos] = useState(null);
+  const [gpsPos, setGpsPos] = useState(null);
   const [shipper, setShipper] = useState(null);
   const [compliance, setCompliance] = useState({
     can_accept_jobs: false,
@@ -221,10 +216,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
   const [uploadingKey, setUploadingKey] = useState("");
   const [openQrJobId, setOpenQrJobId] = useState("");
 
-  // สคริปต์เสียง AI Cyrus ดึงจากระบบกลาง / CMS ก่อน (ไม่ฝังคำพูดตายตัว)
   const [voiceScripts, setVoiceScripts] = useState({});
-
-  // ปุ่มลอยงานใหม่ + จุดที่เลือกบนแผนที่
   const [selectedMapJob, setSelectedMapJob] = useState(null);
   const [floatingAlertJob, setFloatingAlertJob] = useState(null);
   const announcedJobIdsRef = useRef(new Set());
@@ -233,27 +225,26 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     let active = true;
     (async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/admin/welcome-cms/overview`);
+        const res = await fetch(`${API_BASE}/api/public/cyrus-scripts/SHIPPER_JOB_BOARD`);
         if (!res.ok) return;
         const data = await res.json();
-        const rawScripts =
-          data?.voice_scripts || data?.scripts || data?.data?.voice_scripts || [];
+        const rawScripts = data?.data || data?.scripts || [];
         if (!active || !Array.isArray(rawScripts)) return;
 
         const map = {};
         for (const item of rawScripts) {
-          const key = item?.code || item?.key || item?.event_key || item?.id;
-          const text = item?.text || item?.script || item?.message || item?.content;
+          const key = item?.step_key || item?.code || item?.key;
+          const text = item?.script_text || item?.text;
           if (key && text) {
             map[String(key)] = {
               text: String(text),
-              rate: Number(item?.rate || item?.speed || 1.02) || 1.02,
+              rate: Number(item?.speech_rate || item?.rate || 1.05) || 1.05,
             };
           }
         }
         setVoiceScripts(map);
       } catch {
-        // ไม่ให้ API สคริปต์ทำหน้ากระดานรับงานพัง
+        // ignore
       }
     })();
     return () => {
@@ -270,21 +261,25 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     (scriptKey, vars = {}, fallbackText = "") => {
       const entry = voiceScripts[scriptKey];
       const rawText = entry?.text ? renderTemplate(entry.text, vars) : fallbackText;
-      if (!rawText) return;
+      const thaiText = formatThaiSpeechText(rawText);
+      if (!thaiText) return;
 
       try {
-        if (typeof window !== "undefined" && "speechSynthesis" in window) {
-          window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(formatThaiSpeechText(rawText));
-          utter.lang = "th-TH";
-          utter.rate = entry?.rate || 1.02;
-          const voices = window.speechSynthesis.getVoices?.() || [];
-          const thVoice = voices.find((v) => /th/i.test(v.lang));
-          if (thVoice) utter.voice = thVoice;
-          window.speechSynthesis.speak(utter);
-        }
+        const audio = new Audio(
+          `${API_BASE}/api/public/tts?text=${encodeURIComponent(thaiText)}`
+        );
+        audio.playbackRate = entry?.rate || 1.05;
+        audio.play().catch(() => {
+          if (typeof window !== "undefined" && "speechSynthesis" in window) {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(thaiText);
+            utter.lang = "th-TH";
+            utter.rate = entry?.rate || 1.05;
+            window.speechSynthesis.speak(utter);
+          }
+        });
       } catch {
-        // ignore tts error
+        // ignore
       }
     },
     [voiceScripts]
@@ -299,13 +294,12 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setDriverPos({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setGpsPos({ lat: pos.coords.latitude, lng: pos.coords.longitude });
       },
       () => {}
     );
   }, []);
 
-  // แสดงเฉพาะ Tab ประเภทรถที่ลงทะเบียนไว้จริง
   const visibleCategories = useMemo(() => {
     if (!shipper) return [ALL_CATEGORIES[0]];
     const allowed =
@@ -321,11 +315,45 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     const stillValid = visibleCategories.some((c) => c.id === category);
     if (!stillValid) {
       setCategory(visibleCategories[0].id);
-      setRadiusKm(visibleCategories[0].defaultRadius || 10);
     }
   }, [visibleCategories, category]);
 
   const activeCategory = category || visibleCategories[0]?.id || "FOOD_DELIVERY";
+
+  // รัศมีรับงานที่ Admin กำหนด (คนขับปรับเองไม่ได้)
+  const adminAssignedRadiusKm = useMemo(() => {
+    if (Number(shipper?.effective_radius_km) > 0) {
+      return Number(shipper.effective_radius_km);
+    }
+    if (Number(shipper?.admin_radius_km) > 0) {
+      return Number(shipper.admin_radius_km);
+    }
+    const catMeta = ALL_CATEGORIES.find((c) => c.id === activeCategory);
+    return catMeta?.defaultRadius || 5;
+  }, [shipper, activeCategory]);
+
+  // จุดลงทะเบียนของคนขับ (ให้ความสำคัญอันดับ 1 เพื่อไม่ให้ IP กรุงเทพฯ ดึงแผนที่หนี)
+  const registeredPos = useMemo(() => {
+    const lat = Number(
+      shipper?.registered_lat ?? shipper?.base_lat ?? shipper?.lat ?? userData?.lat
+    );
+    const lng = Number(
+      shipper?.registered_lng ?? shipper?.base_lng ?? shipper?.lng ?? userData?.lng
+    );
+    if (Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) {
+      return { lat, lng };
+    }
+    return null;
+  }, [shipper, userData]);
+
+  const effectiveDriverPos = useMemo(() => {
+    if (registeredPos && gpsPos) {
+      const diffKm = calcHaversineKm(registeredPos.lat, registeredPos.lng, gpsPos.lat, gpsPos.lng);
+      if (diffKm !== null && diffKm <= 80) return gpsPos;
+      return registeredPos;
+    }
+    return registeredPos || gpsPos;
+  }, [registeredPos, gpsPos]);
 
   const loadBoard = useCallback(async () => {
     if (!accountId) {
@@ -350,7 +378,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
         setOpenJobs(Array.isArray(d.open_jobs) ? d.open_jobs : []);
       }
     } catch {
-      // กัน API หลักสะดุดไม่ให้หน้าพัง
+      // ignore
     } finally {
       setLoading(false);
     }
@@ -366,7 +394,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
       const d = await res.json();
       if (d.success) setHistory(Array.isArray(d.history) ? d.history : []);
     } catch {
-      // ignore history error
+      // ignore
     }
   }, [accountId]);
 
@@ -383,8 +411,13 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
   const filteredOpenJobs = useMemo(() => {
     return (openJobs || [])
       .map((job) => {
-        const distFromDriverKm = driverPos
-          ? calcHaversineKm(driverPos.lat, driverPos.lng, job.pickup_lat, job.pickup_lng)
+        const distFromDriverKm = effectiveDriverPos
+          ? calcHaversineKm(
+              effectiveDriverPos.lat,
+              effectiveDriverPos.lng,
+              job.pickup_lat,
+              job.pickup_lng
+            )
           : null;
         const routeKm = Number((Number(job.distance_meters || 0) / 1000).toFixed(2));
         return {
@@ -395,9 +428,9 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
       })
       .filter((job) => {
         if (job.distFromDriverKm === null) return true;
-        return job.distFromDriverKm <= radiusKm;
+        return job.distFromDriverKm <= adminAssignedRadiusKm;
       });
-  }, [openJobs, driverPos, radiusKm]);
+  }, [openJobs, effectiveDriverPos, adminAssignedRadiusKm]);
 
   useEffect(() => {
     if (!filteredOpenJobs.length) return;
@@ -434,7 +467,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
         (pos) => {
           const lat = pos.coords.latitude;
           const lng = pos.coords.longitude;
-          setDriverPos({ lat, lng });
+          setGpsPos({ lat, lng });
           activeJobs.forEach((job) => {
             fetch(`${API_BASE}/api/shipper/jobs/${job.job_id}/live-location`, {
               method: "POST",
@@ -477,8 +510,13 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
 
     setBusyJobId(job.job_id);
     try {
-      const distToShopKm = driverPos
-        ? calcHaversineKm(driverPos.lat, driverPos.lng, job.pickup_lat, job.pickup_lng)
+      const distToShopKm = effectiveDriverPos
+        ? calcHaversineKm(
+            effectiveDriverPos.lat,
+            effectiveDriverPos.lng,
+            job.pickup_lat,
+            job.pickup_lng
+          )
         : null;
 
       const res = await fetch(`${API_BASE}/api/shipper/jobs/${job.job_id}/accept`, {
@@ -486,8 +524,8 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           account_id: accountId,
-          driver_lat: driverPos?.lat || null,
-          driver_lng: driverPos?.lng || null,
+          driver_lat: effectiveDriverPos?.lat || null,
+          driver_lng: effectiveDriverPos?.lng || null,
           distance_to_pickup_km: distToShopKm,
         }),
       });
@@ -616,8 +654,10 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
   };
 
   const mapFocusJob = selectedMapJob || filteredOpenJobs[0] || activeJobs[0] || null;
-  const mapCenterLat = mapFocusJob?.pickup_lat || driverPos?.lat || 16.419;
-  const mapCenterLng = mapFocusJob?.pickup_lng || driverPos?.lng || 101.156;
+  const mapCenterLat =
+    mapFocusJob?.pickup_lat || effectiveDriverPos?.lat || 16.419;
+  const mapCenterLng =
+    mapFocusJob?.pickup_lng || effectiveDriverPos?.lng || 101.156;
 
   return (
     <div className="min-h-screen bg-slate-100 pt-20 pb-36">
@@ -812,10 +852,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                     <button
                       key={c.id}
                       type="button"
-                      onClick={() => {
-                        setCategory(c.id);
-                        setRadiusKm(c.defaultRadius || 10);
-                      }}
+                      onClick={() => setCategory(c.id)}
                       className={`p-2.5 rounded-xl border text-[11px] font-extrabold flex items-center justify-center gap-1.5 ${
                         activeCategory === c.id
                           ? "bg-slate-900 text-white border-slate-900 shadow"
@@ -830,7 +867,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
               </div>
             )}
 
-            {/* งานที่กำลังดำเนินการอยู่ + โซนเสียบหน้า QR ให้ร้านสแกน */}
             {activeJobs.map((job) => {
               const qrExpanded = openQrJobId === String(job.job_id);
               return (
@@ -847,7 +883,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                     </span>
                   </div>
 
-                  {/* โซนเสียบหน้าจอ QR ให้ร้านสแกน */}
                   {extraSlots.shopQrComponent ? (
                     extraSlots.shopQrComponent({ job, shipper })
                   ) : (
@@ -981,13 +1016,19 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
               );
             })}
 
-            {/* แถบคุมรัศมีระยะทาง + สลับมุมมอง แผนที่ (หลัก) / รายการ */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-xs space-y-2.5">
+            {/* แถบแสดงรัศมีมาตรฐานที่ Admin กำหนด (คนขับปรับเองไม่ได้) + สลับมุมมอง แผนที่ถนน / รายการ */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-xs space-y-2">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-1.5 text-xs font-black text-slate-800">
-                  <Navigation size={14} className="text-emerald-600" />
-                  <span>รัศมีรับงานรอบตัวคุณ (คุมคุณภาพสินค้า):</span>
+                <div className="flex items-center gap-2 text-xs font-black text-slate-800">
+                  <Navigation size={14} className="text-emerald-600 shrink-0" />
+                  <span>
+                    รัศมีรับงานพื้นที่ของคุณ:{" "}
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">
+                      ไม่เกิน {adminAssignedRadiusKm} กม.
+                    </span>
+                  </span>
                 </div>
+
                 <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
                   <button
                     type="button"
@@ -996,7 +1037,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                       viewMode === "MAP" ? "bg-slate-900 text-white" : "text-slate-600"
                     }`}
                   >
-                    <MapIcon size={12} /> แผนที่
+                    <MapIcon size={12} /> แผนที่ถนน
                   </button>
                   <button
                     type="button"
@@ -1010,44 +1051,30 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                {RADIUS_OPTIONS.map((km) => (
-                  <button
-                    key={km}
-                    type="button"
-                    onClick={() => setRadiusKm(km)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-extrabold shrink-0 ${
-                      radiusKm === km
-                        ? "bg-emerald-600 text-white"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                    }`}
-                  >
-                    ไม่เกิน {km} กม.
-                  </button>
-                ))}
+              <div className="text-[11px] text-slate-500">
+                * รัศมีรับงานกำหนดโดยผู้ดูแลระบบตามความหนาแน่นของร้านค้าและจำนวนคนขับในพื้นที่ เพื่อรักษาคุณภาพและความสดใหม่ของอาหารและเครื่องดื่ม
               </div>
             </div>
 
-            {/* มุมมองแผนที่เป็นหลัก */}
             {viewMode === "MAP" && (
               <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
                 <div className="p-3 bg-slate-900 text-white flex items-center justify-between gap-2">
                   <span className="text-xs font-extrabold">
-                    แผนที่งานในรัศมี {radiusKm} กม. ({filteredOpenJobs.length} งาน)
+                    แผนที่ถนนโซนรับงาน (รัศมี {adminAssignedRadiusKm} กม. • {filteredOpenJobs.length} งาน)
                   </span>
                   <button
                     type="button"
                     onClick={() => setMapType((m) => (m === "m" ? "k" : "m"))}
                     className="px-2.5 py-1 rounded-lg bg-white/10 text-[11px] font-bold flex items-center gap-1"
                   >
-                    <Layers size={12} /> {mapType === "m" ? "ดาวเทียม" : "แผนที่ถนน"}
+                    <Layers size={12} /> {mapType === "m" ? "สลับเป็นดาวเทียม" : "สลับเป็นแผนที่ถนน"}
                   </button>
                 </div>
 
                 <iframe
                   title="shipper-jobs-radar-map"
                   className="w-full h-64 border-b"
-                  src={`https://maps.google.com/maps?q=${mapCenterLat},${mapCenterLng}&t=${mapType}&z=14&output=embed`}
+                  src={`https://maps.google.com/maps?q=${mapCenterLat},${mapCenterLng}&t=${mapType}&z=15&output=embed`}
                 />
 
                 {filteredOpenJobs.length > 0 && (
@@ -1083,11 +1110,10 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
               </div>
             )}
 
-            {/* รายการงานว่าง */}
             <div className="space-y-3">
               {filteredOpenJobs.length === 0 ? (
                 <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-400">
-                  ยังไม่มีงานใหม่ในรัศมี {radiusKm} กม. ลองขยายรัศมีหรือกดรีเฟรชด้านบน
+                  ยังไม่มีงานใหม่ในรัศมี {adminAssignedRadiusKm} กม. ที่ผู้ดูแลระบบกำหนด ลองกดรีเฟรชด้านบน
                 </div>
               ) : (
                 filteredOpenJobs.map((job) => {
