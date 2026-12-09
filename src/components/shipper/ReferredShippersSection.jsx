@@ -59,9 +59,17 @@ export default function ReferredShippersSection({ accountId, userPhone }) {
       .catch(() => {});
   }, [accountId, userPhone]);
 
-  const handleCopyInviteLink = () => {
-    const refParam = resolvedPhone ? `?ref=${encodeURIComponent(resolvedPhone)}` : "";
+ const handleCopyInviteLink = () => {
+    const localUser = JSON.parse(localStorage.getItem("userData") || "{}");
+    const fallbackPhone = String(
+      resolvedPhone || userPhone || localUser?.phone || localUser?.phone_number || ""
+    )
+      .replace(/\D/g, "")
+      .slice(0, 10);
+
+    const refParam = fallbackPhone ? `?ref=${encodeURIComponent(fallbackPhone)}` : "";
     const url = `${window.location.origin}/shipper-register${refParam}`;
+
     if (navigator.share) {
       navigator.share({ title: "สมัคร บ้านเรา Shipper", url }).catch(() => {});
     }
