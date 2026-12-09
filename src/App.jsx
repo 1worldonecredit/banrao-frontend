@@ -62,7 +62,7 @@ import ShipperRegisterPage from "./pages/ShipperRegisterPage";
 import ShipperJobBoardPage from "./pages/ShipperJobBoardPage";
 import ChatPage from './pages/ChatPage';
 import CustomerDeliveryTrackerPill from "./components/shop/CustomerDeliveryTrackerPill";
-import ShipperFleetManager from "./pages/ShipperFleetManager"; 
+//import ShipperFleetManager from "./pages/ShipperFleetManager"; 
 
 function App() {
   return (
@@ -134,7 +134,7 @@ function App() {
         <Route path="/my-shop" element={<MyShopDashboard />} />
         <Route path="/water-request" element={<WaterRequestPage />} />
         <Route path="/shipper-register" element={<ShipperRegisterPage />} />
-        <Route path="/shipper-jobs" element={<ShipperFleetManager />} />
+        {/* <Route path="/shipper-jobs" element={<ShipperFleetManager />} />*/}
 
         <Route
           path="/water-users"
