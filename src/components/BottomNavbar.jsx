@@ -21,50 +21,44 @@ const BASE_NAV_ITEMS = [
     path: "/dashboard",
     label: "หน้าหลัก",
     icon: LayoutGrid,
-    activeBg: "from-emerald-500 to-teal-500",
-    activeText: "text-emerald-300",
-    shadow: "shadow-emerald-500/35",
+    activeGradient: "linear-gradient(135deg, #10b981, #0d9488)",
+    activeColor: "#34d399",
     // TODO [FUTURE]: รองรับ badge แจ้งเตือนภาพรวมรายวัน / ข้อความสำคัญ
   },
   {
     path: "/wallet",
     label: "กระเป๋าเงิน",
     icon: Wallet,
-    activeBg: "from-sky-500 to-blue-500",
-    activeText: "text-sky-300",
-    shadow: "shadow-sky-500/35",
+    activeGradient: "linear-gradient(135deg, #0ea5e9, #2563eb)",
+    activeColor: "#38bdf8",
     // TODO [FUTURE]: แสดง badge ยอดรอโอน / สถานะสลิป หรือแจ้งเตือนยอดเงินประกันไม่พอ
   },
   {
     path: "/media",
     label: "วีดีโอ",
     icon: PlaySquare,
-    activeBg: "from-rose-500 to-pink-500",
-    activeText: "text-rose-300",
-    shadow: "shadow-rose-500/35",
+    activeGradient: "linear-gradient(135deg, #f43f5e, #db2777)",
+    activeColor: "#fb7185",
     // TODO [FUTURE]: แสดงจุดแจ้งเตือนคลิปแนะนำ/ประกาศใหม่จากระบบ
   },
   {
     path: "/chat",
     label: "แชท",
     icon: MessageCircle,
-    activeBg: "from-teal-500 to-emerald-500",
-    activeText: "text-teal-300",
-    shadow: "shadow-teal-500/35",
+    activeGradient: "linear-gradient(135deg, #14b8a6, #059669)",
+    activeColor: "#2dd4bf",
     // TODO [FUTURE]: เชื่อมจำนวนข้อความที่ยังไม่อ่าน (unreadCount) แบบเรียลไทม์
   },
   {
     path: "/shop",
     label: "ร้านค้า",
     icon: Store,
-    activeBg: "from-amber-500 to-orange-500",
-    activeText: "text-amber-300",
-    shadow: "shadow-amber-500/35",
+    activeGradient: "linear-gradient(135deg, #f59e0b, #ea580c)",
+    activeColor: "#fbbf24",
     // TODO [FUTURE]: เชื่อมปุ่มลัดหลังบ้านร้านค้า / ออเดอร์ใหม่เมื่อผู้ใช้เป็นเจ้าของร้าน
   },
 ];
 
-// ดึง account_id จาก localStorage ให้ยืดหยุ่นตามโครงสร้างโปรเจกต์
 function resolveCurrentAccountId() {
   try {
     const direct =
@@ -75,6 +69,7 @@ function resolveCurrentAccountId() {
 
     const rawUser =
       localStorage.getItem("user") ||
+      localStorage.getItem("userData") ||
       localStorage.getItem("banrao_user") ||
       localStorage.getItem("currentUser");
     if (rawUser) {
@@ -87,7 +82,6 @@ function resolveCurrentAccountId() {
   return "";
 }
 
-// ตัวช่วยเสียง AI Cyrus (รองรับ Web Speech API ภาษาไทยและพร้อมเชื่อมเสียงสังเคราะห์/ไฟล์เสียง AI Cyrus ในอนาคต)
 function defaultSpeakCyrus(text) {
   try {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -128,7 +122,7 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
   const daysRemaining = subscription?.days_remaining;
   const isExpiringSoon = Boolean(subscription?.is_expiring_soon);
 
-  // สร้างปุ่มเมนูเฉพาะบทบาทและธุรกิจที่ผู้ใช้มีจริง (ไม่มีอะไรที่ผ่านลงทะเบียนจะไม่แสดง)
+  // แสดงเฉพาะบทบาทและธุรกิจที่ผู้ใช้มีจริงเท่านั้น
   const roleShortcuts = useMemo(() => {
     const list = [];
 
@@ -138,7 +132,7 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
         label: "ส่งอาหาร",
         to: "/shipper-jobs?category=FOOD_DELIVERY",
         isDriver: true,
-        badgeBg: "bg-emerald-600/90 hover:bg-emerald-500 text-white border-emerald-400/50",
+        bg: "#059669",
         icon: Utensils,
         // TODO [FUTURE]: แสดงจำนวนงานเปิดรับใหม่ในโซนใกล้เคียงแบบเรียลไทม์
       });
@@ -150,7 +144,7 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
         label: "แท็กซี่ / โดยสาร",
         to: "/shipper-jobs?category=PASSENGER",
         isDriver: true,
-        badgeBg: "bg-sky-600/90 hover:bg-sky-500 text-white border-sky-400/50",
+        bg: "#0284c7",
         icon: Car,
         // TODO [FUTURE]: เชื่อมโหมดอู่แท็กซี่ / สถานะรถว่างหรือกำลังให้บริการ
       });
@@ -162,7 +156,7 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
         label: "รถขนส่ง",
         to: "/shipper-jobs?category=FREIGHT_MOVING",
         isDriver: true,
-        badgeBg: "bg-indigo-600/90 hover:bg-indigo-500 text-white border-indigo-400/50",
+        bg: "#4f46e5",
         icon: Truck,
         // TODO [FUTURE]: เชื่อมคำนวณน้ำหนัก/ขนาดรถขนส่งและงานเหมาเที่ยว
       });
@@ -174,7 +168,7 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
         label: "ร้านค้าของฉัน",
         to: "/my-shop",
         isDriver: false,
-        badgeBg: "bg-amber-600/90 hover:bg-amber-500 text-white border-amber-400/50",
+        bg: "#d97706",
         icon: Store,
         // TODO [FUTURE]: เชื่อมจำนวนออเดอร์รอแพ็ค/รอส่งให้ไรเดอร์
       });
@@ -186,7 +180,7 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
         label: "ที่พัก / โรงแรม",
         to: "/my-accommodation",
         isDriver: false,
-        badgeBg: "bg-violet-600/90 hover:bg-violet-500 text-white border-violet-400/50",
+        bg: "#7c3aed",
         icon: Building,
         // TODO [FUTURE]: เชื่อมจำนวนห้องว่าง / การเช็กอินวันนี้
       });
@@ -195,13 +189,15 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
     return list;
   }, [hasFoodDelivery, hasPassenger, hasFreight, hasShopOwner, hasHotelOwner]);
 
-  // ข้อความแจ้งเตือนสำคัญ (บังคับชำระเงินก่อนใช้งาน / เอกสารไม่ผ่าน / ใกล้หมดอายุ 1 ปี)
+  // แจ้งเตือนสำคัญ (บังคับชำระเงินก่อนใช้งาน / เอกสารไม่ผ่าน / ใกล้หมดอายุ 1 ปี)
   const alertBanner = useMemo(() => {
     if (!profileState?.shipper) return null;
 
     if (approvalStatus === "NEEDS_REVISION") {
       return {
-        tone: "bg-rose-950/95 border-rose-500/70 text-rose-100",
+        bg: "rgba(69, 10, 10, 0.96)",
+        border: "1px solid rgba(248, 113, 113, 0.75)",
+        color: "#fecaca",
         text: "เอกสารขับรถไม่ผ่านการตรวจสอบ • กดเพื่อแก้ไขและส่งตรวจใหม่",
         actionLabel: "ไปหน้าแก้ไข",
         target: "/shipper-register?mode=revise",
@@ -212,8 +208,10 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
 
     if (mustPayBeforeUse || approvalStatus === "APPROVED_WAITING_PAYMENT") {
       return {
-        tone: "bg-amber-950/95 border-amber-400/75 text-amber-100",
-        text: "อนุมัติแล้ว! ต้องชำระค่าบริการสำหรับรถคันแรกก่อนใช้งานเมนูขั้นถัดไป (รับชุดอุปกรณ์ + อายุ 1 ปี)",
+        bg: "rgba(69, 26, 3, 0.96)",
+        border: "1px solid rgba(251, 191, 36, 0.8)",
+        color: "#fef3c7",
+        text: "อนุมัติแล้ว! ต้องชำระค่าบริการรถคันแรกก่อนใช้งานเมนูขั้นถัดไป (รับชุดอุปกรณ์ + อายุ 1 ปี)",
         actionLabel: "ชำระเงินเลย",
         target: "/shipper-register?step=payment",
         cyrusMsg:
@@ -223,7 +221,9 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
 
     if (isShipperExpired) {
       return {
-        tone: "bg-rose-950/95 border-rose-500/75 text-rose-100",
+        bg: "rgba(69, 10, 10, 0.96)",
+        border: "1px solid rgba(248, 113, 113, 0.8)",
+        color: "#fecaca",
         text: "ครบกำหนดอายุการใช้งาน 1 ปีแล้ว • กรุณาต่ออายุก่อนรับงานขั้นถัดไป",
         actionLabel: "ต่ออายุ 1 ปี",
         target: "/shipper-register?step=renew",
@@ -234,7 +234,9 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
 
     if (isExpiringSoon && typeof daysRemaining === "number") {
       return {
-        tone: "bg-amber-950/90 border-amber-400/60 text-amber-100",
+        bg: "rgba(69, 26, 3, 0.95)",
+        border: "1px solid rgba(251, 191, 36, 0.65)",
+        color: "#fef3c7",
         text: `แจ้งเตือนต่ออายุ: อายุการใช้งานระบบ 1 ปี เหลืออีก ${daysRemaining} วัน`,
         actionLabel: "ต่ออายุล่วงหน้า",
         target: "/shipper-register?step=renew",
@@ -252,7 +254,6 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
     daysRemaining,
   ]);
 
-  // กฎ Hard-Lock: หากยังไม่ชำระค่าบริการคันแรกหรือหมดอายุ ห้ามเข้าหน้างานขับรถขั้นถัดไป ให้บังคับเปิดหน้าชำระเงินทันที
   const handleShortcutClick = (e, item) => {
     if (item.isDriver && (mustPayBeforeUse || isShipperExpired)) {
       e.preventDefault();
@@ -278,27 +279,84 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
 
       <nav
         aria-label="แถบนำทางหลักและธุรกิจของผู้ใช้"
-        className="fixed bottom-0 left-0 right-0 z-40 px-2 pb-2 pt-1 pointer-events-none"
+        style={{
+          position: "fixed",
+          bottom: 0,
+          left: 0,
+          right: 0,
+          zIndex: 40,
+          padding: "4px 8px 8px 8px",
+          pointerEvents: "none",
+        }}
       >
-        <div className="max-w-xl mx-auto pointer-events-auto flex flex-col gap-1.5">
-          {/* แถบแจ้งเตือนสำคัญ (บังคับชำระเงินก่อนใช้งาน / เอกสารไม่ผ่าน / ใกล้หมดอายุ 1 ปี) */}
+        <div
+          style={{
+            maxWidth: 576,
+            margin: "0 auto",
+            pointerEvents: "auto",
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          {/* แถบแจ้งเตือนสำคัญ */}
           {alertBanner && (
             <div
-              className={`backdrop-blur-xl border rounded-xl px-3 py-2 shadow-lg flex items-center justify-between gap-2 ${alertBanner.tone}`}
+              style={{
+                background: alertBanner.bg,
+                border: alertBanner.border,
+                color: alertBanner.color,
+                backdropFilter: "blur(16px)",
+                WebkitBackdropFilter: "blur(16px)",
+                borderRadius: 12,
+                padding: "8px 12px",
+                boxShadow: "0 8px 24px rgba(2, 6, 23, 0.45)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <AlertCircle size={16} className="shrink-0 text-amber-300" />
-                <span className="text-[11px] font-bold leading-snug truncate">
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  minWidth: 0,
+                  flex: 1,
+                }}
+              >
+                <AlertCircle size={15} style={{ color: "#fbbf24", flexShrink: 0 }} />
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 800,
+                    lineHeight: 1.35,
+                    color: alertBanner.color,
+                  }}
+                >
                   {alertBanner.text}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                 <button
                   type="button"
                   onClick={() => speakCyrus(alertBanner.cyrusMsg)}
                   title="ให้ AI Cyrus อ่านคำแนะนำ"
-                  className="px-2 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-emerald-300 border border-emerald-500/40 text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                  style={{
+                    padding: "4px 8px",
+                    borderRadius: 8,
+                    background: "#0f172a",
+                    color: "#34d399",
+                    border: "1px solid rgba(52, 211, 153, 0.45)",
+                    fontSize: 10,
+                    fontWeight: 800,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 3,
+                    cursor: "pointer",
+                  }}
                 >
                   <Volume2 size={12} /> Cyrus
                 </button>
@@ -308,7 +366,16 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
                     speakCyrus(alertBanner.cyrusMsg);
                     navigate(alertBanner.target);
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black cursor-pointer"
+                  style={{
+                    padding: "5px 10px",
+                    borderRadius: 8,
+                    background: "#10b981",
+                    color: "#020617",
+                    border: "none",
+                    fontSize: 11,
+                    fontWeight: 900,
+                    cursor: "pointer",
+                  }}
                 >
                   {alertBanner.actionLabel}
                 </button>
@@ -316,10 +383,31 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
             </div>
           )}
 
-          {/* แถบปุ่มลัดตามบทบาท/ธุรกิจที่มีจริงเท่านั้น (ไม่มีอะไรที่ผ่านลงทะเบียนจะไม่แสดง) */}
+          {/* แถบปุ่มลัดตามบทบาท/ธุรกิจที่มีจริงเท่านั้น */}
           {roleShortcuts.length > 0 && (
-            <div className="bg-slate-950/90 backdrop-blur-xl border border-slate-700/80 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center gap-1.5 overflow-x-auto">
-              <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider shrink-0 mr-0.5">
+            <div
+              style={{
+                background: "rgba(2, 6, 23, 0.94)",
+                border: "1px solid rgba(148, 163, 184, 0.35)",
+                backdropFilter: "blur(16px)",
+                WebkitBackdropFilter: "blur(16px)",
+                borderRadius: 12,
+                padding: "6px 10px",
+                boxShadow: "0 8px 24px rgba(2, 6, 23, 0.4)",
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                overflowX: "auto",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 800,
+                  color: "#94a3b8",
+                  flexShrink: 0,
+                }}
+              >
                 ธุรกิจของฉัน:
               </span>
 
@@ -331,14 +419,34 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
                     key={sc.key}
                     to={sc.to}
                     onClick={(e) => handleShortcutClick(e, sc)}
-                    className={`px-2.5 py-1 rounded-full border text-[11px] font-extrabold no-underline inline-flex items-center gap-1 shrink-0 transition-all ${sc.badgeBg} ${
-                      locked ? "opacity-85 ring-1 ring-amber-300/80" : ""
-                    }`}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      background: sc.bg,
+                      color: "#ffffff",
+                      fontSize: 11,
+                      fontWeight: 800,
+                      textDecoration: "none",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      flexShrink: 0,
+                      whiteSpace: "nowrap",
+                    }}
                   >
                     <ScIcon size={12} />
                     <span>{sc.label}</span>
                     {locked && (
-                      <span className="text-[9px] bg-amber-300 text-slate-950 px-1 rounded font-black">
+                      <span
+                        style={{
+                          fontSize: 9,
+                          background: "#fde047",
+                          color: "#0f172a",
+                          padding: "1px 4px",
+                          borderRadius: 4,
+                          fontWeight: 900,
+                        }}
+                      >
                         ชำระก่อน
                       </span>
                     )}
@@ -350,8 +458,21 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
             </div>
           )}
 
-          {/* แถบเมนูหลักสไตล์กระจกเข้ม (Dark Frosted Glass) */}
-          <div className="bg-slate-900/92 backdrop-blur-2xl border border-slate-700/85 rounded-2xl shadow-[0_10px_34px_rgba(2,6,23,0.55)] px-2 py-1.5 flex items-center justify-around">
+          {/* แถบเมนูหลักกระจกเข้ม อ่านชัด 100% */}
+          <div
+            style={{
+              background: "rgba(15, 23, 42, 0.95)",
+              border: "1px solid rgba(148, 163, 184, 0.4)",
+              backdropFilter: "blur(20px)",
+              WebkitBackdropFilter: "blur(20px)",
+              borderRadius: 16,
+              boxShadow: "0 12px 32px rgba(2, 6, 23, 0.55)",
+              padding: "6px 8px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-around",
+            }}
+          >
             {BASE_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive =
@@ -362,24 +483,42 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
                 <Link
                   key={item.path}
                   to={item.path}
-                  className="flex flex-col items-center justify-center flex-1 py-0.5 gap-0.5 no-underline group transition-all duration-200 active:scale-95"
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flex: 1,
+                    padding: "2px 0",
+                    gap: 3,
+                    textDecoration: "none",
+                  }}
                 >
                   <div
-                    className={`relative flex items-center justify-center w-10 h-8 rounded-xl transition-all duration-200 ${
-                      isActive
-                        ? `bg-gradient-to-tr ${item.activeBg} text-white shadow-md ${item.shadow} -translate-y-0.5`
-                        : "text-slate-300 group-hover:bg-slate-800/90 group-hover:text-white"
-                    }`}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: 40,
+                      height: 32,
+                      borderRadius: 12,
+                      background: isActive ? item.activeGradient : "rgba(30, 41, 59, 0.85)",
+                      color: isActive ? "#ffffff" : "#e2e8f0",
+                      transform: isActive ? "translateY(-2px)" : "none",
+                      transition: "all 0.2s ease",
+                      position: "relative",
+                    }}
                   >
                     <Icon size={19} strokeWidth={isActive ? 2.4 : 2} />
                     {/* TODO [FUTURE]: วางจุดแจ้งเตือน (Notification Dot / Count Badge) ต่อเมนู */}
                   </div>
                   <span
-                    className={`text-[11px] leading-tight transition-colors ${
-                      isActive
-                        ? `${item.activeText} font-extrabold`
-                        : "text-slate-300 font-semibold group-hover:text-white"
-                    }`}
+                    style={{
+                      fontSize: 11,
+                      lineHeight: 1.15,
+                      color: isActive ? item.activeColor : "#e2e8f0",
+                      fontWeight: isActive ? 800 : 600,
+                    }}
                   >
                     {item.label}
                   </span>
