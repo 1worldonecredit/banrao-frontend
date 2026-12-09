@@ -62,6 +62,7 @@ import ShipperRegisterPage from "./pages/ShipperRegisterPage";
 import ShipperJobBoardPage from "./pages/ShipperJobBoardPage";
 import ChatPage from './pages/ChatPage';
 import CustomerDeliveryTrackerPill from "./components/shop/CustomerDeliveryTrackerPill";
+import ShipperFleetManager from "./pages/ShipperFleetManager"; // ปรับ path ให้ตรงกับที่อยู่ไฟล์จริง
 
 function App() {
   return (
@@ -133,6 +134,7 @@ function App() {
         <Route path="/my-shop" element={<MyShopDashboard />} />
         <Route path="/water-request" element={<WaterRequestPage />} />
         <Route path="/shipper-register" element={<ShipperRegisterPage />} />
+        <Route path="/shipper-fleet" element={<ShipperFleetManager />} />
 
         <Route
           path="/water-users"

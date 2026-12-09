@@ -12,6 +12,8 @@ import {
   Building,
   AlertCircle,
   Volume2,
+  RefreshCw,
+  ClipboardList,
 } from "lucide-react";
 import useSmartShipperState from "../hooks/useSmartShipperState";
 import ShipperFloatingStatusPill from "./shipper/ShipperFloatingStatusPill";
@@ -23,7 +25,6 @@ const BASE_NAV_ITEMS = [
     icon: LayoutGrid,
     activeGradient: "linear-gradient(135deg, #10b981, #0d9488)",
     activeColor: "#34d399",
-    // TODO [FUTURE]: รองรับ badge แจ้งเตือนภาพรวมรายวัน / ข้อความสำคัญ
   },
   {
     path: "/wallet",
@@ -31,7 +32,6 @@ const BASE_NAV_ITEMS = [
     icon: Wallet,
     activeGradient: "linear-gradient(135deg, #0ea5e9, #2563eb)",
     activeColor: "#38bdf8",
-    // TODO [FUTURE]: แสดง badge ยอดรอโอน / สถานะสลิป หรือแจ้งเตือนยอดเงินประกันไม่พอ
   },
   {
     path: "/media",
@@ -39,7 +39,6 @@ const BASE_NAV_ITEMS = [
     icon: PlaySquare,
     activeGradient: "linear-gradient(135deg, #f43f5e, #db2777)",
     activeColor: "#fb7185",
-    // TODO [FUTURE]: แสดงจุดแจ้งเตือนคลิปแนะนำ/ประกาศใหม่จากระบบ
   },
   {
     path: "/chat",
@@ -47,7 +46,6 @@ const BASE_NAV_ITEMS = [
     icon: MessageCircle,
     activeGradient: "linear-gradient(135deg, #14b8a6, #059669)",
     activeColor: "#2dd4bf",
-    // TODO [FUTURE]: เชื่อมจำนวนข้อความที่ยังไม่อ่าน (unreadCount) แบบเรียลไทม์
   },
   {
     path: "/shop",
@@ -55,7 +53,6 @@ const BASE_NAV_ITEMS = [
     icon: Store,
     activeGradient: "linear-gradient(135deg, #f59e0b, #ea580c)",
     activeColor: "#fbbf24",
-    // TODO [FUTURE]: เชื่อมปุ่มลัดหลังบ้านร้านค้า / ออเดอร์ใหม่เมื่อผู้ใช้เป็นเจ้าของร้าน
   },
 ];
 
@@ -92,7 +89,7 @@ function defaultSpeakCyrus(text) {
       window.speechSynthesis.speak(utter);
     }
   } catch {
-    // TODO [FUTURE]: เชื่อม AI Cyrus TTS / Audio Queue ส่วนกลางของระบบบ้านเรา
+    // TODO [FUTURE]: เชื่อม AI Cyrus TTS ส่วนกลางของระบบบ้านเรา
   }
 }
 
@@ -103,7 +100,6 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
   const accountId = propAccountId || resolveCurrentAccountId();
   const speakCyrus = propSpeakCyrus || defaultSpeakCyrus;
 
-  // ดึงสถานะบทบาทธุรกิจ + การชำระเงินคันแรก + อายุการใช้งาน 1 ปี
   const smartState = useSmartShipperState(accountId);
 
   const {
@@ -117,48 +113,73 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
     profileState,
   } = smartState || {};
 
+  const shipper = profileState?.shipper || null;
   const subscription = profileState?.subscription || null;
-  const approvalStatus = profileState?.shipper?.approval_status || null;
+  const approvalStatus = shipper?.approval_status || subscription?.approval_status || null;
+  const isPaid = Boolean(shipper?.registration_fee_paid || subscription?.is_paid);
+  const isActiveShipper = approvalStatus === "ACTIVE" && isPaid && !isShipperExpired;
+
   const daysRemaining = subscription?.days_remaining;
   const isExpiringSoon = Boolean(subscription?.is_expiring_soon);
 
-  // แสดงเฉพาะบทบาทและธุรกิจที่ผู้ใช้มีจริงเท่านั้น
+  // ปุ่มลัดธุรกิจ: แสดงเฉพาะที่มีจริง และเมื่อ ACTIVE แล้วจะซ่อนทางเข้าสมัครซ้ำแล้วเปลี่ยนเป็น รับงาน + จัดการรถ + ต่ออายุ 1 ปี
   const roleShortcuts = useMemo(() => {
     const list = [];
 
     if (hasFoodDelivery) {
       list.push({
         key: "FOOD_DELIVERY",
-        label: "ส่งอาหาร",
+        label: isActiveShipper ? "รับงานส่งอาหาร" : "ส่งอาหาร",
         to: "/shipper-jobs?category=FOOD_DELIVERY",
         isDriver: true,
         bg: "#059669",
         icon: Utensils,
-        // TODO [FUTURE]: แสดงจำนวนงานเปิดรับใหม่ในโซนใกล้เคียงแบบเรียลไทม์
       });
     }
 
     if (hasPassenger) {
       list.push({
         key: "PASSENGER",
-        label: "แท็กซี่ / โดยสาร",
+        label: isActiveShipper ? "รับงานโดยสาร" : "แท็กซี่ / โดยสาร",
         to: "/shipper-jobs?category=PASSENGER",
         isDriver: true,
         bg: "#0284c7",
         icon: Car,
-        // TODO [FUTURE]: เชื่อมโหมดอู่แท็กซี่ / สถานะรถว่างหรือกำลังให้บริการ
       });
     }
 
     if (hasFreight) {
       list.push({
         key: "FREIGHT_MOVING",
-        label: "รถขนส่ง",
+        label: isActiveShipper ? "รับงานขนส่ง" : "รถขนส่ง",
         to: "/shipper-jobs?category=FREIGHT_MOVING",
         isDriver: true,
         bg: "#4f46e5",
         icon: Truck,
-        // TODO [FUTURE]: เชื่อมคำนวณน้ำหนัก/ขนาดรถขนส่งและงานเหมาเที่ยว
+      });
+    }
+
+    // เมื่อเปิดใช้งานสำเร็จแล้ว (ACTIVE) เพิ่มเมนู "จัดการรถ" และ "ต่ออายุ 1 ปี" (ซ่อนทางเข้าสมัครซ้ำ)
+    if (isActiveShipper) {
+      list.push({
+        key: "MANAGE_FLEET",
+        label: "จัดการรถ",
+        to: "/shipper-fleet",
+        isDriver: false,
+        bg: "#0f766e",
+        icon: ClipboardList,
+      });
+
+      list.push({
+        key: "RENEW_1Y",
+        label:
+          typeof daysRemaining === "number" && daysRemaining > 0
+            ? `ต่ออายุ 1 ปี (${daysRemaining}วัน)`
+            : "ต่ออายุ 1 ปี",
+        to: "/shipper-register?step=renew",
+        isDriver: false,
+        bg: "#b45309",
+        icon: RefreshCw,
       });
     }
 
@@ -170,7 +191,6 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
         isDriver: false,
         bg: "#d97706",
         icon: Store,
-        // TODO [FUTURE]: เชื่อมจำนวนออเดอร์รอแพ็ค/รอส่งให้ไรเดอร์
       });
     }
 
@@ -182,16 +202,23 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
         isDriver: false,
         bg: "#7c3aed",
         icon: Building,
-        // TODO [FUTURE]: เชื่อมจำนวนห้องว่าง / การเช็กอินวันนี้
       });
     }
 
     return list;
-  }, [hasFoodDelivery, hasPassenger, hasFreight, hasShopOwner, hasHotelOwner]);
+  }, [
+    hasFoodDelivery,
+    hasPassenger,
+    hasFreight,
+    hasShopOwner,
+    hasHotelOwner,
+    isActiveShipper,
+    daysRemaining,
+  ]);
 
-  // แจ้งเตือนสำคัญ (บังคับชำระเงินก่อนใช้งาน / เอกสารไม่ผ่าน / ใกล้หมดอายุ 1 ปี)
+  // แจ้งเตือนสำคัญ (ไม่แสดงแจ้งเตือนสมัคร/ชำระคันแรกซ้ำเมื่อ ACTIVE แล้ว)
   const alertBanner = useMemo(() => {
-    if (!profileState?.shipper) return null;
+    if (!shipper) return null;
 
     if (approvalStatus === "NEEDS_REVISION") {
       return {
@@ -206,7 +233,7 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
       };
     }
 
-    if (mustPayBeforeUse || approvalStatus === "APPROVED_WAITING_PAYMENT") {
+    if (!isActiveShipper && (mustPayBeforeUse || approvalStatus === "APPROVED_WAITING_PAYMENT")) {
       return {
         bg: "rgba(69, 26, 3, 0.96)",
         border: "1px solid rgba(251, 191, 36, 0.8)",
@@ -232,13 +259,13 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
       };
     }
 
-    if (isExpiringSoon && typeof daysRemaining === "number") {
+    if (isActiveShipper && isExpiringSoon && typeof daysRemaining === "number") {
       return {
         bg: "rgba(69, 26, 3, 0.95)",
         border: "1px solid rgba(251, 191, 36, 0.65)",
         color: "#fef3c7",
         text: `แจ้งเตือนต่ออายุ: อายุการใช้งานระบบ 1 ปี เหลืออีก ${daysRemaining} วัน`,
-        actionLabel: "ต่ออายุล่วงหน้า",
+        actionLabel: "ต่ออายุ 1 ปี",
         target: "/shipper-register?step=renew",
         cyrusMsg: `อายุการใช้งานระบบบ้านเรา Shipper เหลืออีก ${daysRemaining} วัน แนะนำให้ต่ออายุล่วงหน้าเพื่อความต่อเนื่องครับ`,
       };
@@ -246,8 +273,9 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
 
     return null;
   }, [
-    profileState,
+    shipper,
     approvalStatus,
+    isActiveShipper,
     mustPayBeforeUse,
     isShipperExpired,
     isExpiringSoon,
@@ -266,12 +294,10 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
       speakCyrus(msg);
       navigate(target);
     }
-    // TODO [FUTURE]: เพิ่มการเช็กสถานะใบอนุญาต/ภาษี/พ.ร.บ. หมดอายุแบบเรียลไทม์ก่อนเข้าหน้างานขับรถ
   };
 
   return (
     <>
-      {/* ปุ่มลอยแจ้งสถานะอนุมัติ / แก้ไข / ชำระเงิน / นับถอยหลังอายุ 1 ปี + เสียง AI Cyrus */}
       <ShipperFloatingStatusPill
         profileState={profileState}
         speakCyrus={speakCyrus}
@@ -299,7 +325,6 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
             gap: 6,
           }}
         >
-          {/* แถบแจ้งเตือนสำคัญ */}
           {alertBanner && (
             <div
               style={{
@@ -383,7 +408,6 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
             </div>
           )}
 
-          {/* แถบปุ่มลัดตามบทบาท/ธุรกิจที่มีจริงเท่านั้น */}
           {roleShortcuts.length > 0 && (
             <div
               style={{
@@ -453,12 +477,9 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
                   </Link>
                 );
               })}
-
-              {/* TODO [FUTURE]: เพิ่มปุ่มลัด "กองรถ / เพิ่มรถหลายคัน" เฉพาะผู้ที่ชำระคันแรกและเปิดใช้งาน ACTIVE แล้ว */}
             </div>
           )}
 
-          {/* แถบเมนูหลักกระจกเข้ม อ่านชัด 100% */}
           <div
             style={{
               background: "rgba(15, 23, 42, 0.95)",
@@ -510,7 +531,6 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
                     }}
                   >
                     <Icon size={19} strokeWidth={isActive ? 2.4 : 2} />
-                    {/* TODO [FUTURE]: วางจุดแจ้งเตือน (Notification Dot / Count Badge) ต่อเมนู */}
                   </div>
                   <span
                     style={{

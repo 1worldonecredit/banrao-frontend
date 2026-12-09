@@ -722,6 +722,69 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
       </div>
     );
   }
+
+{shipper &&
+  shipper.approval_status === "ACTIVE" &&
+  Boolean(shipper.registration_fee_paid) &&
+  queryStep !== "renew" && (
+    <div className="max-w-lg mx-auto p-4 py-6">
+      <div className="rounded-2xl border border-emerald-500/40 bg-slate-900/95 p-5 text-white shadow-xl space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-bold text-emerald-400">
+              เปิดใช้งานระบบ บ้านเรา Shipper แล้ว (อายุ 1 ปี)
+            </div>
+            <h2 className="text-lg font-extrabold">
+              พร้อมรับงานและจัดการรถของคุณแล้วครับ
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              speakCyrus(
+                "ระบบบ้านเรา Shipper ของคุณเปิดใช้งานเรียบร้อยแล้วครับ สามารถกดรับงาน จัดการรถ หรือต่ออายุ 1 ปีได้จากเมนูนี้เลยครับ"
+              )
+            }
+            className="rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold text-emerald-300 border border-emerald-500/30"
+          >
+            เสียง AI Cyrus
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <button
+            type="button"
+            onClick={() =>
+              navigate(
+                `/shipper-jobs?category=${encodeURIComponent(
+                  shipper.service_category || "FOOD_DELIVERY"
+                )}`
+              )
+            }
+            className="rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-3 text-sm font-extrabold text-white"
+          >
+            รับงาน
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate("/shipper-fleet")}
+            className="rounded-xl bg-sky-600 hover:bg-sky-500 px-4 py-3 text-sm font-extrabold text-white"
+          >
+            จัดการรถ
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate("/shipper-register?step=renew")}
+            className="rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-3 text-sm font-extrabold text-slate-950"
+          >
+            ต่ออายุ 1 ปี
+          </button>
+        </div>
+      </div>
+    </div>
+  )}
 // ============================================================================
   // [BLOCK: SHIPPER_PAYMENT_GATE] ชำระค่าบริการ 1 คันแรก / ต่ออายุ 1 ปี + AI Cyrus
   // ============================================================================
