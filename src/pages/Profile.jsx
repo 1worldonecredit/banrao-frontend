@@ -921,12 +921,12 @@ return (
 
         <AffiliateShowcaseSection />
 
-<div style={{ marginTop: '22px' }}>
-  <ReferredShippersSection
-    accountId={userData?.account_id || userData?.id}
-    userPhone={userData?.phone}
-  />
-</div>
+            <div style={{ marginTop: '22px' }}>
+        <ReferredShippersSection
+          accountId={userData?.account_id || userData?.id}
+          userPhone={userData?.phone || userData?.phone_number || userData?.mobile || ""}
+        />
+      </div>
 
         {/* ================================================================= */}
         {/* 👥 ส่วนที่ 4: รายชื่อผู้ที่เราแนะนำ (สไตล์การ์ดรายชื่อสะอาดตา) */}

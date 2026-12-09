@@ -320,42 +320,7 @@ export default function ShipperRegisterPage() {
     }
     speakGuide(key);
   }, [step, loading, shipper, voiceGuides, hasSpokenInitial, speakGuide]);
-  // อ่าน ?ref= จากลิงก์เชิญ -> ล็อกเบอร์ผู้แนะนำอัตโนมัติ
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const refParam = (params.get("ref") || "").trim();
-    if (!refParam) return;
-
-    const digitsOnly = refParam.replace(/\D/g, "");
-    if (/^0\d{9}$/.test(digitsOnly)) {
-      setReferrerPhone(digitsOnly);
-      setIsReferrerLocked(true);
-      return;
-    }
-
-    let cancelled = false;
-    setIsCheckingReferrer(true);
-    fetch(`${API_BASE}/api/referrers/resolve?ref=${encodeURIComponent(refParam)}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (cancelled) return;
-        if (data?.success && data?.referrer_phone) {
-          const cleanPhone = String(data.referrer_phone).replace(/\D/g, "").slice(0, 10);
-          setReferrerPhone(cleanPhone);
-          setIsReferrerLocked(true);
-          if (data.data) setReferrerInfo(data.data);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setIsCheckingReferrer(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
+  
   // ค้นหาผู้แนะนำเมื่อกรอกครบ 10 หลัก + ให้ AI Cyrus ทักทายชื่อผู้แนะนำ
   const checkReferrer = useCallback(
     async (phone) => {
@@ -385,6 +350,50 @@ export default function ShipperRegisterPage() {
     },
     [accountId, speakGuide]
   );
+
+  // อ่าน ?ref= จากลิงก์เชิญ -> ล็อกเบอร์ผู้แนะนำอัตโนมัติ + ดึงข้อมูลทันที
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const refParam = (params.get("ref") || "").trim();
+    if (!refParam) return;
+
+    const digitsOnly = refParam.replace(/\D/g, "");
+    if (/^0\d{9}$/.test(digitsOnly)) {
+      setReferrerPhone(digitsOnly);
+      setIsReferrerLocked(true);
+      checkReferrer(digitsOnly);
+      return;
+    }
+
+    let cancelled = false;
+    setIsCheckingReferrer(true);
+    fetch(`${API_BASE}/api/referrers/resolve?ref=${encodeURIComponent(refParam)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled) return;
+        const rawPhone =
+          data?.referrer_phone ||
+          data?.phone ||
+          data?.data?.phone ||
+          data?.data?.phone_number ||
+          "";
+        const cleanPhone = String(rawPhone).replace(/\D/g, "").slice(0, 10);
+        if (/^0\d{9}$/.test(cleanPhone)) {
+          setReferrerPhone(cleanPhone);
+          setIsReferrerLocked(true);
+          if (data.data) setReferrerInfo(data.data);
+          checkReferrer(cleanPhone);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsCheckingReferrer(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [checkReferrer]);
 
   useEffect(() => {
     if (referrerPhone.length === 10) {
