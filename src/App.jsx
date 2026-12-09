@@ -103,7 +103,7 @@ function App() {
         <Route path="/bookings" element={<Bookings />} />
         <Route path="/jobs" element={<Jobs />} />
         <Route path="/chat" element={<ChatPage/>} />
-        <Route path="/shipper-register" element={<ShipperRegisterPage />} />
+    
         <Route path="/shipper-jobs" element={<ShipperJobBoardPage />} />
 
         {/* 🌟 เส้นทางสำหรับระบบบริหารจัดการชุมชน */}
@@ -132,6 +132,7 @@ function App() {
         <Route path="/bank-accounts" element={<BankAccountsPage />} />
         <Route path="/my-shop" element={<MyShopDashboard />} />
         <Route path="/water-request" element={<WaterRequestPage />} />
+        <Route path="/shipper-register" element={<ShipperRegisterPage />} />
 
         <Route
           path="/water-users"
