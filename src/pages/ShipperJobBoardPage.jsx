@@ -26,6 +26,9 @@ import {
   Wallet,
   QrCode,
   Store,
+  Maximize2,
+  Minimize2,
+  Crosshair,
 } from "lucide-react";
 import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 import TopNavbar from "../components/TopNavbar";
@@ -122,6 +125,383 @@ function formatMinutesAgo(createdAt, nowTs) {
   return `ขอมาแล้ว ${hrs} ชม. ${remMin} นาที`;
 }
 
+function ensureLeafletLoaded() {
+  return new Promise((resolve) => {
+    if (typeof window !== "undefined" && window.L) {
+      resolve(window.L);
+      return;
+    }
+    if (!document.getElementById("leaflet-css-cdn")) {
+      const link = document.createElement("link");
+      link.id = "leaflet-css-cdn";
+      link.rel = "stylesheet";
+      link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+      document.head.appendChild(link);
+    }
+    const existingScript = document.getElementById("leaflet-js-cdn");
+    if (existingScript) {
+      existingScript.addEventListener("load", () => resolve(window.L));
+      return;
+    }
+    const script = document.createElement("script");
+    script.id = "leaflet-js-cdn";
+    script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+    script.async = true;
+    script.onload = () => resolve(window.L);
+    document.body.appendChild(script);
+  });
+}
+
+// แผนที่นำทางในแอปด้วย Leaflet: ปักหมุดร้านตามพิกัดจริง + รูปรถคนรับงาน + เส้นนำทางเมื่อเลือก/กดนำทาง + ขยายเต็มจอในแอป
+function InteractiveRouteMap({
+  driverPos,
+  markers = [],
+  selectedMarkerId,
+  onSelectMarker,
+  navTarget,
+  onStartNav,
+  onClearNav,
+  mapStyle,
+  onToggleMapStyle,
+  radiusKm,
+  jobsCount,
+  shopsCount,
+}) {
+  const containerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const layerGroupRef = useRef(null);
+  const [isExpandedInApp, setIsExpandedInApp] = useState(false);
+  const [routeCoords, setRouteCoords] = useState([]);
+  const [routeInfo, setRouteInfo] = useState(null);
+
+  const activeTarget = useMemo(() => {
+    if (navTarget && Number.isFinite(Number(navTarget.lat)) && Number.isFinite(Number(navTarget.lng))) {
+      return navTarget;
+    }
+    const found = markers.find((m) => String(m.id) === String(selectedMarkerId));
+    if (found && Number.isFinite(Number(found.lat)) && Number.isFinite(Number(found.lng))) {
+      return found;
+    }
+    return null;
+  }, [navTarget, markers, selectedMarkerId]);
+
+  // ดึงเส้นทางจริงตามถนนผ่าน OSRM (fallback เป็นเส้นตรงเมื่อไม่ได้เชื่อมต่อ)
+  useEffect(() => {
+    let cancelled = false;
+    if (
+      !activeTarget ||
+      !driverPos ||
+      !Number.isFinite(Number(driverPos.lat)) ||
+      !Number.isFinite(Number(driverPos.lng))
+    ) {
+      setRouteCoords([]);
+      setRouteInfo(null);
+      return;
+    }
+
+    const dLat = Number(driverPos.lat);
+    const dLng = Number(driverPos.lng);
+    const tLat = Number(activeTarget.lat);
+    const tLng = Number(activeTarget.lng);
+    const straightKm = calcHaversineKm(dLat, dLng, tLat, tLng) ?? 0;
+
+    (async () => {
+      try {
+        const url = `https://router.project-osrm.org/route/v1/driving/${dLng},${dLat};${tLng},${tLat}?overview=full&geometries=geojson`;
+        const res = await fetch(url);
+        const data = await res.json();
+        const route = data?.routes?.[0];
+        if (!cancelled && route?.geometry?.coordinates?.length) {
+          const latLngs = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+          const distKm = Number((route.distance / 1000).toFixed(2));
+          const mins = Math.max(1, Math.round(route.duration / 60));
+          setRouteCoords(latLngs);
+          setRouteInfo({ distanceKm: distKm, durationMin: mins });
+          return;
+        }
+      } catch {
+        // fallback ด้านล่าง
+      }
+
+      if (!cancelled) {
+        setRouteCoords([
+          [dLat, dLng],
+          [tLat, tLng],
+        ]);
+        setRouteInfo({
+          distanceKm: straightKm,
+          durationMin: Math.max(1, Math.round((straightKm / 30) * 60)),
+        });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTarget, driverPos]);
+
+  useEffect(() => {
+    let destroyed = false;
+    (async () => {
+      const L = await ensureLeafletLoaded();
+      if (destroyed || !L || !containerRef.current) return;
+
+      const baseLat =
+        Number(activeTarget?.lat) ||
+        Number(driverPos?.lat) ||
+        Number(markers[0]?.lat) ||
+        16.419;
+      const baseLng =
+        Number(activeTarget?.lng) ||
+        Number(driverPos?.lng) ||
+        Number(markers[0]?.lng) ||
+        101.156;
+
+      if (!mapInstanceRef.current) {
+        mapInstanceRef.current = L.map(containerRef.current, {
+          center: [baseLat, baseLng],
+          zoom: 15,
+          zoomControl: true,
+        });
+        layerGroupRef.current = L.layerGroup().addTo(mapInstanceRef.current);
+      }
+
+      const map = mapInstanceRef.current;
+      const group = layerGroupRef.current;
+      group.clearLayers();
+
+      const tileUrl =
+        mapStyle === "satellite"
+          ? "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
+          : "https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
+
+      L.tileLayer(tileUrl, {
+        maxZoom: 20,
+        attribution: "Banrao Map",
+      }).addTo(group);
+
+      const boundsPoints = [];
+
+      // หมุดคนรับงานเป็นรูปรถ
+      if (
+        driverPos &&
+        Number.isFinite(Number(driverPos.lat)) &&
+        Number.isFinite(Number(driverPos.lng))
+      ) {
+        const dLatLng = [Number(driverPos.lat), Number(driverPos.lng)];
+        boundsPoints.push(dLatLng);
+
+        const carIcon = L.divIcon({
+          className: "banrao-car-marker",
+          html: `<div style="background:#0f172a;color:#34d399;border:2.5px solid #10b981;border-radius:999px;width:36px;height:36px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,0.35);font-size:18px;">🚗</div>`,
+          iconSize: [36, 36],
+          iconAnchor: [18, 18],
+        });
+
+        L.marker(dLatLng, { icon: carIcon })
+          .bindTooltip("ตำแหน่งรถของคุณ (จุดลงทะเบียน)", { direction: "top" })
+          .addTo(group);
+      }
+
+      // ปักหมุดร้านค้า/จุดรับออเดอร์ตามพิกัดจริง
+      markers.forEach((m) => {
+        if (!Number.isFinite(Number(m.lat)) || !Number.isFinite(Number(m.lng))) return;
+        const pt = [Number(m.lat), Number(m.lng)];
+        boundsPoints.push(pt);
+        const isSelected =
+          String(m.id) === String(selectedMarkerId) ||
+          (activeTarget && String(m.id) === String(activeTarget.id));
+
+        const pinColor = m.isOrder ? "#059669" : isSelected ? "#0284c7" : "#e11d48";
+        const badgeText = m.isOrder ? "งาน" : "ร้าน";
+
+        const shopIcon = L.divIcon({
+          className: "banrao-shop-marker",
+          html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
+            <div style="background:${pinColor};color:#fff;font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.3);border:1.5px solid #fff;">
+              ${badgeText}: ${m.name}
+            </div>
+            <div style="width:12px;height:12px;background:${pinColor};border:2px solid #fff;border-radius:999px;margin-top:2px;"></div>
+          </div>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+
+        const marker = L.marker(pt, { icon: shopIcon }).addTo(group);
+        marker.on("click", () => {
+          onSelectMarker?.(m);
+        });
+      });
+
+      // วาดเส้นนำทางจากรถไปยังร้านค้าที่เลือก
+      if (routeCoords.length > 1) {
+        L.polyline(routeCoords, {
+          color: "#2563eb",
+          weight: 5,
+          opacity: 0.9,
+        }).addTo(group);
+      }
+
+      if (boundsPoints.length > 1) {
+        map.fitBounds(boundsPoints, { padding: [36, 36], maxZoom: 16 });
+      } else {
+        map.setView([baseLat, baseLng], 15);
+      }
+
+      setTimeout(() => {
+        map.invalidateSize();
+      }, 120);
+    })();
+
+    return () => {
+      destroyed = true;
+    };
+  }, [driverPos, markers, selectedMarkerId, activeTarget, routeCoords, mapStyle, onSelectMarker]);
+
+  useEffect(() => {
+    return () => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleRecenter = () => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (activeTarget && driverPos) {
+      map.fitBounds(
+        [
+          [Number(driverPos.lat), Number(driverPos.lng)],
+          [Number(activeTarget.lat), Number(activeTarget.lng)],
+        ],
+        { padding: [36, 36], maxZoom: 16 }
+      );
+    } else if (driverPos) {
+      map.setView([Number(driverPos.lat), Number(driverPos.lng)], 15);
+    }
+    map.invalidateSize();
+  };
+
+  return (
+    <div
+      className={
+        isExpandedInApp
+          ? "fixed inset-0 z-50 bg-slate-950 flex flex-col"
+          : "bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs"
+      }
+    >
+      {/* แถบหัวแผนที่ */}
+      <div className="p-3 bg-slate-900 text-white flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-xs font-extrabold">
+          แผนที่นำทางโซนรับงาน (รัศมี {radiusKm} กม. • {jobsCount} งาน • {shopsCount} ร้าน)
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleRecenter}
+            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold flex items-center gap-1"
+          >
+            <Crosshair size={12} /> จุดรถฉัน
+          </button>
+          <button
+            type="button"
+            onClick={onToggleMapStyle}
+            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold flex items-center gap-1"
+          >
+            <Layers size={12} /> {mapStyle === "street" ? "ดาวเทียม" : "แผนที่ถนน"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsExpandedInApp((v) => !v)}
+            className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold flex items-center gap-1"
+          >
+            {isExpandedInApp ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+            {isExpandedInApp ? "ย่อจอ" : "ขยายเต็มจอ"}
+          </button>
+        </div>
+      </div>
+
+      {/* แถบแจ้งเส้นทางและระยะทางเมื่อคลิกออเดอร์/กดนำทาง */}
+      {activeTarget && (
+        <div className="px-3 py-2 bg-emerald-700 text-white flex items-center justify-between gap-2 flex-wrap text-xs">
+          <div className="flex items-center gap-2 font-extrabold">
+            <Navigation size={14} className="shrink-0" />
+            <span>
+              นำทางไป: {activeTarget.name}
+              {routeInfo ? ` • ${routeInfo.distanceKm} กม. • ~${routeInfo.durationMin} นาที` : ""}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {!navTarget && (
+              <button
+                type="button"
+                onClick={() => onStartNav?.(activeTarget)}
+                className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-black"
+              >
+                นำทาง
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onClearNav?.()}
+              className="px-2 py-1 rounded-lg bg-black/25 hover:bg-black/40 text-[11px] font-bold"
+            >
+              ปิดเส้นทาง
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* พื้นที่แผนที่ Leaflet */}
+      <div
+        ref={containerRef}
+        className={isExpandedInApp ? "flex-1 w-full" : "w-full h-72 relative z-0"}
+      />
+
+      {/* แถบรายการร้าน/ออเดอร์ใต้แผนที่ เพื่อกดดูเส้นทางและกดนำทาง */}
+      {markers.length > 0 && (
+        <div className="p-2.5 bg-slate-50 border-t border-slate-200 flex items-center gap-2 overflow-x-auto">
+          {markers.map((m) => {
+            const active = activeTarget && String(activeTarget.id) === String(m.id);
+            return (
+              <div
+                key={m.id}
+                onClick={() => onSelectMarker?.(m)}
+                className={`cursor-pointer px-3 py-2 rounded-xl border shrink-0 flex items-center gap-2.5 transition ${
+                  active
+                    ? "bg-emerald-50 border-emerald-500 text-emerald-950"
+                    : "bg-white border-slate-200 text-slate-800"
+                }`}
+              >
+                <div>
+                  <div className="text-xs font-black">
+                    {m.isOrder ? `ออเดอร์: ${m.name}` : m.name}
+                  </div>
+                  <div className="text-[10px] font-bold text-slate-500">
+                    {m.distanceKm != null ? `ห่าง ${m.distanceKm} กม.` : "โซนลงทะเบียน"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onStartNav?.(m);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold shrink-0"
+                >
+                  นำทาง
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ShopPickupQrPlugSlot({ job, shipper, isOpen, onToggle }) {
   if (!job) return null;
 
@@ -185,6 +565,7 @@ function ShopPickupQrPlugSlot({ job, shipper, isOpen, onToggle }) {
   );
 }
 
+
 export default function ShipperJobBoardPage({ extraSlots = {} }) {
   const navigate = useNavigate();
   const userData = useMemo(() => {
@@ -199,7 +580,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
   const [tab, setTab] = useState("BOARD");
   const [category, setCategory] = useState("");
   const [viewMode, setViewMode] = useState("MAP");
-  const [mapType, setMapType] = useState("m");
+  const [mapStyle, setMapStyle] = useState("street");
   const [loading, setLoading] = useState(true);
   const [nowTs, setNowTs] = useState(() => Date.now());
 
@@ -219,7 +600,8 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
   const [openQrJobId, setOpenQrJobId] = useState("");
 
   const [voiceScripts, setVoiceScripts] = useState({});
-  const [selectedMapJob, setSelectedMapJob] = useState(null);
+  const [selectedMarkerId, setSelectedMarkerId] = useState("");
+  const [navTarget, setNavTarget] = useState(null);
   const [floatingAlertJob, setFloatingAlertJob] = useState(null);
   const announcedJobIdsRef = useRef(new Set());
 
@@ -322,7 +704,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
 
   const activeCategory = category || visibleCategories[0]?.id || "FOOD_DELIVERY";
 
-  // รัศมีรับงานที่ Admin กำหนด (คนขับปรับเองไม่ได้)
   const adminAssignedRadiusKm = useMemo(() => {
     if (Number(shipper?.effective_radius_km) > 0) {
       return Number(shipper.effective_radius_km);
@@ -334,7 +715,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     return catMeta?.defaultRadius || 5;
   }, [shipper, activeCategory]);
 
-  // พิกัดที่คนขับลงทะเบียนไว้ (อันดับ 1 ป้องกัน IP กรุงเทพฯ ดึงแผนที่หนี)
   const registeredPos = useMemo(() => {
     const lat = Number(
       shipper?.registered_lat ?? shipper?.base_lat ?? shipper?.lat ?? userData?.lat
@@ -357,7 +737,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     return registeredPos || gpsPos;
   }, [registeredPos, gpsPos]);
 
-  // ดึงร้านค้าใกล้ฉันจากเส้นเดียวกับหน้า /shop ตามพิกัดลงทะเบียนและรัศมีที่ Admin กำหนด
   useEffect(() => {
     if (!effectiveDriverPos?.lat || !effectiveDriverPos?.lng) return;
     let active = true;
@@ -467,6 +846,35 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
       });
   }, [openJobs, effectiveDriverPos, adminAssignedRadiusKm]);
 
+  // รวมจุดปักหมุดบนแผนที่: ออเดอร์เปิดรับ (ต้นทางร้าน) และร้านค้าใกล้ฉันในรัศมี
+  const mapMarkers = useMemo(() => {
+    const items = [];
+    filteredOpenJobs.forEach((job) => {
+      if (job.pickup_lat && job.pickup_lng) {
+        items.push({
+          id: `job-${job.job_id}`,
+          name: job.pickup_name || `งาน #${job.job_no}`,
+          lat: Number(job.pickup_lat),
+          lng: Number(job.pickup_lng),
+          distanceKm: job.distFromDriverKm ?? job.routeKm,
+          isOrder: true,
+        });
+      }
+    });
+    nearbyShops.forEach((shop) => {
+      if (shop.lat && shop.lng) {
+        items.push({
+          id: `shop-${shop.shop_id}`,
+          name: shop.shop_name,
+          lat: Number(shop.lat),
+          lng: Number(shop.lng),
+          distanceKm: shop.distance_km,
+          isOrder: false,
+        });
+      }
+    });
+    return items;
+  }, [filteredOpenJobs, nearbyShops]);
 
   useEffect(() => {
     if (!filteredOpenJobs.length) return;
@@ -474,7 +882,9 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     if (!announcedJobIdsRef.current.has(newest.job_id)) {
       announcedJobIdsRef.current.add(newest.job_id);
       setFloatingAlertJob(newest);
-      if (!selectedMapJob) setSelectedMapJob(newest);
+      if (!selectedMarkerId && newest.pickup_lat && newest.pickup_lng) {
+        setSelectedMarkerId(`job-${newest.job_id}`);
+      }
 
       const storeName = newest.pickup_name || "ร้านค้าในพื้นที่";
       const distanceKm = newest.routeKm > 0 ? newest.routeKm : newest.distFromDriverKm || 1;
@@ -494,7 +904,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
         `มีงานใหม่เข้ามาครับ จากร้าน ${storeName} ระยะทาง ${distanceKm} กิโลเมตร ราคางานรวม ${totalOrderPrice} บาท รายได้สุทธิของคุณ ${netIncome} บาทครับ`
       );
     }
-  }, [filteredOpenJobs, selectedMapJob, speakFromSystem]);
+  }, [filteredOpenJobs, selectedMarkerId, speakFromSystem]);
 
   useEffect(() => {
     if (!activeJobs.length || !navigator.geolocation) return;
@@ -689,18 +1099,35 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     }
   };
 
-  const focusShop = nearbyShops[0] || null;
-  const mapFocusJob = selectedMapJob || filteredOpenJobs[0] || activeJobs[0] || null;
-  const mapCenterLat =
-    mapFocusJob?.pickup_lat ||
-    effectiveDriverPos?.lat ||
-    focusShop?.lat ||
-    16.419;
-  const mapCenterLng =
-    mapFocusJob?.pickup_lng ||
-    effectiveDriverPos?.lng ||
-    focusShop?.lng ||
-    101.156;
+  const handleFocusJobRoute = (job) => {
+    if (!job.pickup_lat || !job.pickup_lng) return;
+    setViewMode("MAP");
+    const target = {
+      id: `job-${job.job_id}`,
+      name: job.pickup_name || `งาน #${job.job_no}`,
+      lat: Number(job.pickup_lat),
+      lng: Number(job.pickup_lng),
+      distanceKm: job.distFromDriverKm ?? job.routeKm,
+      isOrder: true,
+    };
+    setSelectedMarkerId(target.id);
+    setNavTarget(target);
+  };
+
+  const handleFocusShopRoute = (shop) => {
+    if (!shop.lat || !shop.lng) return;
+    setViewMode("MAP");
+    const target = {
+      id: `shop-${shop.shop_id}`,
+      name: shop.shop_name,
+      lat: Number(shop.lat),
+      lng: Number(shop.lng),
+      distanceKm: shop.distance_km,
+      isOrder: false,
+    };
+    setSelectedMarkerId(target.id);
+    setNavTarget(target);
+  };
 
   return (
     <div className="min-h-screen bg-slate-100 pt-20 pb-36">
@@ -980,26 +1407,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                     </div>
                   </div>
 
-                  {job.dropoff_lat && job.dropoff_lng && (
-                    <div className="space-y-1.5">
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => setMapType((m) => (m === "m" ? "k" : "m"))}
-                          className="px-2.5 py-1 rounded-lg bg-white border text-[11px] font-bold flex items-center gap-1"
-                        >
-                          <Layers size={12} />{" "}
-                          {mapType === "m" ? "สลับเป็นดาวเทียม" : "สลับเป็นแผนที่ถนน"}
-                        </button>
-                      </div>
-                      <iframe
-                        title={`map-${job.job_id}`}
-                        className="w-full h-44 rounded-xl border"
-                        src={`https://maps.google.com/maps?q=${job.dropoff_lat},${job.dropoff_lng}&t=${mapType}&z=15&output=embed`}
-                      />
-                    </div>
-                  )}
-
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {!job.shipper_pickup_photo_url ? (
                       <label className="cursor-pointer py-2.5 px-3 rounded-xl bg-sky-600 text-white font-extrabold text-xs flex items-center justify-center gap-1.5">
@@ -1059,7 +1466,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
               );
             })}
 
-            {/* รัศมีที่ Admin กำหนด (คนขับปรับเองไม่ได้) + สลับมุมมองแผนที่ถนน / รายการ */}
+            {/* รัศมีที่ Admin กำหนด (คนขับปรับเองไม่ได้) + สลับมุมมองแผนที่ / รายการ */}
             <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-xs space-y-2">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 text-xs font-black text-slate-800">
@@ -1080,7 +1487,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                       viewMode === "MAP" ? "bg-slate-900 text-white" : "text-slate-600"
                     }`}
                   >
-                    <MapIcon size={12} /> แผนที่ถนน
+                    <MapIcon size={12} /> แผนที่
                   </button>
                   <button
                     type="button"
@@ -1099,123 +1506,29 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
               </div>
             </div>
 
-                    
-                    {viewMode === "MAP" && (
-  <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-    <div className="p-3 bg-slate-900 text-white flex items-center justify-between gap-2">
-      <span className="text-xs font-extrabold">
-        แผนที่ถนนโซนรับงาน (รัศมี {adminAssignedRadiusKm} กม. • {filteredOpenJobs.length} งาน • {nearbyShops.length} ร้าน)
-      </span>
-      <button
-        type="button"
-        onClick={() => setMapType((m) => (m === "m" ? "k" : "m"))}
-        className="px-2.5 py-1 rounded-lg bg-white/10 text-[11px] font-bold flex items-center gap-1"
-      >
-        <Layers size={12} /> {mapType === "m" ? "สลับเป็นดาวเทียม" : "สลับเป็นแผนที่ถนน"}
-      </button>
-    </div>
-
-    <div className="relative w-full h-72 border-b bg-slate-200 overflow-hidden">
-      <iframe
-        title="shipper-jobs-radar-map"
-        className="w-full h-full"
-        src={`https://maps.google.com/maps?q=${mapCenterLat},${mapCenterLng}&t=${mapType}&z=15&output=embed`}
-      />
-
-      {nearbyShops.length > 0 && (
-        <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 flex items-center gap-2 overflow-x-auto pb-1">
-          {nearbyShops.map((shop) => {
-            const shopImg =
-              shop.cover_image_url ||
-              shop.logo_url ||
-              (Array.isArray(shop.gallery_urls) ? shop.gallery_urls[0] : "") ||
-              "";
-            const isSelected = String(focusShop?.shop_id) === String(shop.shop_id);
-
-            return (
-              <button
-                key={shop.shop_id}
-                type="button"
-                onClick={() =>
-                  setSelectedMapJob({
-                    job_id: `shop-${shop.shop_id}`,
-                    pickup_name: shop.shop_name,
-                    pickup_lat: shop.lat,
-                    pickup_lng: shop.lng,
-                  })
+            {viewMode === "MAP" && (
+              <InteractiveRouteMap
+                driverPos={effectiveDriverPos}
+                markers={mapMarkers}
+                selectedMarkerId={selectedMarkerId}
+                onSelectMarker={(m) => {
+                  setSelectedMarkerId(m.id);
+                  setNavTarget(m);
+                }}
+                navTarget={navTarget}
+                onStartNav={(m) => setNavTarget(m)}
+                onClearNav={() => setNavTarget(null)}
+                mapStyle={mapStyle}
+                onToggleMapStyle={() =>
+                  setMapStyle((s) => (s === "street" ? "satellite" : "street"))
                 }
-                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-left shrink-0 backdrop-blur-md shadow-lg transition ${
-                  isSelected
-                    ? "bg-emerald-950/95 text-white border-emerald-400"
-                    : "bg-white/95 text-slate-900 border-slate-200 hover:bg-white"
-                }`}
-              >
-                {shopImg ? (
-                  <img
-                    src={shopImg}
-                    alt={shop.shop_name}
-                    className="w-10 h-10 rounded-lg object-cover border border-white/40 shrink-0"
-                  />
-                ) : (
-                  <div className="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                    <Store size={16} />
-                  </div>
-                )}
+                radiusKm={adminAssignedRadiusKm}
+                jobsCount={filteredOpenJobs.length}
+                shopsCount={nearbyShops.length}
+              />
+            )}
 
-                <div className="min-w-0">
-                  <div className="text-[11px] font-black truncate max-w-[140px]">
-                    {shop.shop_name}
-                  </div>
-                  <div
-                    className={`text-[10px] font-bold ${
-                      isSelected ? "text-emerald-300" : "text-emerald-700"
-                    }`}
-                  >
-                    {shop.distance_km != null ? `${shop.distance_km} กม.` : "โซนนี้"} •{" "}
-                    {Number(shop.product_count || 0)} เมนู
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-
-    {filteredOpenJobs.length > 0 && (
-      <div className="p-3 bg-slate-50 flex items-center gap-2 overflow-x-auto">
-        {filteredOpenJobs.map((job) => {
-          const active = mapFocusJob?.job_id === job.job_id;
-          return (
-            <button
-              key={job.job_id}
-              type="button"
-              onClick={() => setSelectedMapJob(job)}
-              className={`px-3 py-2 rounded-xl border text-left shrink-0 transition ${
-                active
-                  ? "bg-emerald-600 text-white border-emerald-600 shadow"
-                  : "bg-white text-slate-800 border-slate-200"
-              }`}
-            >
-              <div className="text-xs font-black">{job.pickup_name}</div>
-              <div
-                className={`text-[10px] font-bold ${
-                  active ? "text-emerald-100" : "text-slate-500"
-                }`}
-              >
-                {job.routeKm} กม. • รับ ฿
-                {Number(job.shipper_net_earning || 0).toLocaleString()} •{" "}
-                {formatMinutesAgo(job.created_at, nowTs)}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-    )}
-  </div>
-)}
-
-            {/* ร้านค้าใกล้ฉันในโซนรับงาน (ดึงจาก /api/shops/nearby ตามพิกัดลงทะเบียน & รัศมีที่ Admin กำหนด) */}
+            {/* ร้านค้าใกล้ฉันในโซนรับงาน (กดเพื่อดูจุดปักหมุดและเส้นทางบนแผนที่) */}
             <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5 shadow-xs">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
@@ -1236,9 +1549,11 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
               ) : (
                 <div className="flex items-center gap-2 overflow-x-auto pb-1">
                   {nearbyShops.map((shop) => (
-                    <div
+                    <button
                       key={shop.shop_id}
-                      className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 shrink-0 min-w-[180px]"
+                      type="button"
+                      onClick={() => handleFocusShopRoute(shop)}
+                      className="px-3 py-2 rounded-xl border border-slate-200 hover:border-emerald-400 bg-slate-50 text-left shrink-0 min-w-[180px]"
                     >
                       <div className="text-xs font-black text-slate-900 truncate">
                         {shop.shop_name}
@@ -1248,14 +1563,15 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                         {shop.distance_km != null ? ` • ห่าง ${shop.distance_km} กม.` : ""}
                       </div>
                       <div className="text-[10px] font-bold text-emerald-700 mt-0.5">
-                        เมนูพร้อมขาย {Number(shop.product_count || 0)} รายการ
+                        คลิกดูเส้นทางบนแผนที่
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
             </div>
 
+            {/* รายการงานว่าง: คลิกการ์ดออเดอร์เพื่อเห็นเส้นทางไปร้าน */}
             <div className="space-y-3">
               {filteredOpenJobs.length === 0 ? (
                 <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-400">
@@ -1272,7 +1588,8 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                   return (
                     <div
                       key={job.job_id}
-                      className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs"
+                      onClick={() => handleFocusJobRoute(job)}
+                      className="cursor-pointer bg-white border border-slate-200 hover:border-emerald-400 rounded-2xl p-4 space-y-3 shadow-xs transition"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -1285,7 +1602,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                             </span>
                           </div>
                           <div className="text-sm font-black text-slate-900 mt-1">
-                            ร้าน: {job.pickup_name}
+                            ออเดอร์จากร้าน: {job.pickup_name}
                           </div>
                         </div>
 
@@ -1318,7 +1635,10 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-100">
+                      <div
+                        className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-100"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700">
                           <Wallet size={13} />
                           <span>
@@ -1327,6 +1647,14 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                         </div>
 
                         <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleFocusJobRoute(job)}
+                            className="px-2.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-extrabold"
+                          >
+                            นำทาง
+                          </button>
+
                           <button
                             type="button"
                             onClick={() =>
