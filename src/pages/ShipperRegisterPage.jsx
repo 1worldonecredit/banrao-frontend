@@ -35,311 +35,6 @@ const STEP_VOICE_KEYS = {
   5: "STEP_5_LOCATION",
 };
 
-// คำนวณอายุรถแบบเดียวกับอายุคน (X ปี Y เดือน)
-function calcVehicleAge(regDateStr) {
-  if (!regDateStr) return null;
-  const reg = new Date(regDateStr);
-  if (Number.isNaN(reg.getTime())) return null;
-  const now = new Date();
-  let years = now.getFullYear() - reg.getFullYear();
-  let months = now.getMonth() - reg.getMonth();
-  if (now.getDate() < reg.getDate()) months -= 1;
-  if (months < 0) {
-    years -= 1;
-    months += 12;
-  }
-  if (years < 0) return { years: 0, months: 0, label: "รถใหม่ (ยังไม่ถึง 1 เดือน)", warning: false };
-  return {
-    years,
-    months,
-    label: `${years} ปี ${months} เดือน`,
-    warning: years >= 10,
-  };
-}
-
-// คำนวณ Preview วันหมดอายุ (พ.ศ. ไทย + เหลืออีกกี่วัน)
-function calcExpiryPreview(dateStr, label) {
-  if (!dateStr) return null;
-  const target = new Date(dateStr);
-  if (Number.isNaN(target.getTime())) return null;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const diffDays = Math.floor((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-  const thaiDate = target.toLocaleDateString("th-TH", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-  return {
-    label,
-    thaiDate,
-    diffDays,
-    status: diffDays < 0 ? "EXPIRED" : diffDays <= 30 ? "SOON" : "VALID",
-  };
-}
-
-export default function ShipperRegisterPage() {
-  const navigate = useNavigate();
-  const userData = JSON.parse(localStorage.getItem("userData") || "{}");
-  const accountId = userData.account_id || userData.id || "";
-  const audioRef = useRef(null);
-
-  const [loading, setLoading] = useState(true);
-  const [shipper, setShipper] = useState(null);
-  const [settings, setSettings] = useState({ registration_fee: 3500, annual_renewal_fee: 500 });
-  const [masterOpts, setMasterOpts] = useState({
-    LICENSE_TYPE: [],
-    VEHICLE_TYPE: [],
-    VEHICLE_BRAND: [],
-    REG_TYPE: [],
-  });
-  const [voiceGuides, setVoiceGuides] = useState({});
-  const [voiceEnabled, setVoiceEnabled] = useState(true);
-  const [step, setStep] = useState(1); // 1=บุคคล, 2=ใบขับขี่, 3=รถ+อายุรถ+4ด้าน, 4=ภาษี&พ.ร.บ., 5=ปักหมุดพิกัดรถ
-  const [mapType, setMapType] = useState("m"); // 'm'=ถนน, 'k'=ดาวเทียม
-
-  // ระบบผู้แนะนำมาตรฐานเดียวกับ RegisterVillage.jsx
-  const [referrerPhone, setReferrerPhone] = useState("");
-  const [referrerInfo, setReferrerInfo] = useState(null);
-  const [isCheckingReferrer, setIsCheckingReferrer] = useState(false);
-  const [isReferrerLocked, setIsReferrerLocked] = useState(false);
-
-  const [uploadingField, setUploadingField] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [paying, setPaying] = useState(false);
-  const [shippingAddress, setShippingAddress] = useState("");
-
-  const [form, setForm] = useState({
-    citizen_id: "",
-    full_name: "",
-    phone: "",
-    avatar_url: "",
-    license_type: "",
-    license_no: "",
-    license_expiry_date: "",
-    license_image_url: "",
-    vehicle_type: "",
-    vehicle_brand: "",
-    vehicle_reg_date: "",
-    vehicle_reg_year: "",
-    vehicle_reg_type: "",
-    license_plate: "",
-    license_plate_province: "",
-    vehicle_img_front: "",
-    vehicle_img_left: "",
-    vehicle_img_right: "",
-    vehicle_img_back: "",
-    tax_expiry_date: "",
-    tax_image_url: "",
-    prb_expiry_date: "",
-    prb_image_url: "",
-    base_lat: "",
-    base_lng: "",
-    base_address: "",
-  });
-
-const speakGuide = useCallback(
-  (stepKey, vars = {}) => {
-    if (!voiceEnabled) return;
-    const item = voiceGuides[stepKey];
-    if (!item?.text) return;
-
-    let finalText = item.text;
-    Object.entries(vars).forEach(([k, v]) => {
-      finalText = finalText.replaceAll(`{{${k}}}`, v || "");
-    });
-
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
-    }
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-
-    const speakFallbackBrowserTTS = () => {
-      if (!("speechSynthesis" in window)) return;
-      const utter = new SpeechSynthesisUtterance(finalText);
-      utter.lang = "th-TH";
-      utter.rate = Number(item.rate || 1.05);
-      window.speechSynthesis.speak(utter);
-    };
-
-    const audio = new Audio(
-      `${API_BASE}/api/public/tts?text=${encodeURIComponent(finalText)}`
-    );
-    audio.playbackRate = Number(item.rate || 1.1);
-    audioRef.current = audio;
-
-    audio.play().catch(() => {
-      speakFallbackBrowserTTS();
-      const unlock = () => {
-        if (audioRef.current === audio) {
-          audio.play().catch(() => speakFallbackBrowserTTS());
-        }
-        window.removeEventListener("pointerdown", unlock);
-      };
-      window.addEventListener("pointerdown", unlock, { once: true });
-    });
-  },
-  [voiceEnabled, voiceGuides]
-);
-
-
-  // โหลดข้อมูลเริ่มต้น: เสียง AI Cyrus, Master Options, และโปรไฟล์ Shipper เดิม (ถ้ามี)
-  useEffect(() => {
-    const init = async () => {
-      setLoading(true);
-      try {
-        const [vRes, mRes, pRes] = await Promise.all([
-          fetch(`${API_BASE}/api/public/cyrus-scripts/SHIPPER_REGISTER`).then((r) => r.json()),
-          fetch(`${API_BASE}/api/shipper/master-options`).then((r) => r.json()),
-          accountId
-            ? fetch(`${API_BASE}/api/shipper/my-profile?account_id=${encodeURIComponent(accountId)}`).then((r) => r.json())
-            : Promise.resolve({ success: false }),
-        ]);
-
-        if (vRes.success && Array.isArray(vRes.data)) {
-          const map = {};
-          vRes.data.forEach((g) => {
-            map[g.step_key] = { text: g.speech_text, rate: Number(g.speech_rate || 1.1) };
-          });
-          setVoiceGuides(map);
-        }
-
-        let grouped = { LICENSE_TYPE: [], VEHICLE_TYPE: [], VEHICLE_BRAND: [], REG_TYPE: [] };
-        if (mRes.success && mRes.grouped) {
-          grouped = mRes.grouped;
-          setMasterOpts(grouped);
-        }
-
-        if (pRes.success) {
-          if (pRes.settings) setSettings(pRes.settings);
-          if (pRes.shipper) {
-            setShipper(pRes.shipper);
-            setShippingAddress(pRes.shipper.equipment_shipping_address || "");
-            setForm((prev) => ({
-              ...prev,
-              ...pRes.shipper,
-              license_expiry_date: pRes.shipper.license_expiry_date?.slice(0, 10) || "",
-              vehicle_reg_date: pRes.shipper.vehicle_reg_date?.slice(0, 10) || "",
-              tax_expiry_date: pRes.shipper.tax_expiry_date?.slice(0, 10) || "",
-              prb_expiry_date: pRes.shipper.prb_expiry_date?.slice(0, 10) || "",
-            }));
-          } else {
-            setForm((prev) => ({
-              ...prev,
-              license_type: grouped.LICENSE_TYPE?.[0]?.option_code || "",
-              vehicle_type: grouped.VEHICLE_TYPE?.[0]?.option_code || "",
-              vehicle_brand: grouped.VEHICLE_BRAND?.[0]?.option_label || "",
-              vehicle_reg_type: grouped.REG_TYPE?.[0]?.option_label || "",
-            }));
-          }
-        }
-      } finally {
-        setLoading(false);
-      }
-    };
-    init();
-    return () => {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
-    };
-  }, [accountId]);
-
-  // พูดแนะนำเมื่อเปลี่ยนขั้นตอน
-  useEffect(() => {
-    if (loading || (shipper && shipper.approval_status !== "NEEDS_REVISION")) return;
-    speakGuide(STEP_VOICE_KEYS[step]);
-  }, [step, loading, shipper, speakGuide]);
-
-  // อ่าน ?ref= จากลิงก์เชิญ -> ล็อกเบอร์ผู้แนะนำอัตโนมัติ (ใช้ API กลางตัวเดียวกับ RegisterVillage)
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const refParam = (params.get("ref") || "").trim();
-    if (!refParam) return;
-
-    const digitsOnly = refParam.replace(/\D/g, "");
-    if (/^0\d{9}$/.test(digitsOnly)) {
-      setReferrerPhone(digitsOnly);
-      setIsReferrerLocked(true);
-      return;
-    }
-
-    let cancelled = false;
-    setIsCheckingReferrer(true);
-    fetch(`${API_BASE}/api/referrers/resolve?ref=${encodeURIComponent(refParam)}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (cancelled) return;
-        if (data?.success && data?.referrer_phone) {
-          const cleanPhone = String(data.referrer_phone).replace(/\D/g, "").slice(0, 10);
-          setReferrerPhone(cleanPhone);
-          setIsReferrerLocked(true);
-          if (data.data) setReferrerInfo(data.data);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setIsCheckingReferrer(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // เมื่อกรอกเบอร์ผู้แนะนำครบ 10 หลัก -> ค้นหาอัตโนมัติ
-  const checkReferrer = useCallback(
-    async (phone) => {
-      setIsCheckingReferrer(true);
-      try {
-        const res = await fetch(`${API_BASE}/api/users/referrer/${phone}`);
-        const data = await res.json();
-        if (data.success) {
-          if (String(data.data?.account_id) === String(accountId)) {
-            setReferrerInfo({ selfError: true });
-          } else {
-            setReferrerInfo(data.data);
-          }
-        } else {
-          setReferrerInfo({ notFound: true });
-        }
-      } catch (e) {
-        console.error(e);
-      }
-      setIsCheckingReferrer(false);
-    },
-    [accountId]
-  );
-
-  useEffect(() => {
-    if (referrerPhone.length === 10) {
-      checkReferrer(referrerPhone);
-    } else {
-      setReferrerInfo(null);
-    }
-  }, [referrerPhone, checkReferrer]);
-
-  
-const formatCitizenIdValue = (raw) => {
-    const digits = String(raw || "").replace(/\D/g, "").slice(0, 13);
-    let formatted = "";
-    if (digits.length > 0) formatted += digits.substring(0, 1);
-    if (digits.length > 1) formatted += "-" + digits.substring(1, 5);
-    if (digits.length > 5) formatted += "-" + digits.substring(5, 10);
-    if (digits.length > 10) formatted += "-" + digits.substring(10, 12);
-    if (digits.length > 12) formatted += "-" + digits.substring(12, 13);
-    return formatted;
-  };
-
-  const handleCitizenIdChange = (e) => {
-    setForm((f) => ({ ...f, citizen_id: formatCitizenIdValue(e.target.value) }));
-  };
-
-
 const DEFAULT_MASTER_OPTS = {
   LICENSE_TYPE: [
     { option_code: "PERSONAL", option_label: "ใบขับขี่ส่วนบุคคล" },
@@ -383,6 +78,318 @@ const DEFAULT_MASTER_OPTS = {
   ],
 };
 
+function calcVehicleAge(regDateStr) {
+  if (!regDateStr) return null;
+  const reg = new Date(regDateStr);
+  if (Number.isNaN(reg.getTime())) return null;
+  const now = new Date();
+  let years = now.getFullYear() - reg.getFullYear();
+  let months = now.getMonth() - reg.getMonth();
+  if (now.getDate() < reg.getDate()) months -= 1;
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  if (years < 0) return { years: 0, months: 0, label: "รถใหม่ (ยังไม่ถึง 1 เดือน)", warning: false };
+  return {
+    years,
+    months,
+    label: `${years} ปี ${months} เดือน`,
+    warning: years >= 10,
+  };
+}
+
+function calcExpiryPreview(dateStr, label) {
+  if (!dateStr) return null;
+  const target = new Date(dateStr);
+  if (Number.isNaN(target.getTime())) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diffDays = Math.floor((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  const thaiDate = target.toLocaleDateString("th-TH", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+  return {
+    label,
+    thaiDate,
+    diffDays,
+    status: diffDays < 0 ? "EXPIRED" : diffDays <= 30 ? "SOON" : "VALID",
+  };
+}
+
+function formatCitizenIdValue(raw) {
+  const digits = String(raw || "").replace(/\D/g, "").slice(0, 13);
+  let formatted = "";
+  if (digits.length > 0) formatted += digits.substring(0, 1);
+  if (digits.length > 1) formatted += "-" + digits.substring(1, 5);
+  if (digits.length > 5) formatted += "-" + digits.substring(5, 10);
+  if (digits.length > 10) formatted += "-" + digits.substring(10, 12);
+  if (digits.length > 12) formatted += "-" + digits.substring(12, 13);
+  return formatted;
+}
+
+export default function ShipperRegisterPage() {
+  const navigate = useNavigate();
+  const userData = JSON.parse(localStorage.getItem("userData") || "{}");
+  const accountId = userData.account_id || userData.id || "";
+  const audioRef = useRef(null);
+
+  const [loading, setLoading] = useState(true);
+  const [shipper, setShipper] = useState(null);
+  const [settings, setSettings] = useState({ registration_fee: 3500, annual_renewal_fee: 500 });
+  const [masterOpts, setMasterOpts] = useState(DEFAULT_MASTER_OPTS);
+  const [voiceGuides, setVoiceGuides] = useState({});
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [activeSpeechText, setActiveSpeechText] = useState("");
+  const [step, setStep] = useState(1);
+  const [mapType, setMapType] = useState("m");
+
+  const [referrerPhone, setReferrerPhone] = useState("");
+  const [referrerInfo, setReferrerInfo] = useState(null);
+  const [isCheckingReferrer, setIsCheckingReferrer] = useState(false);
+  const [isReferrerLocked, setIsReferrerLocked] = useState(false);
+
+  const [uploadingField, setUploadingField] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [shippingAddress, setShippingAddress] = useState("");
+
+  const [form, setForm] = useState({
+    citizen_id: "",
+    full_name: "",
+    phone: "",
+    avatar_url: "",
+    license_type: DEFAULT_MASTER_OPTS.LICENSE_TYPE[0].option_code,
+    license_no: "",
+    license_expiry_date: "",
+    license_image_url: "",
+    vehicle_type: DEFAULT_MASTER_OPTS.VEHICLE_TYPE[0].option_code,
+    vehicle_brand: DEFAULT_MASTER_OPTS.VEHICLE_BRAND[0].option_label,
+    vehicle_reg_date: "",
+    vehicle_reg_year: "",
+    vehicle_reg_type: DEFAULT_MASTER_OPTS.REG_TYPE[0].option_label,
+    license_plate: "",
+    license_plate_province: "",
+    vehicle_img_front: "",
+    vehicle_img_left: "",
+    vehicle_img_right: "",
+    vehicle_img_back: "",
+    tax_expiry_date: "",
+    tax_image_url: "",
+    prb_expiry_date: "",
+    prb_image_url: "",
+    base_lat: "",
+    base_lng: "",
+    base_address: "",
+  });
+
+  // เล่นเสียง AI Cyrus จากตารางกลาง sys_cyrus_scripts + รองรับแทนค่าตัวแปร {{...}}
+  const speakGuide = useCallback(
+    (stepKey, vars = {}, fallbackText = "") => {
+      const item = voiceGuides[stepKey];
+      const rawTemplate = item?.text || fallbackText;
+      if (!rawTemplate) return;
+
+      let finalText = rawTemplate;
+      Object.entries(vars).forEach(([k, v]) => {
+        finalText = finalText.replaceAll(`{{${k}}}`, v ?? "");
+      });
+      setActiveSpeechText(finalText);
+
+      if (!voiceEnabled) return;
+
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+
+      const speakFallbackBrowserTTS = () => {
+        if (!("speechSynthesis" in window)) return;
+        const utter = new SpeechSynthesisUtterance(finalText);
+        utter.lang = "th-TH";
+        utter.rate = Number(item?.rate || 1.05);
+        window.speechSynthesis.speak(utter);
+      };
+
+      const audio = new Audio(
+        `${API_BASE}/api/public/tts?text=${encodeURIComponent(finalText)}`
+      );
+      audio.playbackRate = Number(item?.rate || 1.1);
+      audioRef.current = audio;
+
+      audio.play().catch(() => {
+        const unlock = () => {
+          if (audioRef.current === audio) {
+            audio.play().catch(() => speakFallbackBrowserTTS());
+          }
+          window.removeEventListener("pointerdown", unlock);
+        };
+        window.addEventListener("pointerdown", unlock, { once: true });
+      });
+    },
+    [voiceEnabled, voiceGuides]
+  );
+
+  // โหลดข้อมูลเริ่มต้น
+  useEffect(() => {
+    const init = async () => {
+      setLoading(true);
+      try {
+        const [vRes, mRes, pRes] = await Promise.all([
+          fetch(`${API_BASE}/api/public/cyrus-scripts/SHIPPER_REGISTER`).then((r) => r.json()).catch(() => ({})),
+          fetch(`${API_BASE}/api/shipper/master-options`).then((r) => r.json()).catch(() => ({})),
+          accountId
+            ? fetch(`${API_BASE}/api/shipper/my-profile?account_id=${encodeURIComponent(accountId)}`).then((r) => r.json()).catch(() => ({}))
+            : Promise.resolve({ success: false }),
+        ]);
+
+        if (vRes.success && Array.isArray(vRes.data)) {
+          const map = {};
+          vRes.data.forEach((g) => {
+            map[g.step_key] = { text: g.speech_text, rate: Number(g.speech_rate || 1.1) };
+          });
+          setVoiceGuides(map);
+        }
+
+        let mergedOpts = { ...DEFAULT_MASTER_OPTS };
+        if (mRes.success && mRes.grouped) {
+          mergedOpts = {
+            LICENSE_TYPE: mRes.grouped.LICENSE_TYPE?.length ? mRes.grouped.LICENSE_TYPE : DEFAULT_MASTER_OPTS.LICENSE_TYPE,
+            VEHICLE_TYPE: mRes.grouped.VEHICLE_TYPE?.length ? mRes.grouped.VEHICLE_TYPE : DEFAULT_MASTER_OPTS.VEHICLE_TYPE,
+            VEHICLE_BRAND: mRes.grouped.VEHICLE_BRAND?.length ? mRes.grouped.VEHICLE_BRAND : DEFAULT_MASTER_OPTS.VEHICLE_BRAND,
+            REG_TYPE: mRes.grouped.REG_TYPE?.length ? mRes.grouped.REG_TYPE : DEFAULT_MASTER_OPTS.REG_TYPE,
+          };
+          setMasterOpts(mergedOpts);
+        }
+
+        if (pRes.success) {
+          if (pRes.settings) setSettings(pRes.settings);
+          if (pRes.shipper) {
+            setShipper(pRes.shipper);
+            setShippingAddress(pRes.shipper.equipment_shipping_address || "");
+            setForm((prev) => ({
+              ...prev,
+              ...pRes.shipper,
+              citizen_id: formatCitizenIdValue(pRes.shipper.citizen_id || ""),
+              license_expiry_date: pRes.shipper.license_expiry_date?.slice(0, 10) || "",
+              vehicle_reg_date: pRes.shipper.vehicle_reg_date?.slice(0, 10) || "",
+              tax_expiry_date: pRes.shipper.tax_expiry_date?.slice(0, 10) || "",
+              prb_expiry_date: pRes.shipper.prb_expiry_date?.slice(0, 10) || "",
+            }));
+          } else {
+            setForm((prev) => ({
+              ...prev,
+              license_type: mergedOpts.LICENSE_TYPE[0]?.option_code || "",
+              vehicle_type: mergedOpts.VEHICLE_TYPE[0]?.option_code || "",
+              vehicle_brand: mergedOpts.VEHICLE_BRAND[0]?.option_label || "",
+              vehicle_reg_type: mergedOpts.REG_TYPE[0]?.option_label || "",
+            }));
+          }
+        }
+      } finally {
+        setLoading(false);
+      }
+    };
+    init();
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    };
+  }, [accountId]);
+
+  // พูดแนะนำเมื่อเปิดหน้าหรือเปลี่ยนขั้นตอน
+  useEffect(() => {
+    if (loading || (shipper && shipper.approval_status !== "NEEDS_REVISION")) return;
+    speakGuide(STEP_VOICE_KEYS[step]);
+  }, [step, loading, shipper, speakGuide]);
+
+  // อ่าน ?ref= จากลิงก์เชิญ -> ล็อกเบอร์ผู้แนะนำอัตโนมัติ
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const refParam = (params.get("ref") || "").trim();
+    if (!refParam) return;
+
+    const digitsOnly = refParam.replace(/\D/g, "");
+    if (/^0\d{9}$/.test(digitsOnly)) {
+      setReferrerPhone(digitsOnly);
+      setIsReferrerLocked(true);
+      return;
+    }
+
+    let cancelled = false;
+    setIsCheckingReferrer(true);
+    fetch(`${API_BASE}/api/referrers/resolve?ref=${encodeURIComponent(refParam)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.success && data?.referrer_phone) {
+          const cleanPhone = String(data.referrer_phone).replace(/\D/g, "").slice(0, 10);
+          setReferrerPhone(cleanPhone);
+          setIsReferrerLocked(true);
+          if (data.data) setReferrerInfo(data.data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsCheckingReferrer(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // ค้นหาผู้แนะนำเมื่อกรอกครบ 10 หลัก + ให้ AI Cyrus ทักทายชื่อผู้แนะนำ
+  const checkReferrer = useCallback(
+    async (phone) => {
+      setIsCheckingReferrer(true);
+      try {
+        const res = await fetch(`${API_BASE}/api/users/referrer/${phone}`);
+        const data = await res.json();
+        if (data.success) {
+          if (String(data.data?.account_id) === String(accountId)) {
+            setReferrerInfo({ selfError: true });
+          } else {
+            setReferrerInfo(data.data);
+            const refFullName = `${data.data.first_name || ""} ${data.data.last_name || ""}`.trim();
+            speakGuide(
+              "EVT_REFERRER_FOUND",
+              { referrer_name: refFullName },
+              `พบข้อมูลผู้แนะนำ คุณ${refFullName} เรียบร้อยแล้วครับ`
+            );
+          }
+        } else {
+          setReferrerInfo({ notFound: true });
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      setIsCheckingReferrer(false);
+    },
+    [accountId, speakGuide]
+  );
+
+  useEffect(() => {
+    if (referrerPhone.length === 10) {
+      checkReferrer(referrerPhone);
+    } else {
+      setReferrerInfo(null);
+    }
+  }, [referrerPhone, checkReferrer]);
+
+  const handleCitizenIdChange = (e) => {
+    setForm((f) => ({ ...f, citizen_id: formatCitizenIdValue(e.target.value) }));
+  };
+
+  // ดึงข้อมูลจากบัตรประชาชน + ให้ AI Cyrus ทักทายชื่อเจ้าของข้อมูลทันที
   const handleLookupCitizen = async () => {
     const cleanCitizenId = String(form.citizen_id || "").replace(/\D/g, "");
     if (cleanCitizenId.length !== 13) {
@@ -394,6 +401,7 @@ const DEFAULT_MASTER_OPTS = {
       );
       const d = await res.json();
       if (d.success && d.citizen) {
+        const ownerName = d.citizen.full_name || form.full_name || "ผู้สมัคร";
         setForm((f) => ({
           ...f,
           full_name: d.citizen.full_name || f.full_name,
@@ -401,6 +409,11 @@ const DEFAULT_MASTER_OPTS = {
           avatar_url: d.citizen.avatar_url || f.avatar_url,
           citizen_id: formatCitizenIdValue(d.citizen.citizen_id || cleanCitizenId),
         }));
+        speakGuide(
+          "EVT_CITIZEN_FOUND",
+          { full_name: ownerName },
+          `สวัสดีครับ คุณ${ownerName} ระบบดึงข้อมูลและรูปโปรไฟล์ของคุณเรียบร้อยแล้วครับ`
+        );
       } else {
         alert(d.message || "ไม่พบข้อมูลบัตรประชาชนในระบบ");
       }
@@ -418,6 +431,11 @@ const DEFAULT_MASTER_OPTS = {
           base_lat: pos.coords.latitude.toFixed(6),
           base_lng: pos.coords.longitude.toFixed(6),
         }));
+        speakGuide(
+          "EVT_GPS_PINNED",
+          {},
+          "บันทึกพิกัดพื้นที่จอดและวิ่งงานเรียบร้อยแล้วครับ"
+        );
       },
       () => alert("ไม่สามารถดึงพิกัด GPS ได้ กรุณาอนุญาตการเข้าถึงตำแหน่งบนเบราว์เซอร์")
     );
@@ -440,6 +458,16 @@ const DEFAULT_MASTER_OPTS = {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!accountId) return alert("กรุณาเข้าสู่ระบบก่อนลงทะเบียน");
+    const cleanCitizenId = String(form.citizen_id || "").replace(/\D/g, "");
+    const cleanPhone = String(form.phone || "").replace(/\D/g, "");
+    if (cleanCitizenId.length !== 13) {
+      setStep(1);
+      return alert("กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลัก");
+    }
+    if (cleanPhone.length !== 10) {
+      setStep(1);
+      return alert("กรุณากรอกเบอร์โทรศัพท์ให้ครบ 10 หลัก");
+    }
     if (!form.base_lat || !form.base_lng) {
       setStep(5);
       return alert("กรุณาปักหมุดพิกัดรถในขั้นตอนที่ 5 ก่อนส่งคำขอครับ");
@@ -455,6 +483,8 @@ const DEFAULT_MASTER_OPTS = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
+          citizen_id: cleanCitizenId,
+          phone: cleanPhone,
           vehicle_reg_year: regYearBE,
           account_id: accountId,
           referrer_account_id:
@@ -465,8 +495,12 @@ const DEFAULT_MASTER_OPTS = {
       });
       const d = await res.json();
       if (d.success) {
-        speakGuide("STEP_6_SUBMIT_DONE");
-        alert(d.message || "ส่งคำขอลงทะเบียนเรียบร้อยแล้ว");
+        speakGuide(
+          "STEP_6_SUBMIT_DONE",
+          { full_name: form.full_name || "ผู้สมัคร" },
+          `ขอบคุณครับ คุณ${form.full_name || "ผู้สมัคร"} ระบบได้รับคำขอลงทะเบียนบ้านเราชิปเปอร์เรียบร้อยแล้ว รอเจ้าหน้าที่ตรวจสอบภายใน 24 ชั่วโมงครับ`
+        );
+        alert(d.message || "ส่งคำขอลงทะเบียนเรียบร้อยแล้ว รอเจ้าหน้าที่ตรวจสอบภายใน 24 ชั่วโมงครับ");
         setShipper(d.shipper);
       } else {
         alert(d.message || "กรุณากรอกข้อมูลและอัปโหลดรูปให้ครบทุกช่อง");
@@ -515,9 +549,26 @@ const DEFAULT_MASTER_OPTS = {
     );
   }
 
+  const wrapWithNavbars = (content) => (
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+      <div className="sticky top-0 z-40 w-full">
+        <TopNavbar userData={userData} />
+      </div>
+      <div
+        className="flex-1 w-full"
+        style={{ paddingTop: "136px", paddingBottom: "148px" }}
+      >
+        {content}
+      </div>
+      <div className="fixed bottom-0 left-0 right-0 z-40 w-full">
+        <BottomNavbar />
+      </div>
+    </div>
+  );
+
   if (shipper && shipper.approval_status === "ACTIVE") {
-    return (
-      <div className="max-w-lg mx-auto p-4 py-10 text-center space-y-4">
+    return wrapWithNavbars(
+      <div className="max-w-lg mx-auto p-4 py-8 text-center space-y-4">
         <CheckCircle2 size={56} className="text-emerald-600 mx-auto" />
         <h1 className="text-xl font-black text-slate-900">คุณเป็น บ้านเรา Shipper เรียบร้อยแล้ว</h1>
         <p className="text-sm text-slate-600">
@@ -535,8 +586,8 @@ const DEFAULT_MASTER_OPTS = {
   }
 
   if (shipper && shipper.approval_status === "PENDING_REVIEW") {
-    return (
-      <div className="max-w-lg mx-auto p-4 py-10 text-center space-y-4">
+    return wrapWithNavbars(
+      <div className="max-w-lg mx-auto p-4 py-8 text-center space-y-4">
         <div className="w-16 h-16 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center mx-auto">
           <ShieldCheck size={36} />
         </div>
@@ -545,15 +596,15 @@ const DEFAULT_MASTER_OPTS = {
           รหัสคำขอ: <strong>{shipper.shipper_code}</strong> ({shipper.application_type === "RESUBMITTED" ? "คำขอแก้ไข" : "คำขอใหม่"})
         </p>
         <p className="text-xs text-slate-500">
-          เมื่อเจ้าหน้าที่อนุมัติเอกสารแล้ว ระบบจะแจ้งให้ชำระค่าสมัคร ฿{Number(settings.registration_fee || 3500).toLocaleString()} เพื่อรับอุปกรณ์และเปิดรับงานได้ทันที
+          เมื่อเจ้าหน้าที่อนุมัติเอกสารแล้ว ระบบจะแจ้งให้ชำระค่าสมัคร ฿{Number(settings.registration_fee || 3500).toLocaleString()} ภายใน 24 ชั่วโมง เพื่อรับอุปกรณ์และเปิดรับงานได้ทันที
         </p>
       </div>
     );
   }
 
   if (shipper && shipper.approval_status === "APPROVED_WAITING_PAYMENT") {
-    return (
-      <div className="max-w-lg mx-auto p-4 py-6 space-y-4">
+    return wrapWithNavbars(
+      <div className="max-w-lg mx-auto p-4 py-4 space-y-4">
         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 space-y-3">
           <div className="flex items-center gap-2 text-emerald-800 font-black text-base">
             <CheckCircle2 size={22} /> เอกสารผ่านการตรวจสอบแล้ว!
@@ -596,7 +647,7 @@ const DEFAULT_MASTER_OPTS = {
   const licensePrev = calcExpiryPreview(form.license_expiry_date, "ใบขับขี่");
   const taxPrev = calcExpiryPreview(form.tax_expiry_date, "ภาษีรถยนต์");
   const prbPrev = calcExpiryPreview(form.prb_expiry_date, "พ.ร.บ.");
-  const currentVoiceText = voiceGuides[STEP_VOICE_KEYS[step]]?.text || "";
+  const displaySpeechText = activeSpeechText || voiceGuides[STEP_VOICE_KEYS[step]]?.text || "";
 
   const renderExpiryBadge = (prev) => {
     if (!prev) return null;
@@ -639,15 +690,9 @@ const DEFAULT_MASTER_OPTS = {
     </div>
   );
 
-  return (
-    <div
-  className="flex-1 w-full"
-  style={{ paddingTop: "112px", paddingBottom: "136px" }}
->
-        <div className="sticky top-0 z-40 w-full">
-        <TopNavbar userData={userData} />
-      </div>
-      <div className="bg-slate-900 text-white rounded-2xl p-4 flex items-center justify-between gap-3">
+  return wrapWithNavbars(
+    <div className="max-w-2xl mx-auto px-4 space-y-4">
+      <div className="bg-slate-900 text-white rounded-2xl p-4 flex items-center justify-between gap-3 shadow-sm">
         <div>
           <h1 className="text-base font-black flex items-center gap-2">
             <Truck className="text-emerald-400" size={20} /> ลงทะเบียน บ้านเรา Shipper
@@ -667,11 +712,11 @@ const DEFAULT_MASTER_OPTS = {
       </div>
 
       {/* กล่องข้อความ + เสียงแนะนำ AI Cyrus */}
-      {currentVoiceText && (
+      {displaySpeechText && (
         <div className="bg-sky-50 border border-sky-200 rounded-2xl p-3.5 flex items-start justify-between gap-3">
           <div className="text-xs text-sky-950 leading-relaxed">
-            <div className="font-black text-sky-800 mb-0.5">คำแนะนำขั้นตอนที่ {step}:</div>
-            {currentVoiceText}
+            <div className="font-black text-sky-800 mb-0.5">AI Cyrus แนะนำ:</div>
+            {displaySpeechText}
           </div>
           <button
             type="button"
@@ -724,16 +769,15 @@ const DEFAULT_MASTER_OPTS = {
           <div className="space-y-3 text-xs">
             <div className="text-sm font-black text-slate-900">1. ยืนยันตัวตนด้วยเลขบัตรประชาชน</div>
             <div className="flex gap-2">
-              {/* ช่องเลขบัตรประชาชน x-xxxx-xxxxx-xx-x */}
-<input
-  type="text"
-  inputMode="numeric"
-  maxLength={17}
-  placeholder="x-xxxx-xxxxx-xx-x (กรอกเลข 13 หลัก)"
-  value={form.citizen_id}
-  onChange={handleCitizenIdChange}
-  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold tracking-wider"
-/>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={17}
+                placeholder="x-xxxx-xxxxx-xx-x (กรอกเลข 13 หลัก)"
+                value={form.citizen_id}
+                onChange={handleCitizenIdChange}
+                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold tracking-wider"
+              />
               <button
                 type="button"
                 onClick={handleLookupCitizen}
@@ -753,18 +797,17 @@ const DEFAULT_MASTER_OPTS = {
               </div>
               <div>
                 <label className="font-bold text-slate-600">เบอร์โทรศัพท์ *</label>
-               {/* ช่องเบอร์โทรศัพท์ บังคับตัวเลข 10 หลัก */}
-<input
-  type="tel"
-  inputMode="numeric"
-  maxLength={10}
-  placeholder="08xxxxxxxx (ตัวเลข 10 หลัก)"
-  value={form.phone}
-  onChange={(e) =>
-    setForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, "").slice(0, 10) }))
-  }
-  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2 font-bold"
-/>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="08xxxxxxxx (ตัวเลข 10 หลัก)"
+                  value={form.phone}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, "").slice(0, 10) }))
+                  }
+                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2 font-bold"
+                />
               </div>
             </div>
             {form.avatar_url && (
@@ -781,13 +824,14 @@ const DEFAULT_MASTER_OPTS = {
               </label>
               <input
                 type="tel"
+                inputMode="numeric"
                 maxLength={10}
                 readOnly={isReferrerLocked}
                 disabled={isReferrerLocked}
                 placeholder="08xxxxxxxx (กรอกเฉพาะตัวเลข 10 หลัก)"
                 value={referrerPhone}
                 onChange={(e) => {
-                  if (!isReferrerLocked) setReferrerPhone(e.target.value.replace(/\D/g, ""));
+                  if (!isReferrerLocked) setReferrerPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
                 }}
                 className={`w-full rounded-xl border border-sky-300 px-3 py-2 text-xs font-bold ${
                   isReferrerLocked ? "bg-slate-100 text-slate-600 cursor-not-allowed" : "bg-white"
@@ -852,7 +896,18 @@ const DEFAULT_MASTER_OPTS = {
                 <label className="font-bold text-slate-600">ประเภทใบขับขี่ *</label>
                 <select
                   value={form.license_type}
-                  onChange={(e) => setForm((f) => ({ ...f, license_type: e.target.value }))}
+                  onChange={(e) => {
+                    const code = e.target.value;
+                    const found = masterOpts.LICENSE_TYPE.find((x) => x.option_code === code);
+                    setForm((f) => ({ ...f, license_type: code }));
+                    if (found) {
+                      speakGuide(
+                        "EVT_LICENSE_SELECTED",
+                        { license_label: found.option_label },
+                        `คุณเลือก${found.option_label}ครับ กรุณาเลือกวันหมดอายุใบขับขี่ตามปฏิทินไทยครับ`
+                      );
+                    }
+                  }}
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
                 >
                   {masterOpts.LICENSE_TYPE.map((t) => (
@@ -865,7 +920,18 @@ const DEFAULT_MASTER_OPTS = {
                 <div className="mt-1">
                   <ThaiDateTimePicker
                     value={form.license_expiry_date}
-                    onChange={(val) => setForm((f) => ({ ...f, license_expiry_date: String(val || "").slice(0, 10) }))}
+                    onChange={(val) => {
+                      const cleanDate = String(val || "").slice(0, 10);
+                      setForm((f) => ({ ...f, license_expiry_date: cleanDate }));
+                      const prev = calcExpiryPreview(cleanDate, "ใบขับขี่");
+                      if (prev) {
+                        speakGuide(
+                          "EVT_LICENSE_EXPIRY",
+                          { thai_date: prev.thaiDate, days_left: String(prev.diffDays) },
+                          `วันหมดอายุใบขับขี่ ${prev.thaiDate} เหลืออายุการใช้งานอีก ${prev.diffDays} วันครับ`
+                        );
+                      }
+                    }}
                     placeholder="เลือกวันหมดอายุใบขับขี่ (พ.ศ.)"
                   />
                 </div>
@@ -885,7 +951,18 @@ const DEFAULT_MASTER_OPTS = {
                 <label className="font-bold text-slate-600">ประเภทรถที่ลงทะเบียน *</label>
                 <select
                   value={form.vehicle_type}
-                  onChange={(e) => setForm((f) => ({ ...f, vehicle_type: e.target.value }))}
+                  onChange={(e) => {
+                    const code = e.target.value;
+                    const found = masterOpts.VEHICLE_TYPE.find((x) => x.option_code === code);
+                    setForm((f) => ({ ...f, vehicle_type: code }));
+                    if (found) {
+                      speakGuide(
+                        "EVT_VEHICLE_SELECTED",
+                        { vehicle_label: found.option_label, brand: form.vehicle_brand },
+                        `คุณเลือกลงทะเบียน${found.option_label} ยี่ห้อ ${form.vehicle_brand} ครับ`
+                      );
+                    }
+                  }}
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
                 >
                   {masterOpts.VEHICLE_TYPE.map((v) => (
@@ -897,7 +974,16 @@ const DEFAULT_MASTER_OPTS = {
                 <label className="font-bold text-slate-600">ยี่ห้อรถ *</label>
                 <select
                   value={form.vehicle_brand}
-                  onChange={(e) => setForm((f) => ({ ...f, vehicle_brand: e.target.value }))}
+                  onChange={(e) => {
+                    const brandLabel = e.target.value;
+                    const foundVeh = masterOpts.VEHICLE_TYPE.find((x) => x.option_code === form.vehicle_type);
+                    setForm((f) => ({ ...f, vehicle_brand: brandLabel }));
+                    speakGuide(
+                      "EVT_VEHICLE_SELECTED",
+                      { vehicle_label: foundVeh?.option_label || "รถ", brand: brandLabel },
+                      `คุณเลือกลงทะเบียน${foundVeh?.option_label || "รถ"} ยี่ห้อ ${brandLabel} ครับ`
+                    );
+                  }}
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
                 >
                   {masterOpts.VEHICLE_BRAND.map((b) => (
@@ -910,7 +996,18 @@ const DEFAULT_MASTER_OPTS = {
                 <div className="mt-1">
                   <ThaiDateTimePicker
                     value={form.vehicle_reg_date}
-                    onChange={(val) => setForm((f) => ({ ...f, vehicle_reg_date: String(val || "").slice(0, 10) }))}
+                    onChange={(val) => {
+                      const cleanDate = String(val || "").slice(0, 10);
+                      setForm((f) => ({ ...f, vehicle_reg_date: cleanDate }));
+                      const age = calcVehicleAge(cleanDate);
+                      if (age) {
+                        speakGuide(
+                          "EVT_VEHICLE_AGE",
+                          { age_label: age.label },
+                          `รถของคุณมีอายุการใช้งาน ${age.label} ครับ`
+                        );
+                      }
+                    }}
                     placeholder="เลือกวัน/เดือน/ปี ที่จดทะเบียนรถ (พ.ศ.)"
                   />
                 </div>
@@ -977,7 +1074,18 @@ const DEFAULT_MASTER_OPTS = {
                 <div className="mt-1">
                   <ThaiDateTimePicker
                     value={form.tax_expiry_date}
-                    onChange={(val) => setForm((f) => ({ ...f, tax_expiry_date: String(val || "").slice(0, 10) }))}
+                    onChange={(val) => {
+                      const cleanDate = String(val || "").slice(0, 10);
+                      setForm((f) => ({ ...f, tax_expiry_date: cleanDate }));
+                      const prev = calcExpiryPreview(cleanDate, "ภาษีรถยนต์");
+                      if (prev) {
+                        speakGuide(
+                          "EVT_TAX_EXPIRY",
+                          { thai_date: prev.thaiDate, days_left: String(prev.diffDays) },
+                          `วันหมดอายุป้ายภาษีรถยนต์ ${prev.thaiDate} เหลืออีก ${prev.diffDays} วันครับ`
+                        );
+                      }
+                    }}
                     placeholder="เลือกวันหมดอายุภาษี (พ.ศ.)"
                   />
                 </div>
@@ -988,7 +1096,18 @@ const DEFAULT_MASTER_OPTS = {
                 <div className="mt-1">
                   <ThaiDateTimePicker
                     value={form.prb_expiry_date}
-                    onChange={(val) => setForm((f) => ({ ...f, prb_expiry_date: String(val || "").slice(0, 10) }))}
+                    onChange={(val) => {
+                      const cleanDate = String(val || "").slice(0, 10);
+                      setForm((f) => ({ ...f, prb_expiry_date: cleanDate }));
+                      const prev = calcExpiryPreview(cleanDate, "พ.ร.บ.");
+                      if (prev) {
+                        speakGuide(
+                          "EVT_PRB_EXPIRY",
+                          { thai_date: prev.thaiDate, days_left: String(prev.diffDays) },
+                          `วันหมดอายุ พ.ร.บ. ${prev.thaiDate} เหลืออีก ${prev.diffDays} วันครับ`
+                        );
+                      }
+                    }}
                     placeholder="เลือกวันหมดอายุ พ.ร.บ. (พ.ศ.)"
                   />
                 </div>
@@ -1098,10 +1217,6 @@ const DEFAULT_MASTER_OPTS = {
           )}
         </div>
       </form>
-
-      <div className="fixed bottom-0 left-0 right-0 z-40 w-full">
-        <BottomNavbar />
-      </div>
     </div>
   );
 }
