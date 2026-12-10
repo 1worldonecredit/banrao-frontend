@@ -454,16 +454,18 @@ function InteractiveRouteMap({
   const handleRecenter = () => {
     const map = mapInstanceRef.current;
     if (!map) return;
-    if (activeTarget && driverPos) {
-      map.fitBounds(
-        [
-          [Number(driverPos.lat), Number(driverPos.lng)],
-          [Number(activeTarget.lat), Number(activeTarget.lng)],
-        ],
-        { padding: [36, 36], maxZoom: 16 }
-      );
-    } else if (driverPos) {
-      map.setView([Number(driverPos.lat), Number(driverPos.lng)], 15);
+    if (
+      driverPos &&
+      Number.isFinite(Number(driverPos.lat)) &&
+      Number.isFinite(Number(driverPos.lng))
+    ) {
+      map.setView([Number(driverPos.lat), Number(driverPos.lng)], 16, {
+        animate: true,
+      });
+    } else if (activeTarget) {
+      map.setView([Number(activeTarget.lat), Number(activeTarget.lng)], 16, {
+        animate: true,
+      });
     }
     map.invalidateSize(true);
   };
