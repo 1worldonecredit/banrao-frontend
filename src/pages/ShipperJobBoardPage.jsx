@@ -177,6 +177,30 @@ function ensureLeafletLoaded() {
     document.body.appendChild(script);
   });
 }
+
+
+function speakNavigationVoice(text) {
+  try {
+    const clean = formatThaiSpeechText(text);
+    if (!clean) return;
+    const audio = new Audio(
+      `${API_BASE}/api/public/tts?text=${encodeURIComponent(clean)}`
+    );
+    audio.playbackRate = 1.05;
+    audio.play().catch(() => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(clean);
+        utter.lang = "th-TH";
+        utter.rate = 1.05;
+        window.speechSynthesis.speak(utter);
+      }
+    });
+  } catch {
+    // ignore
+  }
+}
+
 function InteractiveRouteMap({
   driverPos,
   markers = [],
@@ -194,6 +218,7 @@ function InteractiveRouteMap({
   const containerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const layerGroupRef = useRef(null);
+  const lastSpokenNavKeyRef = useRef("");
   const [isExpandedInApp, setIsExpandedInApp] = useState(false);
   const [routeCoords, setRouteCoords] = useState([]);
   const [routeInfo, setRouteInfo] = useState(null);
@@ -263,6 +288,19 @@ function InteractiveRouteMap({
     };
   }, [activeTarget, driverPos]);
 
+  // พูดเสียงนำทางอัตโนมัติเมื่อเริ่มนำทางหรือเปลี่ยนปลายทาง
+  useEffect(() => {
+    if (!navTarget || !routeInfo) return;
+    const key = `${navTarget.id}-${routeInfo.distanceKm}`;
+    if (lastSpokenNavKeyRef.current === key) return;
+    lastSpokenNavKeyRef.current = key;
+
+    const cleanName = String(navTarget.name || "").replace(/^ร้าน:\s*/, "");
+    speakNavigationVoice(
+      `เริ่มนำทางไปยัง ${cleanName} ระยะทาง ${routeInfo.distanceKm} กิโลเมตร ใช้เวลาประมาณ ${routeInfo.durationMin} นาทีครับ`
+    );
+  }, [navTarget, routeInfo]);
+
   useEffect(() => {
     let destroyed = false;
     (async () => {
@@ -284,8 +322,9 @@ function InteractiveRouteMap({
         mapInstanceRef.current = L.map(containerRef.current, {
           center: [baseLat, baseLng],
           zoom: 15,
-          zoomControl: true,
+          zoomControl: false,
         });
+        L.control.zoom({ position: "bottomright" }).addTo(mapInstanceRef.current);
         layerGroupRef.current = L.layerGroup().addTo(mapInstanceRef.current);
       }
 
@@ -315,17 +354,17 @@ function InteractiveRouteMap({
 
         const carIcon = L.divIcon({
           className: "banrao-car-marker",
-          html: `<div style="background:#0f172a;color:#34d399;border:2.5px solid #10b981;border-radius:999px;width:36px;height:36px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,0.35);font-size:18px;">🚗</div>`,
-          iconSize: [36, 36],
-          iconAnchor: [18, 18],
+          html: `<div style="background:#0f172a;color:#34d399;border:2.5px solid #10b981;border-radius:999px;width:32px;height:32px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,0.35);font-size:16px;">🚗</div>`,
+          iconSize: [32, 32],
+          iconAnchor: [16, 16],
         });
 
-        L.marker(dLatLng, { icon: carIcon })
-          .bindTooltip("ตำแหน่งรถของคุณ (จุดลงทะเบียน)", { direction: "top" })
+        L.marker(dLatLng, { icon: carIcon, zIndexOffset: 500 })
+          .bindTooltip("ตำแหน่งรถของคุณ", { direction: "top" })
           .addTo(group);
       }
 
-      markers.forEach((m) => {
+      markers.forEach((m, idx) => {
         if (!Number.isFinite(Number(m.lat)) || !Number.isFinite(Number(m.lng))) return;
         const pt = [Number(m.lat), Number(m.lng)];
         boundsPoints.push(pt);
@@ -334,21 +373,29 @@ function InteractiveRouteMap({
           (activeTarget && String(m.id) === String(activeTarget.id));
 
         const pinColor = m.isOrder ? "#059669" : isSelected ? "#0284c7" : "#e11d48";
-        const badgeText = m.isOrder ? "งาน" : "ร้าน";
+        const shortName = String(m.name || "").replace(/^ร้าน:\s*/, "").slice(0, 14);
+        const showLabel = Boolean(m.isOrder || isSelected || idx < 2);
 
         const shopIcon = L.divIcon({
           className: "banrao-shop-marker",
-          html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
-            <div style="background:${pinColor};color:#fff;font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.3);border:1.5px solid #fff;">
-              ${badgeText}: ${m.name}
-            </div>
-            <div style="width:12px;height:12px;background:${pinColor};border:2px solid #fff;border-radius:999px;margin-top:2px;"></div>
+          html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);pointer-events:auto;">
+            ${
+              showLabel
+                ? `<div style="background:${pinColor};color:#fff;font-size:10px;font-weight:800;padding:2px 6px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.28);border:1.5px solid #fff;max-width:120px;overflow:hidden;text-overflow:ellipsis;">
+                    ${m.isOrder ? "งาน: " : ""}${shortName}
+                  </div>`
+                : ""
+            }
+            <div style="width:${isSelected ? 14 : 11}px;height:${isSelected ? 14 : 11}px;background:${pinColor};border:2px solid #fff;border-radius:999px;margin-top:2px;box-shadow:0 2px 5px rgba(0,0,0,0.3);"></div>
           </div>`,
           iconSize: [0, 0],
           iconAnchor: [0, 0],
         });
 
-        const marker = L.marker(pt, { icon: shopIcon }).addTo(group);
+        const marker = L.marker(pt, {
+          icon: shopIcon,
+          zIndexOffset: m.isOrder || isSelected ? 400 : 100,
+        }).addTo(group);
         marker.on("click", () => {
           onSelectMarker?.(m);
         });
@@ -378,7 +425,6 @@ function InteractiveRouteMap({
     };
   }, [driverPos, markers, selectedMarkerId, activeTarget, routeCoords, mapStyle, onSelectMarker]);
 
-  // บังคับ Leaflet วาดแผนที่ใหม่ทันทีเมื่อกดขยาย/ย่อจอ
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -416,69 +462,89 @@ function InteractiveRouteMap({
     map.invalidateSize(true);
   };
 
+  const handleRepeatNavVoice = () => {
+    if (!activeTarget) return;
+    const cleanName = String(activeTarget.name || "").replace(/^ร้าน:\s*/, "");
+    const distText = routeInfo
+      ? `ระยะทาง ${routeInfo.distanceKm} กิโลเมตร ใช้เวลาประมาณ ${routeInfo.durationMin} นาทีครับ`
+      : "กำลังคำนวณเส้นทางครับ";
+    speakNavigationVoice(`นำทางไปยัง ${cleanName} ${distText}`);
+  };
+
   return (
     <div
       className={
         isExpandedInApp
-          ? "fixed inset-x-0 top-16 bottom-20 z-50 bg-slate-100 flex flex-col shadow-2xl border-t border-slate-300"
+          ? "fixed inset-x-0 top-16 bottom-28 z-30 bg-slate-100 flex flex-col shadow-2xl border-t border-slate-300"
           : "bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs"
       }
     >
-      <div className="p-3 bg-slate-900 text-white flex items-center justify-between gap-2 flex-wrap shrink-0">
-        <span className="text-xs font-extrabold">
-          แผนที่นำทางโซนรับงาน (รัศมี {radiusKm} กม. • {jobsCount} งาน • {shopsCount} ร้าน)
+      <div className="p-2.5 bg-slate-900 text-white flex items-center justify-between gap-1.5 flex-wrap shrink-0 relative z-10">
+        <span className="text-[11px] font-extrabold">
+          แผนที่นำทาง ({radiusKm} กม. • {jobsCount} งาน • {shopsCount} ร้าน)
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 flex-wrap">
           <button
             type="button"
             onClick={handleRecenter}
-            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold flex items-center gap-1"
+            className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold flex items-center gap-1"
           >
-            <Crosshair size={12} /> จุดรถฉัน
+            <Crosshair size={11} /> จุดรถฉัน
           </button>
           <button
             type="button"
             onClick={onToggleMapStyle}
-            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold flex items-center gap-1"
+            className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold flex items-center gap-1"
           >
-            <Layers size={12} /> {mapStyle === "street" ? "ดาวเทียม" : "แผนที่ถนน"}
+            <Layers size={11} /> {mapStyle === "street" ? "ดาวเทียม" : "แผนที่ถนน"}
           </button>
           <button
             type="button"
             onClick={() => setIsExpandedInApp((v) => !v)}
-            className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold flex items-center gap-1"
+            className="px-2 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-extrabold flex items-center gap-1"
           >
-            {isExpandedInApp ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+            {isExpandedInApp ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
             {isExpandedInApp ? "ย่อจอ" : "ขยายเต็มจอ"}
           </button>
         </div>
       </div>
 
       {activeTarget && (
-        <div className="px-3 py-2 bg-emerald-700 text-white flex items-center justify-between gap-2 flex-wrap text-xs shrink-0">
-          <div className="flex items-center gap-2 font-extrabold">
-            <Navigation size={14} className="shrink-0" />
-            <span>
-              นำทางไป: {activeTarget.name}
-              {routeInfo ? ` • ${routeInfo.distanceKm} กม. • ~${routeInfo.durationMin} นาที` : ""}
+        <div className="px-2.5 py-2 bg-emerald-700 text-white flex items-center justify-between gap-1.5 flex-wrap text-[11px] shrink-0 relative z-10">
+          <div className="flex items-center gap-1.5 font-extrabold min-w-0">
+            <Navigation size={13} className="shrink-0" />
+            <span className="truncate">
+              นำทาง: {activeTarget.name}
+              {routeInfo ? ` • ${routeInfo.distanceKm} กม. (~${routeInfo.durationMin} นาที)` : ""}
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={handleRepeatNavVoice}
+              title="ฟังเสียงนำทาง"
+              className="px-2 py-1 rounded-lg bg-slate-900/80 hover:bg-slate-900 text-emerald-300 text-[10px] font-extrabold flex items-center gap-1"
+            >
+              <Volume2 size={11} /> เสียง
+            </button>
             {!navTarget && (
               <button
                 type="button"
                 onClick={() => onStartNav?.(activeTarget)}
-                className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-black"
+                className="px-2 py-1 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black"
               >
                 นำทาง
               </button>
             )}
             <button
               type="button"
-              onClick={() => onClearNav?.()}
-              className="px-2 py-1 rounded-lg bg-black/25 hover:bg-black/40 text-[11px] font-bold"
+              onClick={() => {
+                lastSpokenNavKeyRef.current = "";
+                onClearNav?.();
+              }}
+              className="px-2 py-1 rounded-lg bg-black/25 hover:bg-black/40 text-[10px] font-bold"
             >
-              ปิดเส้นทาง
+              ปิด
             </button>
           </div>
         </div>
@@ -487,25 +553,25 @@ function InteractiveRouteMap({
       <div
         ref={containerRef}
         style={{ background: "#e2e8f0" }}
-        className={isExpandedInApp ? "flex-1 w-full min-h-[300px]" : "w-full h-72 relative z-0"}
+        className={isExpandedInApp ? "flex-1 w-full min-h-[260px] relative z-0" : "w-full h-72 relative z-0"}
       />
 
       {markers.length > 0 && (
-        <div className="p-2.5 bg-slate-50 border-t border-slate-200 flex items-center gap-2 overflow-x-auto shrink-0">
+        <div className="p-2 bg-slate-50 border-t border-slate-200 flex items-center gap-2 overflow-x-auto shrink-0 relative z-10">
           {markers.map((m) => {
             const active = activeTarget && String(activeTarget.id) === String(m.id);
             return (
               <div
                 key={m.id}
                 onClick={() => onSelectMarker?.(m)}
-                className={`cursor-pointer px-3 py-2 rounded-xl border shrink-0 flex items-center gap-2.5 transition ${
+                className={`cursor-pointer px-2.5 py-1.5 rounded-xl border shrink-0 flex items-center gap-2 transition ${
                   active
                     ? "bg-emerald-50 border-emerald-500 text-emerald-950"
                     : "bg-white border-slate-200 text-slate-800"
                 }`}
               >
                 <div>
-                  <div className="text-xs font-black">
+                  <div className="text-[11px] font-black">
                     {m.isOrder ? `ออเดอร์: ${m.name}` : m.name}
                   </div>
                   <div className="text-[10px] font-bold text-slate-500">
@@ -518,7 +584,7 @@ function InteractiveRouteMap({
                     e.stopPropagation();
                     onStartNav?.(m);
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold shrink-0"
+                  className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold shrink-0"
                 >
                   นำทาง
                 </button>
