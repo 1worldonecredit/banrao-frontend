@@ -4,11 +4,9 @@ import {
   Truck,
   Volume2,
   VolumeX,
-  Search,
   Upload,
   CheckCircle2,
   AlertTriangle,
-  CreditCard,
   ArrowRight,
   Loader2,
   ShieldCheck,
@@ -21,6 +19,7 @@ import {
   XCircle,
   LogIn,
   SlidersHorizontal,
+  Lock,
 } from "lucide-react";
 import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 import ThaiDateTimePicker from "../components/shop/ThaiDateTimePicker";
@@ -152,63 +151,79 @@ export default function ShipperRegisterPage() {
   const resolvedRefRef = useRef(false);
 
   const savedDraft = readSavedDraft();
+  // ใช้ draft เฉพาะกรณีเป็นของบัญชีเดียวกัน เพื่อไม่ให้เลขบัตร/ข้อมูลคนอื่นติดมา
+  const validDraft =
+    savedDraft && (!savedDraft.accountId || String(savedDraft.accountId) === String(accountId))
+      ? savedDraft
+      : null;
+
+  const loginCitizenIdRaw =
+    userData.citizen_id || userData.id_card || userData.national_id || "";
+  const loginFullName =
+    userData.full_name ||
+    `${userData.first_name || ""} ${userData.last_name || ""}`.trim() ||
+    "";
+  const loginPhone = String(userData.phone || userData.phone_number || "")
+    .replace(/\D/g, "")
+    .slice(0, 10);
+  const loginAvatar =
+    userData.profile_image || userData.avatar_url || userData.profile_image_url || "";
 
   const [loading, setLoading] = useState(true);
   const [shipper, setShipper] = useState(null);
 
-
-  // [BLOCK: SHIPPER_PAYMENT_AND_BENEFITS] ดึงชุดอุปกรณ์ตามประเภทรถและสถานะอายุ 1 ปี
-const smartState = useSmartShipperState(accountId);
-const queryStep = new URLSearchParams(window.location.search).get("step");
-
+  const smartState = useSmartShipperState(accountId);
+  const queryStep = new URLSearchParams(window.location.search).get("step");
 
   const [settings, setSettings] = useState({ registration_fee: 3500, annual_renewal_fee: 500 });
   const [masterOpts, setMasterOpts] = useState(DEFAULT_MASTER_OPTS);
   const [voiceGuides, setVoiceGuides] = useState({});
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [activeSpeechText, setActiveSpeechText] = useState("");
-  const [step, setStep] = useState(() => Number(savedDraft?.step) || 1);
+  const [step, setStep] = useState(() => Number(validDraft?.step) || 1);
   const [mapType, setMapType] = useState("m");
 
-  const [referrerPhone, setReferrerPhone] = useState(() => savedDraft?.referrerPhone || "");
+  const [referrerPhone, setReferrerPhone] = useState(() => validDraft?.referrerPhone || "");
   const [referrerInfo, setReferrerInfo] = useState(null);
   const [isCheckingReferrer, setIsCheckingReferrer] = useState(false);
-  const [isReferrerLocked, setIsReferrerLocked] = useState(() => Boolean(savedDraft?.isReferrerLocked));
+  const [isReferrerLocked, setIsReferrerLocked] = useState(() => Boolean(validDraft?.isReferrerLocked));
 
   const [uploadingField, setUploadingField] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [paying, setPaying] = useState(false);
-  const [shippingAddress, setShippingAddress] = useState("");
   const [hasSpokenInitial, setHasSpokenInitial] = useState(false);
 
   const [form, setForm] = useState(() => ({
-    citizen_id: "",
-    full_name: "",
-    phone: "",
-    avatar_url: "",
-    license_type: DEFAULT_MASTER_OPTS.LICENSE_TYPE[0].option_code,
-    license_no: "",
-    license_expiry_date: "",
-    license_image_url: "",
-    vehicle_type: DEFAULT_MASTER_OPTS.VEHICLE_TYPE[0].option_code,
-    vehicle_brand: DEFAULT_MASTER_OPTS.VEHICLE_BRAND[0].option_label,
-    vehicle_reg_date: "",
-    vehicle_reg_year: "",
-    vehicle_reg_type: DEFAULT_MASTER_OPTS.REG_TYPE[0].option_label,
-    license_plate: "",
-    license_plate_province: "",
-    vehicle_img_front: "",
-    vehicle_img_left: "",
-    vehicle_img_right: "",
-    vehicle_img_back: "",
-    tax_expiry_date: "",
-    tax_image_url: "",
-    prb_expiry_date: "",
-    prb_image_url: "",
-    base_lat: "",
-    base_lng: "",
-    base_address: "",
-    ...(savedDraft?.form || {}),
+    ...(validDraft?.form || {}),
+    citizen_id: formatCitizenIdValue(loginCitizenIdRaw),
+    full_name: loginFullName || validDraft?.form?.full_name || "",
+    phone: loginPhone || validDraft?.form?.phone || "",
+    avatar_url: loginAvatar || validDraft?.form?.avatar_url || "",
+    license_type:
+      validDraft?.form?.license_type || DEFAULT_MASTER_OPTS.LICENSE_TYPE[0].option_code,
+    license_no: validDraft?.form?.license_no || "",
+    license_expiry_date: validDraft?.form?.license_expiry_date || "",
+    license_image_url: validDraft?.form?.license_image_url || "",
+    vehicle_type:
+      validDraft?.form?.vehicle_type || DEFAULT_MASTER_OPTS.VEHICLE_TYPE[0].option_code,
+    vehicle_brand:
+      validDraft?.form?.vehicle_brand || DEFAULT_MASTER_OPTS.VEHICLE_BRAND[0].option_label,
+    vehicle_reg_date: validDraft?.form?.vehicle_reg_date || "",
+    vehicle_reg_year: validDraft?.form?.vehicle_reg_year || "",
+    vehicle_reg_type:
+      validDraft?.form?.vehicle_reg_type || DEFAULT_MASTER_OPTS.REG_TYPE[0].option_label,
+    license_plate: validDraft?.form?.license_plate || "",
+    license_plate_province: validDraft?.form?.license_plate_province || "",
+    vehicle_img_front: validDraft?.form?.vehicle_img_front || "",
+    vehicle_img_left: validDraft?.form?.vehicle_img_left || "",
+    vehicle_img_right: validDraft?.form?.vehicle_img_right || "",
+    vehicle_img_back: validDraft?.form?.vehicle_img_back || "",
+    tax_expiry_date: validDraft?.form?.tax_expiry_date || "",
+    tax_image_url: validDraft?.form?.tax_image_url || "",
+    prb_expiry_date: validDraft?.form?.prb_expiry_date || "",
+    prb_image_url: validDraft?.form?.prb_image_url || "",
+    base_lat: validDraft?.form?.base_lat || "",
+    base_lng: validDraft?.form?.base_lng || "",
+    base_address: validDraft?.form?.base_address || "",
   }));
 
   useEffect(() => {
@@ -217,6 +232,7 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
       localStorage.setItem(
         DRAFT_STORAGE_KEY,
         JSON.stringify({
+          accountId,
           step,
           form,
           referrerPhone,
@@ -227,11 +243,12 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
     } catch {
       // ignore
     }
-  }, [step, form, referrerPhone, isReferrerLocked, shipper]);
+  }, [accountId, step, form, referrerPhone, isReferrerLocked, shipper]);
 
   const handleGoToLogin = () => {
     const savedRef = localStorage.getItem(REF_STORAGE_KEY) || "";
-    const currentSearch = window.location.search || (savedRef ? `?ref=${encodeURIComponent(savedRef)}` : "");
+    const currentSearch =
+      window.location.search || (savedRef ? `?ref=${encodeURIComponent(savedRef)}` : "");
     const returnPath = `/shipper-register${currentSearch}`;
     try {
       localStorage.setItem("postLoginRedirect", returnPath);
@@ -241,7 +258,6 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
     navigate(`/login?redirect=${encodeURIComponent(returnPath)}`);
   };
 
-  // เล่นเสียง AI Cyrus จากตารางกลาง sys_cyrus_scripts + รองรับแทนค่าตัวแปร {{...}}
   const speakGuide = useCallback(
     (stepKey, vars = {}, fallbackText = "") => {
       const item = voiceGuides[stepKey];
@@ -291,16 +307,31 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
     [voiceEnabled, voiceGuides]
   );
 
-  // โหลดข้อมูลเริ่มต้น
+  // โหลดข้อมูลเริ่มต้น + บังคับดึงเลขบัตรประชาชนของบัญชีที่ Login อยู่มาใส่ให้อัตโนมัติ
   useEffect(() => {
     const init = async () => {
       setLoading(true);
       try {
-        const [vRes, mRes, pRes] = await Promise.all([
-          fetch(`${API_BASE}/api/public/cyrus-scripts/SHIPPER_REGISTER`).then((r) => r.json()).catch(() => ({})),
-          fetch(`${API_BASE}/api/shipper/master-options`).then((r) => r.json()).catch(() => ({})),
+        const [vRes, mRes, pRes, cRes] = await Promise.all([
+          fetch(`${API_BASE}/api/public/cyrus-scripts/SHIPPER_REGISTER`)
+            .then((r) => r.json())
+            .catch(() => ({})),
+          fetch(`${API_BASE}/api/shipper/master-options`)
+            .then((r) => r.json())
+            .catch(() => ({})),
           accountId
-            ? fetch(`${API_BASE}/api/shipper/my-profile?account_id=${encodeURIComponent(accountId)}`).then((r) => r.json()).catch(() => ({}))
+            ? fetch(
+                `${API_BASE}/api/shipper/my-profile?account_id=${encodeURIComponent(accountId)}`
+              )
+                .then((r) => r.json())
+                .catch(() => ({}))
+            : Promise.resolve({ success: false }),
+          accountId
+            ? fetch(
+                `${API_BASE}/api/shipper/lookup-citizen?account_id=${encodeURIComponent(accountId)}`
+              )
+                .then((r) => r.json())
+                .catch(() => ({}))
             : Promise.resolve({ success: false }),
         ]);
 
@@ -318,37 +349,76 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
         let mergedOpts = { ...DEFAULT_MASTER_OPTS };
         if (mRes.success && mRes.grouped) {
           mergedOpts = {
-            LICENSE_TYPE: mRes.grouped.LICENSE_TYPE?.length ? mRes.grouped.LICENSE_TYPE : DEFAULT_MASTER_OPTS.LICENSE_TYPE,
-            VEHICLE_TYPE: mRes.grouped.VEHICLE_TYPE?.length ? mRes.grouped.VEHICLE_TYPE : DEFAULT_MASTER_OPTS.VEHICLE_TYPE,
-            VEHICLE_BRAND: mRes.grouped.VEHICLE_BRAND?.length ? mRes.grouped.VEHICLE_BRAND : DEFAULT_MASTER_OPTS.VEHICLE_BRAND,
-            REG_TYPE: mRes.grouped.REG_TYPE?.length ? mRes.grouped.REG_TYPE : DEFAULT_MASTER_OPTS.REG_TYPE,
+            LICENSE_TYPE: mRes.grouped.LICENSE_TYPE?.length
+              ? mRes.grouped.LICENSE_TYPE
+              : DEFAULT_MASTER_OPTS.LICENSE_TYPE,
+            VEHICLE_TYPE: mRes.grouped.VEHICLE_TYPE?.length
+              ? mRes.grouped.VEHICLE_TYPE
+              : DEFAULT_MASTER_OPTS.VEHICLE_TYPE,
+            VEHICLE_BRAND: mRes.grouped.VEHICLE_BRAND?.length
+              ? mRes.grouped.VEHICLE_BRAND
+              : DEFAULT_MASTER_OPTS.VEHICLE_BRAND,
+            REG_TYPE: mRes.grouped.REG_TYPE?.length
+              ? mRes.grouped.REG_TYPE
+              : DEFAULT_MASTER_OPTS.REG_TYPE,
           };
           setMasterOpts(mergedOpts);
         }
+
+        const citizenFromApi = cRes?.success && cRes?.citizen ? cRes.citizen : null;
 
         if (pRes.success) {
           if (pRes.settings) setSettings(pRes.settings);
           if (pRes.shipper) {
             setShipper(pRes.shipper);
-            setShippingAddress(pRes.shipper.equipment_shipping_address || "");
+            const lockedCitizen =
+              citizenFromApi?.citizen_id ||
+              loginCitizenIdRaw ||
+              pRes.shipper.citizen_id ||
+              "";
             setForm((prev) => ({
               ...prev,
               ...pRes.shipper,
-              citizen_id: formatCitizenIdValue(pRes.shipper.citizen_id || ""),
+              citizen_id: formatCitizenIdValue(lockedCitizen),
+              full_name: pRes.shipper.full_name || citizenFromApi?.full_name || prev.full_name,
+              phone: String(
+                pRes.shipper.phone || citizenFromApi?.phone || prev.phone || ""
+              )
+                .replace(/\D/g, "")
+                .slice(0, 10),
+              avatar_url: pRes.shipper.avatar_url || citizenFromApi?.avatar_url || prev.avatar_url,
               license_expiry_date: pRes.shipper.license_expiry_date?.slice(0, 10) || "",
               vehicle_reg_date: pRes.shipper.vehicle_reg_date?.slice(0, 10) || "",
               tax_expiry_date: pRes.shipper.tax_expiry_date?.slice(0, 10) || "",
               prb_expiry_date: pRes.shipper.prb_expiry_date?.slice(0, 10) || "",
             }));
           } else {
+            const lockedCitizen = citizenFromApi?.citizen_id || loginCitizenIdRaw || "";
             setForm((prev) => ({
               ...prev,
+              citizen_id: formatCitizenIdValue(lockedCitizen),
+              full_name: citizenFromApi?.full_name || prev.full_name || loginFullName,
+              phone: String(citizenFromApi?.phone || prev.phone || loginPhone)
+                .replace(/\D/g, "")
+                .slice(0, 10),
+              avatar_url: citizenFromApi?.avatar_url || prev.avatar_url || loginAvatar,
               license_type: prev.license_type || mergedOpts.LICENSE_TYPE[0]?.option_code || "",
               vehicle_type: prev.vehicle_type || mergedOpts.VEHICLE_TYPE[0]?.option_code || "",
               vehicle_brand: prev.vehicle_brand || mergedOpts.VEHICLE_BRAND[0]?.option_label || "",
-              vehicle_reg_type: prev.vehicle_reg_type || mergedOpts.REG_TYPE[0]?.option_label || "",
+              vehicle_reg_type:
+                prev.vehicle_reg_type || mergedOpts.REG_TYPE[0]?.option_label || "",
             }));
           }
+        } else if (citizenFromApi) {
+          setForm((prev) => ({
+            ...prev,
+            citizen_id: formatCitizenIdValue(citizenFromApi.citizen_id || loginCitizenIdRaw),
+            full_name: citizenFromApi.full_name || prev.full_name,
+            phone: String(citizenFromApi.phone || prev.phone || "")
+              .replace(/\D/g, "")
+              .slice(0, 10),
+            avatar_url: citizenFromApi.avatar_url || prev.avatar_url,
+          }));
         }
       } finally {
         setLoading(false);
@@ -362,9 +432,8 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
       }
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     };
-  }, [accountId]);
+  }, [accountId, loginCitizenIdRaw, loginFullName, loginPhone, loginAvatar]);
 
-  // พูดแนะนำเมื่อเปิดหน้าหรือเปลี่ยนขั้นตอน
   useEffect(() => {
     if (loading || (shipper && shipper.approval_status !== "NEEDS_REVISION")) return;
     const key = STEP_VOICE_KEYS[step];
@@ -375,7 +444,6 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
     speakGuide(key);
   }, [step, loading, shipper, voiceGuides, hasSpokenInitial, speakGuide]);
 
-  // ค้นหาผู้แนะนำเมื่อกรอกครบ 10 หลัก + ให้ AI Cyrus ทักทายชื่อผู้แนะนำ
   const checkReferrer = useCallback(
     async (phone) => {
       setIsCheckingReferrer(true);
@@ -405,7 +473,6 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
     [accountId, speakGuide]
   );
 
-  // อ่าน ?ref= จากลิงก์เชิญ -> ล็อกเบอร์ผู้แนะนำอัตโนมัติ + ดึงข้อมูลทันที
   useEffect(() => {
     if (resolvedRefRef.current) return;
     const params = new URLSearchParams(window.location.search);
@@ -465,43 +532,6 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
     }
   }, [referrerPhone, isReferrerLocked, checkReferrer]);
 
-  const handleCitizenIdChange = (e) => {
-    setForm((f) => ({ ...f, citizen_id: formatCitizenIdValue(e.target.value) }));
-  };
-
-  // ดึงข้อมูลจากบัตรประชาชน + ให้ AI Cyrus ทักทายชื่อเจ้าของข้อมูลทันที
-  const handleLookupCitizen = async () => {
-    const cleanCitizenId = String(form.citizen_id || "").replace(/\D/g, "");
-    if (cleanCitizenId.length !== 13) {
-      return alert("กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลัก");
-    }
-    try {
-      const res = await fetch(
-        `${API_BASE}/api/shipper/lookup-citizen?citizen_id=${encodeURIComponent(cleanCitizenId)}&account_id=${encodeURIComponent(accountId)}`
-      );
-      const d = await res.json();
-      if (d.success && d.citizen) {
-        const ownerName = d.citizen.full_name || form.full_name || "ผู้สมัคร";
-        setForm((f) => ({
-          ...f,
-          full_name: d.citizen.full_name || f.full_name,
-          phone: String(d.citizen.phone || f.phone || "").replace(/\D/g, "").slice(0, 10),
-          avatar_url: d.citizen.avatar_url || f.avatar_url,
-          citizen_id: formatCitizenIdValue(d.citizen.citizen_id || cleanCitizenId),
-        }));
-        speakGuide(
-          "EVT_CITIZEN_FOUND",
-          { full_name: ownerName },
-          `สวัสดีครับ คุณ${ownerName} ระบบดึงข้อมูลและรูปโปรไฟล์ของคุณเรียบร้อยแล้วครับ`
-        );
-      } else {
-        alert(d.message || "ไม่พบข้อมูลบัตรประชาชนในระบบ");
-      }
-    } catch {
-      alert("ค้นหาข้อมูลไม่สำเร็จ");
-    }
-  };
-
   const handleGetCurrentGPS = () => {
     if (!navigator.geolocation) return alert("อุปกรณ์นี้ไม่รองรับการดึงพิกัด GPS");
     navigator.geolocation.getCurrentPosition(
@@ -536,7 +566,11 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
     setUploadingField(fieldKey);
     try {
       const blob = await compressImageToBlob(file, { maxSide: 1200, quality: 0.8 });
-      const url = await uploadToR2(blob, "shipper/docs", `${fieldKey}-${String(accountId || "guest").slice(0, 6)}`);
+      const url = await uploadToR2(
+        blob,
+        "shipper/docs",
+        `${fieldKey}-${String(accountId || "guest").slice(0, 6)}`
+      );
       setForm((f) => ({ ...f, [fieldKey]: url }));
     } catch (err) {
       alert("อัปโหลดรูปไม่สำเร็จ: " + (err.message || ""));
@@ -561,7 +595,7 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
     const cleanPhone = String(form.phone || "").replace(/\D/g, "");
     if (cleanCitizenId.length !== 13) {
       setStep(1);
-      return alert("กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลัก");
+      return alert("ไม่พบเลขบัตรประชาชน 13 หลักในบัญชีของคุณ กรุณาอัปเดตข้อมูลส่วนตัวก่อนสมัครครับ");
     }
     if (cleanPhone.length !== 10) {
       setStep(1);
@@ -617,35 +651,6 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
     }
   };
 
-  const handlePayRegistration = async () => {
-    if (!shippingAddress.trim()) {
-      return alert("กรุณากรอกที่อยู่สำหรับจัดส่งเสื้อ 2 ตัว + กระเป๋า / สติ๊กเกอร์ ถึงบ้าน");
-    }
-    if (!window.confirm(`ยืนยันชำระค่าสมัคร ฿${Number(settings.registration_fee || 3500).toLocaleString()} จาก Banrao Wallet?`)) {
-      return;
-    }
-    setPaying(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/shipper/pay-registration`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          account_id: accountId,
-          equipment_shipping_address: shippingAddress.trim(),
-        }),
-      });
-      const d = await res.json();
-      if (d.success) {
-        alert(d.message || "ชำระค่าสมัครเรียบร้อย! พร้อมรับงานแล้ว");
-        navigate("/shipper-jobs");
-      } else {
-        alert(d.message || "ชำระเงินไม่สำเร็จ");
-      }
-    } finally {
-      setPaying(false);
-    }
-  };
-
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
@@ -671,13 +676,12 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
     </div>
   );
 
-  // หน้าเมื่อลงทะเบียนและเปิดใช้งานแล้ว -> ให้ไปจัดการภายใน (กองรถ / คนขับ / สัญญาเช่า / รับงาน)
   if (
-  shipper &&
-  shipper.approval_status === "ACTIVE" &&
-  queryStep !== "renew" &&
-  queryStep !== "payment"
-) {
+    shipper &&
+    shipper.approval_status === "ACTIVE" &&
+    queryStep !== "renew" &&
+    queryStep !== "payment"
+  ) {
     return wrapWithNavbars(
       <div className="max-w-lg mx-auto p-4 py-8 text-center space-y-4">
         <CheckCircle2 size={56} className="text-emerald-600 mx-auto" />
@@ -705,7 +709,6 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
     );
   }
 
-  // หน้าเมื่อส่งใบสมัครแล้ว -> รอตรวจและไปจัดการภายในต่อเมื่ออนุมัติ
   if (shipper && shipper.approval_status === "PENDING_REVIEW") {
     return wrapWithNavbars(
       <div className="max-w-lg mx-auto p-4 py-8 text-center space-y-4">
@@ -723,71 +726,6 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
     );
   }
 
-{shipper &&
-  shipper.approval_status === "ACTIVE" &&
-  Boolean(shipper.registration_fee_paid) &&
-  queryStep !== "renew" && (
-    <div className="max-w-lg mx-auto p-4 py-6">
-      <div className="rounded-2xl border border-emerald-500/40 bg-slate-900/95 p-5 text-white shadow-xl space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <div className="text-xs font-bold text-emerald-400">
-              เปิดใช้งานระบบ บ้านเรา Shipper แล้ว (อายุ 1 ปี)
-            </div>
-            <h2 className="text-lg font-extrabold">
-              พร้อมรับงานและจัดการรถของคุณแล้วครับ
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={() =>
-              speakCyrus(
-                "ระบบบ้านเรา Shipper ของคุณเปิดใช้งานเรียบร้อยแล้วครับ สามารถกดรับงาน จัดการรถ หรือต่ออายุ 1 ปีได้จากเมนูนี้เลยครับ"
-              )
-            }
-            className="rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold text-emerald-300 border border-emerald-500/30"
-          >
-            เสียง AI Cyrus
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <button
-            type="button"
-            onClick={() =>
-              navigate(
-                `/shipper-jobs?category=${encodeURIComponent(
-                  shipper.service_category || "FOOD_DELIVERY"
-                )}`
-              )
-            }
-            className="rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-3 text-sm font-extrabold text-white"
-          >
-            รับงาน
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate("/shipper-jobs")}
-            className="rounded-xl bg-sky-600 hover:bg-sky-500 px-4 py-3 text-sm font-extrabold text-white"
-          >
-            จัดการรถ
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate("/shipper-register?step=renew")}
-            className="rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-3 text-sm font-extrabold text-slate-950"
-          >
-            ต่ออายุ 1 ปี
-          </button>
-        </div>
-      </div>
-    </div>
-  )}
-// ============================================================================
-  // [BLOCK: SHIPPER_PAYMENT_GATE] ชำระค่าบริการ 1 คันแรก / ต่ออายุ 1 ปี + AI Cyrus
-  // ============================================================================
   if (
     shipper &&
     (shipper.approval_status === "APPROVED_WAITING_PAYMENT" ||
@@ -901,7 +839,7 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
         <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 flex items-center justify-between gap-3 flex-wrap">
           <div className="text-xs text-amber-950 leading-relaxed">
             <div className="font-black text-amber-900">กรุณาเข้าสู่ระบบก่อนอัปโหลดเอกสารและส่งใบสมัคร</div>
-            <div>ระบบบันทึกข้อมูลที่กรอกและรหัสผู้แนะนำไว้ให้แล้ว กดเข้าสู่ระบบแล้วจะกลับมาหน้านี้อัตโนมัติครับ</div>
+            <div>ระบบจะดึงเลขบัตรประชาชนและข้อมูลของคุณให้อัตโนมัติหลังเข้าสู่ระบบครับ</div>
           </div>
           <button
             type="button"
@@ -954,7 +892,9 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
             type="button"
             onClick={() => setStep(i + 1)}
             className={`py-2 rounded-xl border ${
-              step === i + 1 ? "bg-emerald-600 text-white border-emerald-600" : "bg-white text-slate-600 border-slate-200"
+              step === i + 1
+                ? "bg-emerald-600 text-white border-emerald-600"
+                : "bg-white text-slate-600 border-slate-200"
             }`}
           >
             {label}
@@ -965,25 +905,27 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
       <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 shadow-xs">
         {step === 1 && (
           <div className="space-y-3 text-xs">
-            <div className="text-sm font-black text-slate-900">1. ยืนยันตัวตนด้วยเลขบัตรประชาชน</div>
-            <div className="flex gap-2">
+            <div className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+              1. ยืนยันตัวตนด้วยเลขบัตรประชาชน (ผูกกับบัญชีที่เข้าสู่ระบบ)
+            </div>
+
+            <div>
+              <label className="font-bold text-slate-600 flex items-center gap-1">
+                <Lock size={12} className="text-emerald-600" /> เลขบัตรประชาชนผู้สมัคร (ล็อกตามบัญชี Login แก้ไขไม่ได้)
+              </label>
               <input
                 type="text"
-                inputMode="numeric"
-                maxLength={17}
-                placeholder="x-xxxx-xxxxx-xx-x (กรอกเลข 13 หลัก)"
-                value={form.citizen_id}
-                onChange={handleCitizenIdChange}
-                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold tracking-wider"
+                readOnly
+                disabled
+                value={form.citizen_id || (accountId ? "กำลังโหลดข้อมูล..." : "กรุณาเข้าสู่ระบบก่อน")}
+                onKeyDown={(e) => e.preventDefault()}
+                className="w-full mt-1 rounded-xl border border-slate-300 bg-slate-100 text-slate-700 px-3 py-2.5 text-sm font-black tracking-wider cursor-not-allowed select-none"
               />
-              <button
-                type="button"
-                onClick={handleLookupCitizen}
-                className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-extrabold flex items-center gap-1"
-              >
-                <Search size={14} /> ดึงข้อมูล
-              </button>
+              <p className="text-[11px] text-emerald-700 font-bold mt-1">
+                * ระบบดึงเลขบัตรประชาชนจากบัญชีที่คุณเข้าสู่ระบบโดยอัตโนมัติ เพื่อความปลอดภัยในการเชื่อมกระเป๋าเงิน Wallet
+              </p>
             </div>
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className="font-bold text-slate-600">ชื่อ - นามสกุล *</label>
@@ -1073,7 +1015,9 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
                     </div>
                     <div className="text-[11px] text-emerald-800 truncate">
                       หมู่ {referrerInfo.village_no || "-"} {referrerInfo.village_name || ""}
-                      {referrerInfo.province ? ` จ.${referrerInfo.province.replace(/^จ\.|^จังหวัด/, "").trim()}` : ""}
+                      {referrerInfo.province
+                        ? ` จ.${referrerInfo.province.replace(/^จ\.|^จังหวัด/, "").trim()}`
+                        : ""}
                     </div>
                   </div>
                 </div>
@@ -1113,7 +1057,9 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
                 >
                   {masterOpts.LICENSE_TYPE.map((t) => (
-                    <option key={t.option_code} value={t.option_code}>{t.option_label}</option>
+                    <option key={t.option_code} value={t.option_code}>
+                      {t.option_label}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -1167,7 +1113,9 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
                 >
                   {masterOpts.VEHICLE_TYPE.map((v) => (
-                    <option key={v.option_code} value={v.option_code}>{v.option_label}</option>
+                    <option key={v.option_code} value={v.option_code}>
+                      {v.option_label}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -1177,7 +1125,9 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
                   value={form.vehicle_brand}
                   onChange={(e) => {
                     const brandLabel = e.target.value;
-                    const foundVeh = masterOpts.VEHICLE_TYPE.find((x) => x.option_code === form.vehicle_type);
+                    const foundVeh = masterOpts.VEHICLE_TYPE.find(
+                      (x) => x.option_code === form.vehicle_type
+                    );
                     setForm((f) => ({ ...f, vehicle_brand: brandLabel }));
                     speakGuide(
                       "EVT_VEHICLE_SELECTED",
@@ -1188,7 +1138,9 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
                 >
                   {masterOpts.VEHICLE_BRAND.map((b) => (
-                    <option key={b.option_code} value={b.option_label}>{b.option_label}</option>
+                    <option key={b.option_code} value={b.option_label}>
+                      {b.option_label}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -1221,7 +1173,11 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
                     }`}
                   >
                     <span>อายุรถคำนวณได้: {vehicleAge.label}</span>
-                    <span>{vehicleAge.warning ? "รถอายุเกิน 10 ปี (รอเจ้าหน้าที่พิจารณา)" : "อายุรถอยู่ในเกณฑ์ดี"}</span>
+                    <span>
+                      {vehicleAge.warning
+                        ? "รถอายุเกิน 10 ปี (รอเจ้าหน้าที่พิจารณา)"
+                        : "อายุรถอยู่ในเกณฑ์ดี"}
+                    </span>
                   </div>
                 )}
               </div>
@@ -1233,7 +1189,9 @@ const queryStep = new URLSearchParams(window.location.search).get("step");
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
                 >
                   {masterOpts.REG_TYPE.map((r) => (
-                    <option key={r.option_code} value={r.option_label}>{r.option_label}</option>
+                    <option key={r.option_code} value={r.option_label}>
+                      {r.option_label}
+                    </option>
                   ))}
                 </select>
               </div>
