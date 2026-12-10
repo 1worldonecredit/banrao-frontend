@@ -444,18 +444,34 @@ function InteractiveRouteMap({
 useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
-    const refreshMap = () => {
+
+    const rebuildTiles = () => {
       map.invalidateSize(true);
+      if (tileLayerRef.current) {
+        map.removeLayer(tileLayerRef.current);
+        tileLayerRef.current = null;
+      }
+      const tileUrl =
+        mapStyle === "satellite"
+          ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+          : "https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
+      const layer = L.tileLayer(tileUrl, {
+        subdomains: ["0", "1", "2", "3"],
+        maxZoom: 20,
+        attribution: "Banrao Map",
+      });
+      layer.addTo(map);
+      tileLayerRef.current = layer;
+      currentTileStyleRef.current = mapStyle;
     };
-    const t1 = setTimeout(refreshMap, 50);
-    const t2 = setTimeout(refreshMap, 250);
-    const t3 = setTimeout(refreshMap, 500);
+
+    const t1 = setTimeout(rebuildTiles, 120);
+    const t2 = setTimeout(() => map.invalidateSize(true), 350);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
-      clearTimeout(t3);
     };
-  }, [isExpandedInApp]);
+  }, [isExpandedInApp, mapStyle]);
 
   useEffect(() => {
     return () => {
@@ -573,11 +589,19 @@ useEffect(() => {
         </div>
       )}
 
-      <div
-        ref={containerRef}
-        style={{ background: "#e2e8f0" }}
-        className={isExpandedInApp ? "flex-1 w-full min-h-[260px] relative z-0" : "w-full h-72 relative z-0"}
-      />
+          <div
+        className={
+          isExpandedInApp
+            ? "flex-1 min-h-0 w-full relative"
+            : "w-full h-72 relative"
+        }
+      >
+        <div
+          ref={containerRef}
+          style={{ background: "#e2e8f0" }}
+          className="w-full h-full relative z-0"
+        />
+      </div>
 
       {markers.length > 0 && (
         <div className="p-2 bg-slate-50 border-t border-slate-200 flex items-center gap-2 overflow-x-auto shrink-0 relative z-10">
