@@ -338,7 +338,7 @@ function InteractiveRouteMap({
     const tileUrl =
         mapStyle === "satellite"
           ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-          : "https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
+          : "https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
 
       if (!tileLayerRef.current || currentTileStyleRef.current !== mapStyle) {
         if (tileLayerRef.current) {
@@ -346,13 +346,9 @@ function InteractiveRouteMap({
           tileLayerRef.current = null;
         }
         const layer = L.tileLayer(tileUrl, {
+          subdomains: ["0", "1", "2", "3"],
           maxZoom: 20,
           attribution: "Banrao Map",
-        });
-        layer.on("tileerror", () => {
-          if (mapStyle !== "satellite") {
-            layer.setUrl("https://tile.openstreetmap.org/{z}/{x}/{y}.png");
-          }
         });
         layer.addTo(map);
         tileLayerRef.current = layer;
@@ -445,18 +441,19 @@ function InteractiveRouteMap({
     };
   }, [driverPos, markers, selectedMarkerId, activeTarget, routeCoords, mapStyle, onSelectMarker]);
 
- useEffect(() => {
+useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
     const refreshMap = () => {
       map.invalidateSize(true);
-      tileLayerRef.current?.redraw();
     };
-    const t1 = setTimeout(refreshMap, 60);
-    const t2 = setTimeout(refreshMap, 280);
+    const t1 = setTimeout(refreshMap, 50);
+    const t2 = setTimeout(refreshMap, 250);
+    const t3 = setTimeout(refreshMap, 500);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
+      clearTimeout(t3);
     };
   }, [isExpandedInApp]);
 
