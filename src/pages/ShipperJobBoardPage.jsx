@@ -217,7 +217,8 @@ function InteractiveRouteMap({
 }) {
   const containerRef = useRef(null);
   const mapInstanceRef = useRef(null);
-  const tileLayerRef = useRef(null);
+ const tileLayerRef = useRef(null);
+  const currentTileStyleRef = useRef(null);
   const layerGroupRef = useRef(null);
   const lastSpokenNavKeyRef = useRef("");
   const [isExpandedInApp, setIsExpandedInApp] = useState(false);
@@ -337,16 +338,18 @@ function InteractiveRouteMap({
         mapStyle === "satellite"
           ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
           : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-          
-      if (tileLayerRef.current) {
-        map.removeLayer(tileLayerRef.current);
-        tileLayerRef.current = null;
-      }
 
-      tileLayerRef.current = L.tileLayer(tileUrl, {
-        maxZoom: 19,
-        attribution: "Banrao Map",
-      }).addTo(map);
+      if (!tileLayerRef.current || currentTileStyleRef.current !== mapStyle) {
+        if (tileLayerRef.current) {
+          map.removeLayer(tileLayerRef.current);
+          tileLayerRef.current = null;
+        }
+        tileLayerRef.current = L.tileLayer(tileUrl, {
+          maxZoom: 19,
+          attribution: "Banrao Map",
+        }).addTo(map);
+        currentTileStyleRef.current = mapStyle;
+      }
 
       const boundsPoints = [];
 
