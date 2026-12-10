@@ -31,6 +31,7 @@ import useSmartShipperState from "../hooks/useSmartShipperState";
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 const DRAFT_STORAGE_KEY = "banrao_shipper_register_draft_v1";
 const REF_STORAGE_KEY = "banrao_shipper_ref_code";
+const LIFETIME_LICENSE_DATE = "2099-12-31";
 
 const STEP_VOICE_KEYS = {
   1: "STEP_1_WELCOME",
@@ -105,7 +106,7 @@ function calcVehicleAge(regDateStr) {
 }
 
 function calcExpiryPreview(dateStr, label) {
-  if (!dateStr) return null;
+  if (!dateStr || dateStr === LIFETIME_LICENSE_DATE) return null;
   const target = new Date(dateStr);
   if (Number.isNaN(target.getTime())) return null;
   const today = new Date();
@@ -151,7 +152,6 @@ export default function ShipperRegisterPage() {
   const resolvedRefRef = useRef(false);
 
   const savedDraft = readSavedDraft();
-  // ใช้ draft เฉพาะกรณีเป็นของบัญชีเดียวกัน เพื่อไม่ให้เลขบัตร/ข้อมูลคนอื่นติดมา
   const validDraft =
     savedDraft && (!savedDraft.accountId || String(savedDraft.accountId) === String(accountId))
       ? savedDraft
@@ -307,7 +307,6 @@ export default function ShipperRegisterPage() {
     [voiceEnabled, voiceGuides]
   );
 
-  // โหลดข้อมูลเริ่มต้น + บังคับดึงเลขบัตรประชาชนของบัญชีที่ Login อยู่มาใส่ให้อัตโนมัติ
   useEffect(() => {
     const init = async () => {
       setLoading(true);
@@ -765,6 +764,7 @@ export default function ShipperRegisterPage() {
     ([, val]) => val && val.passed === false
   );
 
+  const isLifetimeLicense = form.license_expiry_date === LIFETIME_LICENSE_DATE;
   const vehicleAge = calcVehicleAge(form.vehicle_reg_date);
   const licensePrev = calcExpiryPreview(form.license_expiry_date, "ใบขับขี่");
   const taxPrev = calcExpiryPreview(form.tax_expiry_date, "ภาษีรถยนต์");
@@ -1064,29 +1064,63 @@ export default function ShipperRegisterPage() {
                 </select>
               </div>
               <div>
-                <label className="font-bold text-slate-600">วันหมดอายุใบขับขี่ (พ.ศ.) *</label>
-                <div className="mt-1">
-                  <ThaiDateTimePicker
-                    value={form.license_expiry_date}
-                    onChange={(val) => {
-                      const cleanDate = String(val || "").slice(0, 10);
-                      setForm((f) => ({ ...f, license_expiry_date: cleanDate }));
-                      const prev = calcExpiryPreview(cleanDate, "ใบขับขี่");
-                      if (prev) {
-                        speakGuide(
-                          "EVT_LICENSE_EXPIRY",
-                          { thai_date: prev.thaiDate, days_left: String(prev.diffDays) },
-                          `วันหมดอายุใบขับขี่ ${prev.thaiDate} เหลืออายุการใช้งานอีก ${prev.diffDays} วันครับ`
-                        );
-                      }
-                    }}
-                    placeholder="เลือกวันหมดอายุใบขับขี่ (พ.ศ.)"
-                  />
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label className="font-bold text-slate-600">วันหมดอายุใบขับขี่ (พ.ศ.) *</label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none text-[11px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                    <input
+                      type="checkbox"
+                      checked={isLifetimeLicense}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setForm((f) => ({ ...f, license_expiry_date: LIFETIME_LICENSE_DATE }));
+                          speakGuide(
+                            "EVT_LICENSE_LIFETIME",
+                            {},
+                            "คุณเลือกใบขับขี่ตลอดชีพ ไม่มีวันหมดอายุเรียบร้อยแล้วครับ"
+                          );
+                        } else {
+                          setForm((f) => ({ ...f, license_expiry_date: "" }));
+                        }
+                      }}
+                      className="w-3.5 h-3.5 accent-emerald-600 rounded"
+                    />
+                    <span>ใบขับขี่ตลอดชีพ</span>
+                  </label>
                 </div>
-                {renderExpiryBadge(licensePrev)}
+
+                {isLifetimeLicense ? (
+                  <div className="mt-1.5 p-2.5 rounded-xl border bg-emerald-50 border-emerald-300 text-emerald-800 text-xs font-extrabold flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                      <CheckCircle2 size={14} /> ใบขับขี่ตลอดชีพ
+                    </span>
+                    <span>ใช้งานได้ตลอดชีพ (ไม่มีวันหมดอายุ)</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="mt-1">
+                      <ThaiDateTimePicker
+                        value={form.license_expiry_date}
+                        onChange={(val) => {
+                          const cleanDate = String(val || "").slice(0, 10);
+                          setForm((f) => ({ ...f, license_expiry_date: cleanDate }));
+                          const prev = calcExpiryPreview(cleanDate, "ใบขับขี่");
+                          if (prev) {
+                            speakGuide(
+                              "EVT_LICENSE_EXPIRY",
+                              { thai_date: prev.thaiDate, days_left: String(prev.diffDays) },
+                              `วันหมดอายุใบขับขี่ ${prev.thaiDate} เหลืออายุการใช้งานอีก ${prev.diffDays} วันครับ`
+                            );
+                          }
+                        }}
+                        placeholder="เลือกวันหมดอายุใบขับขี่ (พ.ศ.)"
+                      />
+                    </div>
+                    {renderExpiryBadge(licensePrev)}
+                  </>
+                )}
               </div>
             </div>
-            {renderUploadBox("license_image_url", "ภาพถ่ายใบขับขี่ (ชัดเจนเห็นวันหมดอายุ)")}
+            {renderUploadBox("license_image_url", "ภาพถ่ายใบขับขี่ (ชัดเจนเห็นวันหมดอายุ หรือข้อความตลอดชีพ)")}
           </div>
         )}
 
