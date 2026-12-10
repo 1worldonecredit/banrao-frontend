@@ -33,6 +33,32 @@ import {
 import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 import TopNavbar from "../components/TopNavbar";
 import BottomNavbar from "../components/BottomNavbar";
+import ShipperRiderHudBar from "../components/shipper/ShipperRiderHudBar";
+import ShipperOrderCard from "../components/shipper/ShipperOrderCard";
+
+function playOrderAlertSound() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const playTone = (freq, start, dur) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
+      gain.gain.setValueAtTime(0.18, ctx.currentTime + start);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + start);
+      osc.stop(ctx.currentTime + start + dur);
+    };
+    playTone(880, 0, 0.16);
+    playTone(1174.66, 0.14, 0.25);
+  } catch {
+    // ignore
+  }
+}
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -587,6 +613,9 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
   const [loading, setLoading] = useState(true);
   const [nowTs, setNowTs] = useState(() => Date.now());
 
+  const [isOnline, setIsOnline] = useState(true);
+  const [maxCashFilter, setMaxCashFilter] = useState(null);
+
   const [gpsPos, setGpsPos] = useState(null);
   const [shipper, setShipper] = useState(null);
   const [compliance, setCompliance] = useState({
@@ -815,11 +844,21 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     }
   }, [accountId]);
 
-  useEffect(() => {
+ useEffect(() => {
     loadBoard();
-    const timer = setInterval(loadBoard, 12000);
+    const intervalMs = isOnline && tab === "BOARD" ? 5000 : 15000;
+    const timer = setInterval(loadBoard, intervalMs);
     return () => clearInterval(timer);
-  }, [loadBoard]);
+  }, [loadBoard, isOnline, tab]);
+
+  // ถ้าออเดอร์ที่เด้งแจ้งเตือนถูกคนอื่นรับไปแล้ว ให้หายไปทันที
+  useEffect(() => {
+    if (!floatingAlertJob) return;
+    const stillOpen = openJobs.some((j) => String(j.job_id) === String(floatingAlertJob.job_id));
+    if (!stillOpen) {
+      setFloatingAlertJob(null);
+    }
+  }, [openJobs, floatingAlertJob]);
 
   useEffect(() => {
     if (tab === "HISTORY") loadHistory();
@@ -843,11 +882,16 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
           routeKm,
         };
       })
-      .filter((job) => {
+     .filter((job) => {
+        if (!isOnline) return false;
+        if (maxCashFilter !== null) {
+          const col = Number(job.item_collateral_amount || 0);
+          if (maxCashFilter === 999999 ? col < 1000 : col > maxCashFilter) return false;
+        }
         if (job.distFromDriverKm === null) return true;
         return job.distFromDriverKm <= adminAssignedRadiusKm;
       });
-  }, [openJobs, effectiveDriverPos, adminAssignedRadiusKm]);
+  }, [openJobs, effectiveDriverPos, adminAssignedRadiusKm, isOnline, maxCashFilter]);
 
   // รวมจุดปักหมุดบนแผนที่: ออเดอร์เปิดรับ (ต้นทางร้าน) และร้านค้าใกล้ฉันในรัศมี
   const mapMarkers = useMemo(() => {
