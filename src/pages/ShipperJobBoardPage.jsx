@@ -217,6 +217,7 @@ function InteractiveRouteMap({
 }) {
   const containerRef = useRef(null);
   const mapInstanceRef = useRef(null);
+  const tileLayerRef = useRef(null);
   const layerGroupRef = useRef(null);
   const lastSpokenNavKeyRef = useRef("");
   const [isExpandedInApp, setIsExpandedInApp] = useState(false);
@@ -334,13 +335,18 @@ function InteractiveRouteMap({
 
       const tileUrl =
         mapStyle === "satellite"
-          ? "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
-          : "https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
+          ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+          : "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
 
-      L.tileLayer(tileUrl, {
-        maxZoom: 20,
+      if (tileLayerRef.current) {
+        map.removeLayer(tileLayerRef.current);
+        tileLayerRef.current = null;
+      }
+
+      tileLayerRef.current = L.tileLayer(tileUrl, {
+        maxZoom: 19,
         attribution: "Banrao Map",
-      }).addTo(group);
+      }).addTo(map);
 
       const boundsPoints = [];
 
