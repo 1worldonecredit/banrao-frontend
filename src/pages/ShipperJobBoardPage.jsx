@@ -927,6 +927,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     if (!filteredOpenJobs.length) return;
     const newest = filteredOpenJobs[0];
     if (!announcedJobIdsRef.current.has(newest.job_id)) {
+      playOrderAlertSound();
       announcedJobIdsRef.current.add(newest.job_id);
       setFloatingAlertJob(newest);
       if (!selectedMarkerId && newest.pickup_lat && newest.pickup_lng) {
@@ -1023,8 +1024,13 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
         }),
       });
       const d = await res.json();
-      if (!res.ok || !d.success) {
-        alert(d.message || "ไม่สามารถรับงานได้");
+     if (!res.ok || !d.success) {
+        setOpenJobs((prev) => prev.filter((j) => String(j.job_id) !== String(job.job_id)));
+        setFloatingAlertJob((prev) =>
+          prev && String(prev.job_id) === String(job.job_id) ? null : prev
+        );
+        alert(d.message || "งานนี้มีผู้รับไปแล้ว หรือไม่สามารถรับงานได้");
+        loadBoard();
         return;
       }
 
@@ -1291,7 +1297,19 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
             <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
           </button>
         </div>
-
+            <ShipperRiderHudBar
+          todayEarning={shipper?.today_earning || 0}
+          walletBalance={shipper?.wallet_balance ?? userData?.wallet_balance ?? 0}
+          isOnline={isOnline}
+          onToggleOnline={() => setIsOnline((v) => !v)}
+          maxCashFilter={maxCashFilter}
+          onChangeCashFilter={setMaxCashFilter}
+          radiusKm={adminAssignedRadiusKm}
+          openJobsCount={filteredOpenJobs.length}
+          hasOngoingJob={hasOngoingJob}
+          loading={loading}
+          onRefresh={loadBoard}
+        />
         {hasOngoingJob && (
           <div className="bg-amber-950 text-amber-100 border border-amber-500/60 rounded-2xl p-3.5 text-xs flex items-center justify-between gap-2 shadow">
             <div className="flex items-center gap-2">
@@ -1625,120 +1643,36 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                   ยังไม่มีงานใหม่ในรัศมี {adminAssignedRadiusKm} กม. ที่ผู้ดูแลระบบกำหนด ลองกดรีเฟรชด้านบน
                 </div>
               ) : (
-                filteredOpenJobs.map((job) => {
-                  const collateral = Number(job.item_collateral_amount || 0);
-                  const netEarning = Number(job.shipper_net_earning || 0);
-                  const totalJobPrice = collateral + netEarning;
-                  const disabledAccept =
-                    hasOngoingJob || !compliance.can_accept_jobs || busyJobId === job.job_id;
-
-                  return (
-                    <div
-                      key={job.job_id}
-                      onClick={() => handleFocusJobRoute(job)}
-                      className="cursor-pointer bg-white border border-slate-200 hover:border-emerald-400 rounded-2xl p-4 space-y-3 shadow-xs transition"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-black text-slate-900">
-                              #{job.job_no} {job.preferred_shipper_id ? "⭐ งานเรียกตรง" : ""}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold">
-                              {formatMinutesAgo(job.created_at, nowTs)}
-                            </span>
-                          </div>
-                          <div className="text-sm font-black text-slate-900 mt-1">
-                            ออเดอร์จากร้าน: {job.pickup_name}
-                          </div>
-                        </div>
-
-                        <div className="text-right">
-                          <div className="text-xs text-slate-500">
-                            ราคางาน ฿{totalJobPrice.toLocaleString()}
-                          </div>
-                          <div className="text-base font-black text-emerald-700">
-                            รายได้ ฿{netEarning.toLocaleString()}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="text-xs text-slate-600 space-y-1 bg-slate-50 rounded-xl p-2.5">
-                        <div className="flex items-start gap-1.5">
-                          <MapPin size={13} className="text-emerald-600 shrink-0 mt-0.5" />
-                          <span>
-                            <strong>รับที่ร้าน:</strong> {job.pickup_address}
-                            {job.distFromDriverKm !== null
-                              ? ` (ห่างคุณ ${job.distFromDriverKm} กม.)`
-                              : ""}
-                          </span>
-                        </div>
-                        <div className="flex items-start gap-1.5">
-                          <MapPin size={13} className="text-rose-600 shrink-0 mt-0.5" />
-                          <span>
-                            <strong>ส่งลูกค้า:</strong> {job.dropoff_name} • {job.dropoff_address}{" "}
-                            (ระยะส่ง {job.routeKm} กม.)
-                          </span>
-                        </div>
-                      </div>
-
-                      <div
-                        className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-100"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700">
-                          <Wallet size={13} />
-                          <span>
-                            หักเงินค้ำประกันสินค้า: ฿{collateral.toLocaleString()} (คืนเมื่อส่งสำเร็จ)
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleFocusJobRoute(job)}
-                            className="px-2.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-extrabold"
-                          >
-                            นำทาง
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              speakFromSystem(
-                                "SHIPPER_NEW_JOB_ALERT",
-                                {
-                                  shop_name: job.pickup_name || "",
-                                  distance_km: job.routeKm,
-                                  total_price: totalJobPrice,
-                                  net_earning: netEarning,
-                                },
-                                `งานจากร้าน ${job.pickup_name} ระยะทาง ${job.routeKm} กิโลเมตร ราคางาน ${totalJobPrice} บาท รายได้ของคุณ ${netEarning} บาทครับ`
-                              )
-                            }
-                            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700"
-                            title="ให้ AI อ่านรายละเอียดงาน"
-                          >
-                            <Volume2 size={15} />
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={disabledAccept}
-                            onClick={() => handleAcceptJob(job)}
-                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-xs font-extrabold"
-                          >
-                            {hasOngoingJob
-                              ? "ติดงานเก่าอยู่"
-                              : busyJobId === job.job_id
-                              ? "กำลังรับงาน..."
-                              : "กดรับงาน"}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
+                    filteredOpenJobs.map((job) => (
+                  <ShipperOrderCard
+                    key={job.job_id}
+                    job={job}
+                    timeAgoText={formatMinutesAgo(job.created_at, nowTs)}
+                    disabledAccept={
+                      hasOngoingJob || !compliance.can_accept_jobs || busyJobId === job.job_id
+                    }
+                    hasOngoingJob={hasOngoingJob}
+                    isBusy={busyJobId === job.job_id}
+                    onFocusRoute={handleFocusJobRoute}
+                    onAccept={handleAcceptJob}
+                    onSpeak={(j) =>
+                      speakFromSystem(
+                        "SHIPPER_NEW_JOB_ALERT",
+                        {
+                          shop_name: j.pickup_name || "",
+                          distance_km: j.routeKm,
+                          total_price:
+                            Number(j.item_collateral_amount || 0) +
+                            Number(j.shipper_net_earning || 0),
+                          net_earning: Number(j.shipper_net_earning || 0),
+                        },
+                        `งานจากร้าน ${j.pickup_name} ระยะทาง ${j.routeKm} กิโลเมตร รายได้ของคุณ ${Number(
+                          j.shipper_net_earning || 0
+                        )} บาทครับ`
+                      )
+                    }
+                  />
+                ))
               )}
             </div>
           </>
