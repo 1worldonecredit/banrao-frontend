@@ -47,10 +47,10 @@ export default function ThaiDateTimePicker({
     setSelectedDay(parsedInitial.day);
   }, [parsedInitial.year, parsedInitial.month, parsedInitial.day]);
 
-  // รายการปี ค.ศ. (แสดงเป็น พ.ศ.) ย้อนหลังตาม yearsBack (ค่าเริ่มต้น 25 ปี) และเผื่ออนาคต 2 ปี
+  // รายการปี ค.ศ. (แสดงเป็น พ.ศ.) ย้อนหลังตาม yearsBack (ค่าเริ่มต้น 25 ปี) และเผื่ออนาคต 25 ปี
   const yearOptions = useMemo(() => {
     const currentYear = new Date().getFullYear();
-    const maxYear = currentYear + 2;
+    const maxYear = currentYear + 25;
     const minYear = currentYear - yearsBack;
     const list = [];
     for (let y = maxYear; y >= minYear; y -= 1) {
