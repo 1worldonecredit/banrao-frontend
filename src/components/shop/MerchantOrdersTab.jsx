@@ -151,7 +151,7 @@ function CountdownBadge({ deadlineAt, label }) {
   );
 }
 
-const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
+
 
 export default function MerchantOrdersTab({ shop, accountId, onPendingCountChange }) {
   const todayThai = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
@@ -159,7 +159,7 @@ export default function MerchantOrdersTab({ shop, accountId, onPendingCountChang
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState(null);
   const [orders, setOrders] = useState([]);
-
+const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
   // ตั้งค่าเรียลไทม์ + เสียงเตือน + พิมพ์อัตโนมัติ
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [autoPrint, setAutoPrint] = useState(true);
