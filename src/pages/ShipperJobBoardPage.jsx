@@ -333,11 +333,11 @@ function InteractiveRouteMap({
       const group = layerGroupRef.current;
       group.clearLayers();
 
-      const tileUrl =
+     const tileUrl =
         mapStyle === "satellite"
           ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-          : "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
-
+          : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+          
       if (tileLayerRef.current) {
         map.removeLayer(tileLayerRef.current);
         tileLayerRef.current = null;
