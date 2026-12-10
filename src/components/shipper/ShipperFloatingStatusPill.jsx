@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
@@ -6,10 +6,61 @@ import {
   Clock,
   CheckCircle2,
   Volume2,
+  GripVertical,
 } from "lucide-react";
+
+const POS_STORAGE_KEY = "banrao_shipper_pill_pos_v1";
+const DEFAULT_POS = { right: 12, bottom: 156 };
+
+function loadSavedPos() {
+  try {
+    const raw = localStorage.getItem(POS_STORAGE_KEY);
+    if (!raw) return DEFAULT_POS;
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.right === "number" && typeof parsed?.bottom === "number") {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return DEFAULT_POS;
+}
 
 export default function ShipperFloatingStatusPill({ profileState, speakCyrus }) {
   const navigate = useNavigate();
+  const pillRef = useRef(null);
+  const dragRef = useRef({
+    dragging: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    startRight: DEFAULT_POS.right,
+    startBottom: DEFAULT_POS.bottom,
+  });
+
+  const [pos, setPos] = useState(loadSavedPos);
+  const [isDragging, setIsDragging] = useState(false);
+
+  // ป้องกันปุ่มหลุดออกนอกขอบจอเมื่อย่อ/ขยายหน้าต่างหรือหมุนจอมือถือ
+  useEffect(() => {
+    const clampToViewport = () => {
+      const el = pillRef.current;
+      const w = el ? el.offsetWidth : 240;
+      const h = el ? el.offsetHeight : 44;
+      setPos((prev) => {
+        const maxRight = Math.max(8, window.innerWidth - w - 8);
+        const maxBottom = Math.max(8, window.innerHeight - h - 8);
+        return {
+          right: Math.min(Math.max(8, prev.right), maxRight),
+          bottom: Math.min(Math.max(8, prev.bottom), maxBottom),
+        };
+      });
+    };
+    clampToViewport();
+    window.addEventListener("resize", clampToViewport);
+    return () => window.removeEventListener("resize", clampToViewport);
+  }, []);
+
   if (!profileState?.shipper) return null;
 
   const { shipper, subscription } = profileState;
@@ -72,16 +123,77 @@ export default function ShipperFloatingStatusPill({ profileState, speakCyrus }) 
     }
   }
 
+  const handlePointerDown = (e) => {
+    dragRef.current = {
+      dragging: true,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      startRight: pos.right,
+      startBottom: pos.bottom,
+    };
+    setIsDragging(true);
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+
+  const handlePointerMove = (e) => {
+    if (!dragRef.current.dragging) return;
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+
+    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+      dragRef.current.moved = true;
+    }
+    if (!dragRef.current.moved) return;
+
+    const el = pillRef.current;
+    const w = el ? el.offsetWidth : 240;
+    const h = el ? el.offsetHeight : 44;
+    const maxRight = Math.max(8, window.innerWidth - w - 8);
+    const maxBottom = Math.max(8, window.innerHeight - h - 8);
+
+    const nextRight = Math.min(Math.max(8, dragRef.current.startRight - dx), maxRight);
+    const nextBottom = Math.min(Math.max(8, dragRef.current.startBottom - dy), maxBottom);
+
+    setPos({ right: nextRight, bottom: nextBottom });
+  };
+
+  const handlePointerUp = (e) => {
+    if (!dragRef.current.dragging) return;
+    dragRef.current.dragging = false;
+    setIsDragging(false);
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+
+    if (dragRef.current.moved) {
+      try {
+        localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(pos));
+      } catch {
+        // ignore
+      }
+      setTimeout(() => {
+        dragRef.current.moved = false;
+      }, 60);
+    }
+  };
+
   return (
     <div
+      ref={pillRef}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       style={{
         position: "fixed",
-        right: 14,
-        bottom: 84,
+        right: pos.right,
+        bottom: pos.bottom,
         zIndex: 45,
         display: "flex",
         alignItems: "center",
         gap: 6,
+        touchAction: "none",
+        userSelect: "none",
+        cursor: isDragging ? "grabbing" : "grab",
       }}
     >
       {typeof speakCyrus === "function" && (
@@ -89,6 +201,7 @@ export default function ShipperFloatingStatusPill({ profileState, speakCyrus }) 
           type="button"
           onClick={(e) => {
             e.stopPropagation();
+            if (dragRef.current.moved) return;
             speakCyrus(cyrusMsg);
           }}
           title="ให้ AI Cyrus แนะนำสถานะนี้"
@@ -112,9 +225,12 @@ export default function ShipperFloatingStatusPill({ profileState, speakCyrus }) 
 
       <button
         type="button"
-        onClick={() => navigate(targetPath)}
+        onClick={() => {
+          if (dragRef.current.moved) return;
+          navigate(targetPath);
+        }}
         style={{
-          padding: "9px 14px",
+          padding: "8px 12px",
           borderRadius: 999,
           border: `2px solid ${border}`,
           background: bg,
@@ -122,12 +238,13 @@ export default function ShipperFloatingStatusPill({ profileState, speakCyrus }) 
           fontSize: 12,
           fontWeight: 900,
           boxShadow: "0 8px 20px rgba(15,23,42,0.28)",
-          cursor: "pointer",
+          cursor: isDragging ? "grabbing" : "pointer",
           display: "inline-flex",
           alignItems: "center",
-          gap: 6,
+          gap: 5,
         }}
       >
+        <GripVertical size={13} style={{ opacity: 0.75 }} />
         <Icon size={15} />
         <span>{label}</span>
       </button>
