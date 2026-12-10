@@ -219,6 +219,7 @@ function InteractiveRouteMap({
   const mapInstanceRef = useRef(null);
  const tileLayerRef = useRef(null);
   const currentTileStyleRef = useRef(null);
+  const hasAutoFittedRef = useRef(false);
   const layerGroupRef = useRef(null);
   const lastSpokenNavKeyRef = useRef("");
   const [isExpandedInApp, setIsExpandedInApp] = useState(false);
@@ -334,20 +335,27 @@ function InteractiveRouteMap({
       const group = layerGroupRef.current;
       group.clearLayers();
 
-     const tileUrl =
+    const tileUrl =
         mapStyle === "satellite"
           ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-          : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+          : "https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
 
       if (!tileLayerRef.current || currentTileStyleRef.current !== mapStyle) {
         if (tileLayerRef.current) {
           map.removeLayer(tileLayerRef.current);
           tileLayerRef.current = null;
         }
-        tileLayerRef.current = L.tileLayer(tileUrl, {
-          maxZoom: 19,
+        const layer = L.tileLayer(tileUrl, {
+          maxZoom: 20,
           attribution: "Banrao Map",
-        }).addTo(map);
+        });
+        layer.on("tileerror", () => {
+          if (mapStyle !== "satellite") {
+            layer.setUrl("https://tile.openstreetmap.org/{z}/{x}/{y}.png");
+          }
+        });
+        layer.addTo(map);
+        tileLayerRef.current = layer;
         currentTileStyleRef.current = mapStyle;
       }
 
@@ -418,10 +426,13 @@ function InteractiveRouteMap({
         }).addTo(group);
       }
 
-      if (boundsPoints.length > 1) {
-        map.fitBounds(boundsPoints, { padding: [36, 36], maxZoom: 16 });
-      } else {
-        map.setView([baseLat, baseLng], 15);
+     if (!hasAutoFittedRef.current && boundsPoints.length > 0) {
+        if (boundsPoints.length > 1) {
+          map.fitBounds(boundsPoints, { padding: [36, 36], maxZoom: 16 });
+        } else {
+          map.setView([baseLat, baseLng], 15);
+        }
+        hasAutoFittedRef.current = true;
       }
 
       setTimeout(() => {
@@ -434,11 +445,15 @@ function InteractiveRouteMap({
     };
   }, [driverPos, markers, selectedMarkerId, activeTarget, routeCoords, mapStyle, onSelectMarker]);
 
-  useEffect(() => {
+ useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
-    const t1 = setTimeout(() => map.invalidateSize(true), 60);
-    const t2 = setTimeout(() => map.invalidateSize(true), 250);
+    const refreshMap = () => {
+      map.invalidateSize(true);
+      tileLayerRef.current?.redraw();
+    };
+    const t1 = setTimeout(refreshMap, 60);
+    const t2 = setTimeout(refreshMap, 280);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
