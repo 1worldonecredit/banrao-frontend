@@ -25,6 +25,7 @@ import {
 import { compressImageToBlob, uploadToR2 } from "../../utils/uploadToR2";
 import ThaiSalesReceiptModal from "../ThaiSalesReceiptModal";
 import ShopVerifyShipperModal from "./ShopVerifyShipperModal";
+import MerchantDriverScanModal from "../MerchantDriverScanModal";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -149,6 +150,8 @@ function CountdownBadge({ deadlineAt, label }) {
     </span>
   );
 }
+
+const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
 
 export default function MerchantOrdersTab({ shop, accountId, onPendingCountChange }) {
   const todayThai = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
@@ -734,28 +737,35 @@ export default function MerchantOrdersTab({ shop, accountId, onPendingCountChang
 
 
                     {order.status === "READY_FOR_PICKUP" && (
-  <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
-    <span className="font-bold text-emerald-800">
-      ส่งเข้ากระดานรับงานแล้ว รอไรเดอร์มารับสินค้า
-    </span>
-    <div className="flex items-center gap-1.5">
-      <button
-        type="button"
-        onClick={() => setReceiptOrderId(order.order_id)}
-        className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1"
-      >
-        🖨️ พิมพ์บิลขาย
-      </button>
-      <button
-        type="button"
-        onClick={() => setPrintOrder(order)}
-        className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold flex items-center gap-1"
-      >
-        <QrCode size={13} /> ดู QR / พิมพ์ใบปะหน้า
-      </button>
-    </div>
-  </div>
-)}
+                          <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
+                      <span className="font-bold text-emerald-800">
+                        ส่งเข้ากระดานรับงานแล้ว รอไรเดอร์มารับสินค้า
+                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => setIsDriverScanOpen(true)}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black flex items-center gap-1 shadow-xs"
+                        >
+                          <QrCode size={13} /> สแกน QR ไรเดอร์
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReceiptOrderId(order.order_id)}
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1"
+                        >
+                          🖨️ พิมพ์บิลขาย
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPrintOrder(order)}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold flex items-center gap-1"
+                        >
+                          <QrCode size={13} /> ดู QR / พิมพ์ใบปะหน้า
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
 {order.status === "COMPLETED" && (
   <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200">
@@ -782,12 +792,21 @@ export default function MerchantOrdersTab({ shop, accountId, onPendingCountChang
         </div>
       )}
 
+      <MerchantDriverScanModal
+        isOpen={isDriverScanOpen}
+        onClose={() => setIsDriverScanOpen(false)}
+        shopId={shop?.shop_id}
+        merchantAccountId={accountId}
+        onHandoverSuccess={() => {}}
+      />
+
       {/* Modal พิมพ์บิลขายเต็มรูปแบบ */}
       {receiptOrderId && (
         <ThaiSalesReceiptModal
           shopId={shop.shop_id}
           orderId={receiptOrderId}
           onClose={() => setReceiptOrderId(null)}
+          
         />
       )}
 

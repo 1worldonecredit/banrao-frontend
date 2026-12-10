@@ -35,6 +35,7 @@ import TopNavbar from "../components/TopNavbar";
 import BottomNavbar from "../components/BottomNavbar";
 import ShipperRiderHudBar from "../components/shipper/ShipperRiderHudBar";
 import ShipperOrderCard from "../components/shipper/ShipperOrderCard";
+import ShipperActiveDeliveryOverlay from "../components/ShipperActiveDeliveryOverlay";
 
 function playOrderAlertSound() {
   try {
@@ -214,6 +215,9 @@ function InteractiveRouteMap({
   radiusKm,
   jobsCount,
   shopsCount,
+  activeJob,
+  accountId,
+  onJobUpdated,
 }) {
   const containerRef = useRef(null);
   const mapInstanceRef = useRef(null);
@@ -596,10 +600,16 @@ useEffect(() => {
             : "w-full h-72 relative"
         }
       >
-        <div
+       <div
           ref={containerRef}
           style={{ background: "#e2e8f0" }}
           className="w-full h-full relative z-0"
+        />
+        <ShipperActiveDeliveryOverlay
+          activeJob={activeJob}
+          accountId={accountId}
+          mapEstimatedMinutes={routeInfo?.durationMin || 10}
+          onJobUpdated={onJobUpdated}
         />
       </div>
 
@@ -1685,26 +1695,38 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
             </div>
 
             {viewMode === "MAP" && (
-              <InteractiveRouteMap
-                driverPos={effectiveDriverPos}
-                markers={mapMarkers}
-                selectedMarkerId={selectedMarkerId}
-                onSelectMarker={(m) => {
-                  setSelectedMarkerId(m.id);
-                  setNavTarget(m);
-                }}
-                navTarget={navTarget}
-                onStartNav={(m) => setNavTarget(m)}
-                onClearNav={() => setNavTarget(null)}
-                mapStyle={mapStyle}
-                onToggleMapStyle={() =>
-                  setMapStyle((s) => (s === "street" ? "satellite" : "street"))
-                }
-                radiusKm={adminAssignedRadiusKm}
-                jobsCount={filteredOpenJobs.length}
-                shopsCount={nearbyShops.length}
-              />
-            )}
+            <InteractiveRouteMap
+              driverPos={effectiveDriverPos}
+              markers={mapMarkers}
+              selectedMarkerId={selectedMarkerId}
+              onSelectMarker={(m) => {
+                setSelectedMarkerId(m.id);
+                setNavTarget(m);
+              }}
+              navTarget={navTarget}
+              onStartNav={(m) => setNavTarget(m)}
+              onClearNav={() => setNavTarget(null)}
+              mapStyle={mapStyle}
+              onToggleMapStyle={() =>
+                setMapStyle((s) => (s === "street" ? "satellite" : "street"))
+              }
+              radiusKm={adminAssignedRadiusKm}
+              jobsCount={filteredOpenJobs.length}
+              shopsCount={nearbyShops.length}
+              activeJob={activeJobs[0] || null}
+              accountId={accountId}
+              onJobUpdated={(updatedJob) => {
+                if (!updatedJob) return;
+                setActiveJobs((prev) =>
+                  prev.map((j) =>
+                    String(j.job_id) === String(updatedJob.job_id)
+                      ? { ...j, ...updatedJob }
+                      : j
+                  )
+                );
+              }}
+            />
+          )}
 
             {/* ร้านค้าใกล้ฉันในโซนรับงาน (กดเพื่อดูจุดปักหมุดและเส้นทางบนแผนที่) */}
             <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5 shadow-xs">

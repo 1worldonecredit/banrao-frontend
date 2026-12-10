@@ -20,6 +20,7 @@ import {
   Ban,
   RotateCcw,
 } from "lucide-react";
+import BuyerLiveTrackingPanel from "../BuyerLiveTrackingPanel";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -789,6 +790,16 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                       </span>
                     </div>
                   </div>
+
+                        {order.status !== "COMPLETED" &&
+                    order.status !== "REJECTED" &&
+                    order.status !== "CANCELLED" && (
+                      <BuyerLiveTrackingPanel
+                        orderId={order.order_id}
+                        buyerAccountId={order.buyer_account_id}
+                        onOrderCompleted={() => {}}
+                      />
+                    )}
 
                   {/* ปุ่มดำเนินการฝั่งลูกค้า */}
                   {order.status !== "COMPLETED" && (
