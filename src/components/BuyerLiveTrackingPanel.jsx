@@ -10,6 +10,8 @@ import {
   AlertOctagon,
   CheckCircle2,
   Send,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 
 const API_BASE = `${import.meta.env.VITE_API_URL || "https://api.banrao.life"}/api`;
@@ -22,6 +24,7 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
   const [reviewNote, setReviewNote] = useState("");
   const [confirmCountdownSec, setConfirmCountdownSec] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [isMapExpanded, setIsMapExpanded] = useState(false);
 
   const mapBoxRef = useRef(null);
   const mapRef = useRef(null);
@@ -52,6 +55,14 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
     return () => clearInterval(iv);
   }, [orderId]);
 
+  // ปรับขนาดแผนที่อัตโนมัติเมื่อกดย่อ/ขยาย
+  useEffect(() => {
+    const t = setTimeout(() => {
+      mapRef.current?.invalidateSize();
+    }, 150);
+    return () => clearTimeout(t);
+  }, [isMapExpanded]);
+
   // นับถอยหลัง 5 นาทีให้ลูกค้ากดรับสินค้า (ถ้าไม่กดใน 5 นาที ถือว่ายอมรับอัตโนมัติ)
   useEffect(() => {
     const deadline = trackData?.job?.buyer_confirm_deadline_at;
@@ -70,7 +81,6 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
 
   // แผนที่ติดตามพิกัดรถไรเดอร์แบบเรียลไทม์ฝั่งลูกค้า
   useEffect(() => {
-    const job = trackData?.job;
     const order = trackData?.order;
     const gps = trackData?.latest_gps;
     if (!mapBoxRef.current || !order) return;
@@ -98,14 +108,14 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
     if (order.shop_lat && order.shop_lng) {
       const p = [Number(order.shop_lat), Number(order.shop_lng)];
       pts.push(p);
-      L.circleMarker(p, { radius: 7, color: "#16a34a", fillOpacity: 1 })
+      L.circleMarker(p, { radius: 6, color: "#16a34a", fillOpacity: 1 })
         .bindTooltip("ร้านค้า")
         .addTo(layer);
     }
     if (order.delivery_lat && order.delivery_lng) {
       const p = [Number(order.delivery_lat), Number(order.delivery_lng)];
       pts.push(p);
-      L.circleMarker(p, { radius: 7, color: "#dc2626", fillOpacity: 1 })
+      L.circleMarker(p, { radius: 6, color: "#dc2626", fillOpacity: 1 })
         .bindTooltip("จุดส่งของคุณ")
         .addTo(layer);
     }
@@ -113,14 +123,14 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
       const p = [Number(gps.lat), Number(gps.lng)];
       pts.push(p);
       const riderIcon = L.divIcon({
-        html: `<div style="background:#0f172a;color:#fff;padding:4px 8px;border-radius:999px;font-size:11px;font-weight:800;border:2px solid #10b981;white-space:nowrap;">🛵 ไรเดอร์</div>`,
+        html: `<div style="background:#0f172a;color:#fff;padding:2px 6px;border-radius:999px;font-size:10px;font-weight:800;border:1.5px solid #10b981;white-space:nowrap;">🛵 ไรเดอร์</div>`,
         className: "",
       });
       L.marker(p, { icon: riderIcon }).addTo(layer);
     }
 
     if (pts.length > 1) {
-      mapRef.current.fitBounds(pts, { padding: [28, 28], maxZoom: 16 });
+      mapRef.current.fitBounds(pts, { padding: [20, 20], maxZoom: 16 });
     } else if (pts.length === 1) {
       mapRef.current.setView(pts[0], 15);
     }
@@ -210,62 +220,82 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
   const canRejectLate = job.status === "DELIVERED_PENDING_CONFIRM" && diffMin < -5;
 
   return (
-    <div className="mt-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 text-left">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-black text-slate-900 flex items-center gap-1.5">
-          <MapPin size={15} className="text-emerald-600" /> ติดตามคนส่งสินค้าเรียลไทม์
+    <div className="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-left">
+      <div className="flex items-center justify-between gap-1">
+        <span className="text-[11px] font-black text-slate-900 flex items-center gap-1 truncate">
+          <MapPin size={13} className="text-emerald-600 shrink-0" />
+          <span className="truncate">{job.shipper_name || "ไรเดอร์บ้านเรา"} ({job.vehicle_plate || "-"})</span>
         </span>
-        <span className="text-[11px] font-extrabold text-emerald-700">
-          {job.shipper_name || "ไรเดอร์บ้านเรา"} ({job.vehicle_plate || "-"})
-        </span>
+        <button
+          type="button"
+          onClick={() => setIsMapExpanded((v) => !v)}
+          className="px-2 py-0.5 rounded bg-white border border-slate-300 text-[10px] font-bold text-slate-700 flex items-center gap-1 shrink-0"
+        >
+          {isMapExpanded ? <Minimize2 size={10} /> : <Maximize2 size={10} />}
+          {isMapExpanded ? "ย่อแผนที่" : "ขยาย"}
+        </button>
       </div>
 
-      {/* แผนที่เรียลไทม์ฝั่งลูกค้า */}
-      <div ref={mapBoxRef} className="w-full h-44 rounded-xl overflow-hidden border border-slate-300 z-0" />
+      {/* แผนที่เรียลไทม์ขนาดกะทัดรัด */}
+      <div
+        ref={mapBoxRef}
+        className={`w-full rounded-lg overflow-hidden border border-slate-300 z-0 transition-all ${
+          isMapExpanded ? "h-48" : "h-24"
+        }`}
+      />
 
       {/* รูปเซลฟี่ผู้ส่งคู่กับสินค้า */}
       {job.shipper_pickup_selfie && (
-        <div className="p-2.5 rounded-xl bg-white border border-slate-200 flex items-center gap-3">
+        <div className="p-2 rounded-lg bg-white border border-slate-200 flex items-center gap-2.5">
           <img
             src={job.shipper_pickup_selfie}
             alt="Shipper Selfie"
-            className="w-16 h-16 rounded-xl object-cover border border-emerald-400 shrink-0"
+            className="w-11 h-11 rounded-lg object-cover border border-emerald-400 shrink-0"
           />
-          <div className="text-xs">
-            <div className="font-black text-slate-900">ผู้ส่งรับสินค้าออกจากร้านแล้ว</div>
-            <div className="text-[11px] text-slate-500 font-bold">
-              ถ่ายภาพยืนยันคู่กับสินค้าเรียบร้อย กำลังเดินทางไปหาคุณ
+          <div className="min-w-0">
+            <div className="text-[11px] font-black text-slate-900 truncate">
+              ผู้ส่งรับสินค้าออกจากร้านแล้ว
+            </div>
+            <div className="text-[10px] text-slate-500 font-bold leading-tight">
+              ถ่ายภาพยืนยันคู่กับสินค้าเรียบร้อย กำลังเดินทาง
             </div>
           </div>
         </div>
       )}
 
-      {/* ตัวเลือกวิธีรับสินค้า: รับด้วยตนเอง หรือ ฝากวางไว้ที่... */}
+      {/* ตัวเลือกวิธีรับสินค้าแบบกะทัดรัด */}
       {["ACCEPTED", "MERCHANT_HANDED_OVER", "PICKED_UP"].includes(job.status) && (
-        <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-2">
-          <div className="text-xs font-black text-slate-800">เลือกวิธีรับสินค้า (แจ้งคนขับทันที):</div>
-          <div className="grid grid-cols-2 gap-2">
+        <div className="p-2 rounded-lg bg-white border border-slate-200 space-y-1.5">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setDeliveryMode("HAND_TO_ME")}
-              className={`py-2 px-2.5 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-1.5 px-2 rounded-lg border text-[11px] font-black flex items-center justify-center gap-1 ${
                 deliveryMode === "HAND_TO_ME"
                   ? "bg-emerald-600 text-white border-emerald-600"
                   : "bg-slate-50 text-slate-700 border-slate-200"
               }`}
             >
-              <Hand size={14} /> รับด้วยตนเอง
+              <Hand size={12} /> รับเอง
             </button>
             <button
               type="button"
               onClick={() => setDeliveryMode("LEAVE_AT_DROP")}
-              className={`py-2 px-2.5 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-1.5 px-2 rounded-lg border text-[11px] font-black flex items-center justify-center gap-1 ${
                 deliveryMode === "LEAVE_AT_DROP"
                   ? "bg-amber-500 text-slate-950 border-amber-500"
                   : "bg-slate-50 text-slate-700 border-slate-200"
               }`}
             >
-              <Home size={14} /> ฝากวางไว้ที่...
+              <Home size={12} /> ฝากวาง
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleSavePreference}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-black flex items-center gap-1 shrink-0"
+            >
+              <Send size={11} /> แจ้ง
             </button>
           </div>
 
@@ -274,37 +304,28 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
               type="text"
               value={dropNote}
               onChange={(e) => setDropNote(e.target.value)}
-              placeholder="ระบุจุดวาง เช่น โต๊ะหน้าบ้าน / ฝากไว้ป้อมยาม..."
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+              placeholder="ระบุจุดวาง เช่น โต๊ะหน้าบ้าน / ป้อมยาม..."
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-[11px] font-bold"
             />
           )}
-
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={handleSavePreference}
-            className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black flex items-center justify-center gap-1.5"
-          >
-            <Send size={13} /> กดแจ้งคนขับ
-          </button>
         </div>
       )}
 
-      {/* เมื่อไรเดอร์ส่งถึงที่หมายแล้ว: แสดงรูปจุดส่ง + เวลาส่งก่อน/เกิน + นับถอยหลัง 5 นาที + รีวิวดาว */}
+      {/* เมื่อไรเดอร์ส่งถึงที่หมายแล้ว */}
       {job.status === "DELIVERED_PENDING_CONFIRM" && (
-        <div className="p-3 rounded-2xl bg-emerald-50 border-2 border-emerald-500 space-y-2.5">
-          <div className="flex items-center justify-between flex-wrap gap-1">
-            <span className="text-xs font-black text-emerald-950 flex items-center gap-1">
-              <PackageCheck size={16} className="text-emerald-600" /> สินค้าถึงที่หมายแล้ว!
+        <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-500 space-y-2">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] font-black text-emerald-950 flex items-center gap-1">
+              <PackageCheck size={14} className="text-emerald-600" /> สินค้าถึงที่หมายแล้ว!
             </span>
             <span
-              className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
+              className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                 diffMin >= 0 ? "bg-emerald-600 text-white" : "bg-rose-600 text-white"
               }`}
             >
               {diffMin >= 0
-                ? `ส่งก่อนกำหนด ${diffMin} นาที`
-                : `ส่งเกินเวลา ${Math.abs(diffMin)} นาที`}
+                ? `ก่อนกำหนด ${diffMin} น.`
+                : `เกินเวลา ${Math.abs(diffMin)} น.`}
             </span>
           </div>
 
@@ -312,25 +333,24 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
             <img
               src={job.shipper_dropoff_photo}
               alt="Dropoff Proof"
-              className="w-full h-40 object-cover rounded-xl border border-emerald-300"
+              className="w-full h-28 object-cover rounded-lg border border-emerald-300"
             />
           )}
 
           {confirmCountdownSec !== null && (
-            <div className="text-[11px] font-extrabold text-amber-800 bg-amber-100 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5">
-              <Clock size={14} />
+            <div className="text-[10px] font-bold text-amber-900 bg-amber-100 px-2 py-1 rounded-md flex items-center gap-1">
+              <Clock size={12} className="shrink-0" />
               <span>
-                กรุณากดรับสินค้าภายใน{" "}
-                {Math.floor(confirmCountdownSec / 60)}:{String(confirmCountdownSec % 60).padStart(2, "0")}{" "}
-                นาที (หากไม่กดระบบจะถือว่ายอมรับอัตโนมัติ)
+                กดรับภายใน {Math.floor(confirmCountdownSec / 60)}:
+                {String(confirmCountdownSec % 60).padStart(2, "0")} น. (เกินเวลาถือว่ารับอัตโนมัติ)
               </span>
             </div>
           )}
 
-          {/* รีวิวดาว */}
-          <div className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-slate-200">
-            <span className="text-xs font-black text-slate-700">ให้คะแนนคนส่ง:</span>
-            <div className="flex items-center gap-1">
+          {/* รีวิวดาวขนาดกะทัดรัด */}
+          <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
+            <span className="text-[11px] font-black text-slate-700">ให้คะแนน:</span>
+            <div className="flex items-center gap-0.5">
               {[1, 2, 3, 4, 5].map((starVal) => (
                 <button
                   key={starVal}
@@ -339,7 +359,7 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
                   className="p-0.5"
                 >
                   <Star
-                    size={20}
+                    size={16}
                     className={
                       starVal <= rating
                         ? "fill-amber-400 text-amber-400"
@@ -356,16 +376,16 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
             value={reviewNote}
             onChange={(e) => setReviewNote(e.target.value)}
             placeholder="เขียนรีวิวเพิ่มเติม (ไม่บังคับ)..."
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px]"
           />
 
           <button
             type="button"
             disabled={submitting}
             onClick={handleConfirmReceive}
-            className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow"
+            className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs"
           >
-            <CheckCircle2 size={16} /> ยืนยันรับสินค้า & จบออเดอร์
+            <CheckCircle2 size={14} /> ยืนยันรับสินค้า & จบออเดอร์
           </button>
 
           {canRejectLate && (
@@ -373,9 +393,9 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
               type="button"
               disabled={submitting}
               onClick={handleRejectLate}
-              className="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs flex items-center justify-center gap-1.5"
+              className="w-full py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-black text-[11px] flex items-center justify-center gap-1"
             >
-              <AlertOctagon size={15} /> ปฏิเสธรับสินค้า (ส่งช้าเกิน 5 นาที)
+              <AlertOctagon size={13} /> ปฏิเสธรับสินค้า (ส่งช้าเกิน 5 นาที)
             </button>
           )}
         </div>
