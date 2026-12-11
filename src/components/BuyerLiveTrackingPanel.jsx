@@ -12,9 +12,19 @@ import {
   Send,
   Maximize2,
   Minimize2,
+  Layers,
 } from "lucide-react";
 
 const API_BASE = `${import.meta.env.VITE_API_URL || "https://api.banrao.life"}/api`;
+
+function parseBangkokTimestamp(ts) {
+  if (!ts) return NaN;
+  const s = String(ts).trim();
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) {
+    return new Date(s).getTime();
+  }
+  return new Date(`${s.replace(" ", "T")}+07:00`).getTime();
+}
 
 export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrderCompleted }) {
   const [trackData, setTrackData] = useState(null);
@@ -25,10 +35,13 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
   const [confirmCountdownSec, setConfirmCountdownSec] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [isMapExpanded, setIsMapExpanded] = useState(false);
+  const [mapLayerType, setMapLayerType] = useState("m"); // "m" = ถนน, "y" = ดาวเทียม
 
   const mapBoxRef = useRef(null);
   const mapRef = useRef(null);
+  const tileLayerRef = useRef(null);
   const markersLayerRef = useRef(null);
+  const pointsRef = useRef([]);
 
   const fetchTracking = async () => {
     if (!orderId) return;
@@ -55,23 +68,101 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
     return () => clearInterval(iv);
   }, [orderId]);
 
-  // ปรับขนาดแผนที่อัตโนมัติเมื่อกดย่อ/ขยาย
+  // ล้าง instance แผนที่เมื่อปิดหรือเปลี่ยนออเดอร์
   useEffect(() => {
-    const t = setTimeout(() => {
-      mapRef.current?.invalidateSize();
-    }, 150);
-    return () => clearTimeout(t);
-  }, [isMapExpanded]);
+    return () => {
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+        tileLayerRef.current = null;
+        markersLayerRef.current = null;
+      }
+    };
+  }, [orderId]);
 
-  // นับถอยหลัง 5 นาทีให้ลูกค้ากดรับสินค้า (ถ้าไม่กดใน 5 นาที ถือว่ายอมรับอัตโนมัติ)
+  // ตรวจจับการเปลี่ยนขนาดกล่องแผนที่จริง (ทั้งตอนเปิดครั้งแรกและตอนกดย่อ/ขยาย)
+  useEffect(() => {
+    const el = mapBoxRef.current;
+    if (!el) return;
+
+    const refreshMapSize = () => {
+      const map = mapRef.current;
+      if (!map) return;
+      map.invalidateSize({ animate: false });
+      const pts = pointsRef.current;
+      if (pts.length > 1) {
+        map.fitBounds(pts, { padding: [24, 24], maxZoom: 16, animate: false });
+      } else if (pts.length === 1) {
+        map.setView(pts[0], 15, { animate: false });
+      }
+    };
+
+    const observer = new ResizeObserver(() => {
+      refreshMapSize();
+    });
+    observer.observe(el);
+
+    const t1 = setTimeout(refreshMapSize, 50);
+    const t2 = setTimeout(refreshMapSize, 250);
+
+    return () => {
+      observer.disconnect();
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [isMapExpanded, Boolean(trackData?.job)]);
+
+  // สลับชั้นภาพแผนที่ (ถนน / ดาวเทียม) พร้อมระบบสำรองอัตโนมัติหากภาพโหลดไม่ขึ้น
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+      tileLayerRef.current = null;
+    }
+
+    let switchedToFallback = false;
+    const primaryUrl =
+      mapLayerType === "y"
+        ? "https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
+        : "https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
+
+    const layer = L.tileLayer(primaryUrl, {
+      subdomains: ["0", "1", "2", "3"],
+      maxZoom: 19,
+    });
+
+    layer.on("tileerror", () => {
+      if (switchedToFallback || !mapRef.current) return;
+      switchedToFallback = true;
+      mapRef.current.removeLayer(layer);
+
+      const fallbackUrl =
+        mapLayerType === "y"
+          ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+          : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+      const fallbackLayer = L.tileLayer(fallbackUrl, {
+        maxZoom: 19,
+      }).addTo(mapRef.current);
+      tileLayerRef.current = fallbackLayer;
+    });
+
+    layer.addTo(map);
+    tileLayerRef.current = layer;
+  }, [mapLayerType, Boolean(trackData?.job)]);
+
+  // นับถอยหลัง 5 นาทีให้ลูกค้ากดรับสินค้า (เวลาไทย Asia/Bangkok)
   useEffect(() => {
     const deadline = trackData?.job?.buyer_confirm_deadline_at;
     if (!deadline || trackData?.job?.status !== "DELIVERED_PENDING_CONFIRM") {
       setConfirmCountdownSec(null);
       return;
     }
+    const deadlineMs = parseBangkokTimestamp(deadline);
     const tick = () => {
-      const left = Math.max(0, Math.floor((new Date(deadline).getTime() - Date.now()) / 1000));
+      const left = Math.max(0, Math.floor((deadlineMs - Date.now()) / 1000));
       setConfirmCountdownSec(left);
     };
     tick();
@@ -85,8 +176,8 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
     const gps = trackData?.latest_gps;
     if (!mapBoxRef.current || !order) return;
 
-    const riderLat = Number(gps?.lat || order.shop_lat || 13.7563);
-    const riderLng = Number(gps?.lng || order.shop_lng || 100.5018);
+    const riderLat = Number(gps?.lat || order.shop_lat || 16.4189);
+    const riderLng = Number(gps?.lng || order.shop_lng || 101.1588);
 
     if (!mapRef.current) {
       mapRef.current = L.map(mapBoxRef.current, {
@@ -94,10 +185,27 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
         zoom: 15,
         zoomControl: false,
       });
-      L.tileLayer("https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", {
-        subdomains: ["0", "1", "2", "3"],
-        maxZoom: 19,
-      }).addTo(mapRef.current);
+
+      let switchedToFallback = false;
+      const initialLayer = L.tileLayer(
+        "https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}",
+        {
+          subdomains: ["0", "1", "2", "3"],
+          maxZoom: 19,
+        }
+      );
+      initialLayer.on("tileerror", () => {
+        if (switchedToFallback || !mapRef.current) return;
+        switchedToFallback = true;
+        mapRef.current.removeLayer(initialLayer);
+        const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+        }).addTo(mapRef.current);
+        tileLayerRef.current = osm;
+      });
+      initialLayer.addTo(mapRef.current);
+      tileLayerRef.current = initialLayer;
+
       markersLayerRef.current = L.layerGroup().addTo(mapRef.current);
     }
 
@@ -129,8 +237,11 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
       L.marker(p, { icon: riderIcon }).addTo(layer);
     }
 
+    pointsRef.current = pts;
+    mapRef.current.invalidateSize({ animate: false });
+
     if (pts.length > 1) {
-      mapRef.current.fitBounds(pts, { padding: [20, 20], maxZoom: 16 });
+      mapRef.current.fitBounds(pts, { padding: [24, 24], maxZoom: 16 });
     } else if (pts.length === 1) {
       mapRef.current.setView(pts[0], 15);
     }
@@ -226,21 +337,31 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
           <MapPin size={13} className="text-emerald-600 shrink-0" />
           <span className="truncate">{job.shipper_name || "ไรเดอร์บ้านเรา"} ({job.vehicle_plate || "-"})</span>
         </span>
-        <button
-          type="button"
-          onClick={() => setIsMapExpanded((v) => !v)}
-          className="px-2 py-0.5 rounded bg-white border border-slate-300 text-[10px] font-bold text-slate-700 flex items-center gap-1 shrink-0"
-        >
-          {isMapExpanded ? <Minimize2 size={10} /> : <Maximize2 size={10} />}
-          {isMapExpanded ? "ย่อแผนที่" : "ขยาย"}
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMapLayerType((t) => (t === "m" ? "y" : "m"))}
+            className="px-2 py-0.5 rounded bg-white border border-slate-300 text-[10px] font-bold text-slate-700 flex items-center gap-1"
+          >
+            <Layers size={10} />
+            {mapLayerType === "m" ? "ดาวเทียม" : "ถนน"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsMapExpanded((v) => !v)}
+            className="px-2 py-0.5 rounded bg-white border border-slate-300 text-[10px] font-bold text-slate-700 flex items-center gap-1"
+          >
+            {isMapExpanded ? <Minimize2 size={10} /> : <Maximize2 size={10} />}
+            {isMapExpanded ? "ย่อแผนที่" : "ขยาย"}
+          </button>
+        </div>
       </div>
 
       {/* แผนที่เรียลไทม์ขนาดกะทัดรัด */}
       <div
         ref={mapBoxRef}
-        className={`w-full rounded-lg overflow-hidden border border-slate-300 z-0 transition-all ${
-          isMapExpanded ? "h-48" : "h-24"
+        className={`w-full rounded-lg overflow-hidden border border-slate-300 bg-slate-200 z-0 ${
+          isMapExpanded ? "h-56" : "h-28"
         }`}
       />
 
