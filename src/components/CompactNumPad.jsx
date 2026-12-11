@@ -102,6 +102,15 @@ export default function CompactNumPad({
             ฿{digits ? Number(digits).toLocaleString() : "0"}
           </span>
         </div>
+      ) : maxLength > 6 ? (
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-emerald-400">
+          <span className="text-sm font-black text-slate-900 font-mono tracking-wider truncate">
+            {digits ? (mask ? "•".repeat(digits.length) : digits) : "-"}
+          </span>
+          <span className="text-[10px] font-bold text-slate-400 shrink-0">
+            {digits.length}/{maxLength}
+          </span>
+        </div>
       ) : (
         <div className="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl bg-slate-50 border border-slate-200">
           {Array.from({ length: maxLength }).map((_, idx) => {
