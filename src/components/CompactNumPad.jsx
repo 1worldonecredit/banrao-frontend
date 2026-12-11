@@ -6,13 +6,18 @@ export default function CompactNumPad({
   onChange,
   maxLength = 6,
   mask = true,
+  mode = "pin", // "pin" | "amount"
   disabled = false,
 }) {
-  const digits = String(value || "").replace(/\D/g, "").slice(0, maxLength);
+  const rawDigits = String(value || "").replace(/\D/g, "").slice(0, maxLength);
+  const digits =
+    mode === "amount" ? rawDigits.replace(/^0+(?=\d)/, "") : rawDigits;
 
   const handlePress = (num) => {
     if (disabled || digits.length >= maxLength) return;
-    onChange?.(digits + String(num));
+    const next =
+      mode === "amount" && digits === "0" ? String(num) : digits + String(num);
+    onChange?.(next.replace(/^0+(?=\d)/, mode === "amount" ? "" : "0"));
   };
 
   const handleBackspace = () => {
@@ -25,14 +30,15 @@ export default function CompactNumPad({
     onChange?.("");
   };
 
-  // รองรับการกดตัวเลขบนคีย์บอร์ดคอมพิวเตอร์ด้วย โดยไม่เด้งคีย์บอร์ดมือถือ
   useEffect(() => {
     const onKeyDown = (e) => {
       if (disabled) return;
       if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
         if (digits.length < maxLength) {
-          onChange?.(digits + e.key);
+          const next =
+            mode === "amount" && digits === "0" ? e.key : digits + e.key;
+          onChange?.(mode === "amount" ? next.replace(/^0+(?=\d)/, "") : next);
         }
       } else if (e.key === "Backspace") {
         e.preventDefault();
@@ -43,33 +49,40 @@ export default function CompactNumPad({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [digits, maxLength, disabled, onChange]);
+  }, [digits, maxLength, mode, disabled, onChange]);
 
   const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
   return (
     <div className="space-y-2 select-none">
-      {/* ช่องแสดงจุด PIN / ตัวเลข 6 หลัก */}
-      <div className="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl bg-slate-50 border border-slate-200">
-        {Array.from({ length: maxLength }).map((_, idx) => {
-          const char = digits[idx];
-          const filled = Boolean(char);
-          return (
-            <div
-              key={idx}
-              className={`w-7 h-7 rounded-lg flex items-center justify-center font-black text-xs border transition ${
-                filled
-                  ? "bg-emerald-50 border-emerald-500 text-slate-900"
-                  : "bg-white border-slate-300 text-slate-300"
-              }`}
-            >
-              {filled ? (mask ? "●" : char) : ""}
-            </div>
-          );
-        })}
-      </div>
+      {mode === "amount" ? (
+        <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-slate-50 border border-emerald-400">
+          <span className="text-[11px] font-bold text-slate-400">จำนวนเงิน</span>
+          <span className="text-base font-black text-emerald-700 font-mono">
+            ฿{digits ? Number(digits).toLocaleString() : "0"}
+          </span>
+        </div>
+      ) : (
+        <div className="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl bg-slate-50 border border-slate-200">
+          {Array.from({ length: maxLength }).map((_, idx) => {
+            const char = digits[idx];
+            const filled = Boolean(char);
+            return (
+              <div
+                key={idx}
+                className={`w-7 h-7 rounded-lg flex items-center justify-center font-black text-xs border transition ${
+                  filled
+                    ? "bg-emerald-50 border-emerald-500 text-slate-900"
+                    : "bg-white border-slate-300 text-slate-300"
+                }`}
+              >
+                {filled ? (mask ? "●" : char) : ""}
+              </div>
+            );
+          })}
+        </div>
+      )}
 
-      {/* แป้นกดตัวเลขขนาดเล็กกะทัดรัด */}
       <div className="grid grid-cols-3 gap-1">
         {keys.map((k) => (
           <button
