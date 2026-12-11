@@ -10,6 +10,7 @@ import {
   X,
   Search,
 } from "lucide-react";
+import CompactNumPad from "./CompactNumPad";
 
 const API_BASE = `${import.meta.env.VITE_API_URL || "https://api.banrao.life"}/api`;
 
@@ -184,103 +185,100 @@ export default function MerchantDriverScanModal({
       : "5.0";
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3 overflow-y-auto">
-      <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl relative my-auto">
+    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-2.5 overflow-y-auto">
+      <div className="bg-white rounded-2xl max-w-[305px] w-full p-3.5 shadow-2xl relative my-auto">
         <button
           type="button"
           onClick={() => {
             setScanResult(null);
             onClose?.();
           }}
-          className="absolute top-3.5 right-3.5 p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700"
+          className="absolute top-2.5 right-2.5 p-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700"
         >
-          <X size={18} />
+          <X size={15} />
         </button>
 
         {!scanResult ? (
-          <>
-            <div className="flex items-center gap-2 text-emerald-700 font-black text-base mb-1">
-              <QrCode size={20} />
-              <span>สแกน QR ไรเดอร์มารับสินค้า</span>
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-1.5 text-emerald-700 font-black text-xs pr-6">
+              <QrCode size={16} />
+              <span>สแกน QR / กดรหัส PIN ไรเดอร์</span>
             </div>
-            <p className="text-xs text-slate-500 mb-3">
-              ส่องกล้องที่ QR Code ของไรเดอร์ หรือกรอกรหัส PIN 6 หลักเพื่อตรวจสอบตัวตนคนขับ
-            </p>
 
-            <div className="rounded-2xl overflow-hidden bg-slate-900 aspect-video mb-3 relative flex items-center justify-center">
+            {/* กรอบกล้องขนาดกะทัดรัด */}
+            <div className="rounded-xl overflow-hidden bg-slate-900 h-28 relative flex items-center justify-center">
               <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
               {!cameraScanning && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-300 text-xs p-4 text-center">
-                  <QrCode size={32} className="mb-1 text-emerald-400" />
-                  <span>กรอกรหัส PIN 6 หลักจากหน้าจอไรเดอร์ด้านล่างได้เลย</span>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-300 text-[11px] px-3 text-center">
+                  <QrCode size={22} className="mb-1 text-emerald-400" />
+                  <span>กดรหัส PIN 6 หลักจากหน้าจอไรเดอร์ด้านล่าง</span>
                 </div>
               )}
             </div>
 
-            <div className="flex gap-2">
-              <input
-                type="text"
-                maxLength={6}
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
-                placeholder="กรอกรหัส PIN 6 หลัก เช่น 482910"
-                className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-black tracking-widest text-center"
-              />
-              <button
-                type="button"
-                disabled={loading || pinInput.length < 4}
-                onClick={() => handleLookupDriver(null, pinInput)}
-                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-black text-xs flex items-center gap-1.5"
-              >
-                <Search size={15} /> {loading ? "กำลังค้นหา..." : "ตรวจสอบ"}
-              </button>
-            </div>
-          </>
+            {/* แป้นพิมพ์เฉพาะตัวเลข ไม่เด้งคีย์บอร์ดมือถือ */}
+            <CompactNumPad
+              value={pinInput}
+              onChange={(val) => setPinInput(val)}
+              maxLength={6}
+              mask={false}
+              disabled={loading}
+            />
+
+            <button
+              type="button"
+              disabled={loading || pinInput.length < 4}
+              onClick={() => handleLookupDriver(null, pinInput)}
+              className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-1.5"
+            >
+              <Search size={14} /> {loading ? "กำลังตรวจสอบ..." : "ตรวจสอบรหัสไรเดอร์"}
+            </button>
+          </div>
         ) : (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-black">
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between pr-6">
+              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black">
                 ออเดอร์ #{order.order_no}
               </span>
-              <span className="text-xs font-bold text-slate-500">งาน #{job.job_no}</span>
+              <span className="text-[11px] font-bold text-slate-500">#{job.job_no}</span>
             </div>
 
             {/* ข้อมูลและรูปถ่ายใบหน้าคนขับในระบบ */}
-            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2.5">
               <img
                 src={
                   job.driver_face_photo ||
                   "https://ui-avatars.com/api/?name=" + encodeURIComponent(job.shipper_name || "Rider")
                 }
                 alt="Driver Face"
-                className="w-16 h-16 rounded-2xl object-cover border-2 border-emerald-500 shrink-0"
+                className="w-12 h-12 rounded-xl object-cover border-2 border-emerald-500 shrink-0"
               />
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-black text-slate-900 truncate">
+                <div className="text-xs font-black text-slate-900 truncate">
                   {job.shipper_name || "ผู้ส่งสินค้าบ้านเรา"}
                 </div>
-                <div className="text-xs text-slate-600 font-bold">
-                  โทร: {job.shipper_phone || "-"} • ทะเบียน: {job.vehicle_plate || "-"}
+                <div className="text-[11px] text-slate-600 font-bold truncate">
+                  {job.shipper_phone || "-"} • {job.vehicle_plate || "-"}
                 </div>
-                <div className="flex items-center gap-2 mt-1 text-[11px] font-extrabold">
+                <div className="flex items-center gap-2 mt-0.5 text-[10px] font-extrabold">
                   <span className="inline-flex items-center gap-0.5 text-amber-600">
-                    <Star size={12} className="fill-amber-400 text-amber-400" /> {avgStar}
+                    <Star size={11} className="fill-amber-400 text-amber-400" /> {avgStar}
                   </span>
                   <span className="inline-flex items-center gap-0.5 text-emerald-700">
-                    <Clock size={12} /> ตรงเวลา {job.shipper_on_time_count || 0}/{job.shipper_total_deliveries || 0} ครั้ง
+                    <Clock size={11} /> ตรงเวลา {job.shipper_on_time_count || 0}/{job.shipper_total_deliveries || 0}
                   </span>
                 </div>
               </div>
             </div>
 
             {/* พฤติกรรมลูกค้าที่สั่งออเดอร์นี้ */}
-            <div className="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-[11px] text-blue-900 font-bold">
-              ประวัติลูกค้า: สั่งแล้ว {order.buyer_total_orders || 0} ครั้ง • ให้ฝากวาง {order.buyer_leave_at_drop_count || 0} ครั้ง • ไม่กดรับเอง (รอครบ 5 น.) {order.buyer_auto_accept_count || 0} ครั้ง
+            <div className="px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-[10px] text-blue-900 font-bold leading-snug">
+              ลูกค้า: สั่ง {order.buyer_total_orders || 0} ครั้ง • ฝากวาง {order.buyer_leave_at_drop_count || 0} • รอครบ 5 น. {order.buyer_auto_accept_count || 0}
             </div>
 
             {/* Checkbox ยืนยันใบหน้าคนขับ */}
-            <div className="space-y-1.5">
-              <label className="flex items-center gap-2.5 p-2.5 rounded-xl border border-emerald-300 bg-emerald-50/70 cursor-pointer">
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 p-2 rounded-xl border border-emerald-300 bg-emerald-50/70 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={driverMatched}
@@ -288,15 +286,15 @@ export default function MerchantDriverScanModal({
                     setDriverMatched(e.target.checked);
                     if (e.target.checked) setFaceMismatchFlag(false);
                   }}
-                  className="w-4 h-4 accent-emerald-600"
+                  className="w-3.5 h-3.5 accent-emerald-600 shrink-0"
                 />
-                <UserCheck size={16} className="text-emerald-700 shrink-0" />
-                <span className="text-xs font-black text-emerald-950">
-                  ยืนยันใบหน้าคนมารับสินค้าตรงกับรูปในระบบ
+                <UserCheck size={14} className="text-emerald-700 shrink-0" />
+                <span className="text-[11px] font-black text-emerald-950 leading-tight">
+                  ยืนยันใบหน้าคนขับตรงกับรูปในระบบ
                 </span>
               </label>
 
-              <label className="flex items-center gap-2.5 p-2 rounded-xl border border-rose-200 bg-rose-50/60 cursor-pointer">
+              <label className="flex items-center gap-2 p-2 rounded-xl border border-rose-200 bg-rose-50/60 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={faceMismatchFlag}
@@ -304,41 +302,45 @@ export default function MerchantDriverScanModal({
                     setFaceMismatchFlag(e.target.checked);
                     if (e.target.checked) setDriverMatched(false);
                   }}
-                  className="w-4 h-4 accent-rose-600"
+                  className="w-3.5 h-3.5 accent-rose-600 shrink-0"
                 />
-                <AlertTriangle size={15} className="text-rose-600 shrink-0" />
-                <span className="text-[11px] font-bold text-rose-800">
-                  ใบหน้าไม่ตรงกับระบบ (ให้ตรวจเช็กรายการสินค้าและห้ามส่งมอบหากผิดคน)
+                <AlertTriangle size={14} className="text-rose-600 shrink-0" />
+                <span className="text-[10px] font-bold text-rose-800 leading-tight">
+                  ใบหน้าไม่ตรงกับระบบ (ห้ามส่งมอบหากผิดคน)
                 </span>
               </label>
             </div>
 
-            {/* Checkbox เช็กรายการสินค้าทีละชิ้นป้องกันหยิบผิด Order */}
+            {/* Checkbox เช็กรายการสินค้าทีละชิ้น */}
             <div>
-              <div className="text-xs font-black text-slate-800 mb-1.5 flex items-center gap-1.5">
-                <CheckSquare size={14} className="text-emerald-600" />
-                <span>ติ๊กตรวจสอบรายการสินค้าให้ครบก่อนส่งมอบ:</span>
+              <div className="text-[11px] font-black text-slate-800 mb-1 flex items-center gap-1">
+                <CheckSquare size={13} className="text-emerald-600" />
+                <span>ติ๊กเช็กรายการสินค้าให้ครบ:</span>
               </div>
-              <div className="space-y-1.5 max-h-40 overflow-y-auto">
+              <div className="space-y-1 max-h-32 overflow-y-auto">
                 {(scanResult.items || []).map((it) => (
                   <label
                     key={it.order_item_id}
-                    className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition ${
+                    className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border cursor-pointer transition ${
                       checkedItemIds[it.order_item_id]
                         ? "bg-emerald-50 border-emerald-500"
                         : "bg-white border-slate-200"
                     }`}
                   >
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2 min-w-0">
                       <input
                         type="checkbox"
                         checked={Boolean(checkedItemIds[it.order_item_id])}
                         onChange={() => toggleItemCheck(it.order_item_id)}
-                        className="w-4 h-4 accent-emerald-600"
+                        className="w-3.5 h-3.5 accent-emerald-600 shrink-0"
                       />
-                      <span className="text-xs font-black text-slate-900">{it.item_name}</span>
+                      <span className="text-[11px] font-bold text-slate-900 truncate">
+                        {it.item_name}
+                      </span>
                     </div>
-                    <span className="text-xs font-black text-emerald-700">x{it.quantity}</span>
+                    <span className="text-[11px] font-black text-emerald-700 shrink-0 ml-1">
+                      x{it.quantity}
+                    </span>
                   </label>
                 ))}
               </div>
@@ -357,12 +359,10 @@ export default function MerchantDriverScanModal({
               type="button"
               disabled={loading || !driverMatched || !allItemsChecked || faceMismatchFlag}
               onClick={() => handoverPhotoRef.current?.click()}
-              className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg"
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow"
             >
-              <Camera size={17} />
-              {loading
-                ? "กำลังบันทึกภาพส่งมอบ..."
-                : "ส่งออเดอร์ • ถ่ายรูปส่งมอบให้ไรเดอร์"}
+              <Camera size={15} />
+              {loading ? "กำลังบันทึกภาพ..." : "ส่งออเดอร์ • ถ่ายรูปส่งมอบ"}
             </button>
           </div>
         )}
