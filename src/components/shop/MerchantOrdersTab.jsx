@@ -21,11 +21,13 @@ import {
   ChefHat,
   PackageCheck,
   Warehouse,
+  Truck,
 } from "lucide-react";
 import { compressImageToBlob, uploadToR2 } from "../../utils/uploadToR2";
 import ThaiSalesReceiptModal from "../ThaiSalesReceiptModal";
 import ShopVerifyShipperModal from "./ShopVerifyShipperModal";
 import MerchantDriverScanModal from "../MerchantDriverScanModal";
+import ShopDispatchRiderModal from "./ShopDispatchRiderModal";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -89,7 +91,6 @@ function speakOrderAlert(newOrders = []) {
     const voices = window.speechSynthesis.getVoices();
     const thaiVoice = voices.find((v) => v.lang && v.lang.toLowerCase().includes("th"));
 
-    // กรณีกดปุ่มทดสอบ/เปิดเสียงเตือน
     if (!Array.isArray(newOrders) || newOrders.length === 0) {
       const testUtter = new SpeechSynthesisUtterance(
         "เปิดเสียงแจ้งเตือนออเดอร์เรียบร้อยแล้วค่ะ"
@@ -101,7 +102,6 @@ function speakOrderAlert(newOrders = []) {
       return;
     }
 
-    // อ่านชื่อลูกค้าและรูปแบบการรับสินค้าทีละออเดอร์
     const messages = newOrders.map((order) => {
       const customerName = order.buyer_name || "ลูกค้า";
       const modeText = getFulfillmentSpeechText(order.fulfillment_type);
@@ -151,23 +151,22 @@ function CountdownBadge({ deadlineAt, label }) {
   );
 }
 
-
-
 export default function MerchantOrdersTab({ shop, accountId, onPendingCountChange }) {
   const todayThai = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
   const [selectedDate, setSelectedDate] = useState(todayThai);
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState(null);
   const [orders, setOrders] = useState([]);
-const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
+  const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
+
   // ตั้งค่าเรียลไทม์ + เสียงเตือน + พิมพ์อัตโนมัติ
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [autoPrint, setAutoPrint] = useState(true);
-  const [stationMap, setStationMap] = useState({}); // { [order_id]: 'KITCHEN' | 'WAREHOUSE' | 'PACKING' }
+  const [stationMap, setStationMap] = useState({});
   const seenPendingIdsRef = useRef(new Set());
   const isFirstLoadRef = useRef(true);
 
-  // State สำหรับรับ / ปฏิเสธ / แพ็ค / พิมพ์ใบปะหน้า
+  // State สำหรับรับ / ปฏิเสธ / แพ็ค / พิมพ์ใบปะหน้า / เรียกรถจัดส่ง
   const [prepMinMap, setPrepMinMap] = useState({});
   const [rejectModalOrder, setRejectModalOrder] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -175,9 +174,8 @@ const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
   const [uploadingKey, setUploadingKey] = useState("");
   const [busyOrderId, setBusyOrderId] = useState("");
   const [printOrder, setPrintOrder] = useState(null);
-
-
   const [receiptOrderId, setReceiptOrderId] = useState(null);
+  const [dispatchModalOrder, setDispatchModalOrder] = useState(null);
 
   const loadOrders = useCallback(
     async (silent = false) => {
@@ -193,11 +191,9 @@ const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
           setSummary(data.summary);
           setOrders(fetchedOrders);
 
-          // นับจำนวนออเดอร์รอรับส่งกลับไปแสดงที่ Badge ด้านบน
           const pendingOrders = fetchedOrders.filter((o) => o.status === "PENDING");
           onPendingCountChange?.(pendingOrders.length);
 
-          // ตรวจจับออเดอร์ PENDING ใหม่เพื่อส่งเสียงกระดิ่ง + เสียงพูดภาษาไทย
           const newlyArrived = [];
           pendingOrders.forEach((o) => {
             if (!seenPendingIdsRef.current.has(o.order_id)) {
@@ -220,14 +216,12 @@ const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
     [shop?.shop_id, selectedDate, soundEnabled, onPendingCountChange]
   );
 
-  // โหลดครั้งแรกเมื่อเปลี่ยนวัน
   useEffect(() => {
     isFirstLoadRef.current = true;
     seenPendingIdsRef.current = new Set();
     loadOrders(false);
   }, [selectedDate, shop?.shop_id]);
 
-  // ระบบเรียลไทม์: ดึงข้อมูลเบื้องหลังทุก 5 วินาที (เฉพาะเมื่อดูวันปัจจุบัน)
   useEffect(() => {
     if (selectedDate !== todayThai || !shop?.shop_id) return;
     const timer = setInterval(() => {
@@ -259,7 +253,6 @@ const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
 
       await loadOrders(true);
 
-      // เปิดใบสั่งงาน/ใบปะหน้า QR และสั่งพิมพ์ทันทีถ้าเปิดพิมพ์อัตโนมัติไว้
       const orderForPrint = {
         ...order,
         ...(data.order || {}),
@@ -327,7 +320,7 @@ const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
     }
   };
 
-  // แพ็คเสร็จแล้ว → ส่งเข้ากระดานรับงานไรเดอร์
+  // แพ็คเสร็จแล้ว → บันทึกรูปแพ็ค แล้วเปิดหน้าต่างเลือก "โพสต์ Board" หรือ "เรียกตรงรถที่พึงพอใจ"
   const handleMarkReady = async (order) => {
     const photos = packPhotos[order.order_id] || {};
     if (order.fulfillment_type === "DELIVERY" && (!photos.before || !photos.after)) {
@@ -344,21 +337,22 @@ const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
           after_pack_url: photos.after || null,
         }),
       });
-      
+
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
 
-      // เพิ่มตรงนี้: ยิงงานเข้ากระดาน บ้านเรา Shipper (คิดค่าส่งเป็นเมตร + ดึงข้อมูลร้านเต็ม)
+      await loadOrders(true);
+
       if (order.fulfillment_type === "DELIVERY") {
-        await fetch(`${API_BASE}/api/shipper/jobs/dispatch-from-order`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ order_id: order.order_id }),
+        // เปิดหน้าต่างเรียกรถจัดส่ง (เลือกโพสต์ขึ้น Board หรือเรียกตรงรถที่พึงพอใจ)
+        setDispatchModalOrder({
+          ...order,
+          after_pack_url: photos.after || order.after_pack_url || null,
         });
+      } else {
+        alert("เตรียมเสร็จแล้ว แจ้งลูกค้ามารับสินค้าเรียบร้อยครับ!");
       }
-      alert("ส่งงานเข้ากระดานรับงานเรียบร้อยแล้ว!");
-      loadOrders(true);
-       } catch (err) {
+    } catch (err) {
       alert(err.message);
     } finally {
       setBusyOrderId("");
@@ -581,7 +575,6 @@ const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
                   {/* ปุ่มดำเนินการ: สถานะ PENDING */}
                   {order.status === "PENDING" && (
                     <div className="space-y-2.5">
-                      {/* เลือกเวลาเตรียม */}
                       <div className="flex items-center justify-between gap-2 text-[11px]">
                         <span className="font-bold text-slate-600">เวลาเตรียม:</span>
                         <div className="flex gap-1">
@@ -602,7 +595,6 @@ const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
                         </div>
                       </div>
 
-                      {/* เลือกจุดส่งงานไว (ครัว / คลัง / แพ็ค) */}
                       <div className="grid grid-cols-3 gap-1.5">
                         {DISPATCH_STATIONS.map((stItem) => {
                           const Icon = stItem.icon;
@@ -727,21 +719,29 @@ const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
                         onClick={() => handleMarkReady(order)}
                         className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-extrabold flex items-center justify-center gap-1.5 hover:bg-emerald-700"
                       >
-                        {isBusy ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
+                        {isBusy ? <Loader2 size={15} className="animate-spin" /> : <Truck size={15} />}
                         {order.fulfillment_type === "DELIVERY"
-                          ? "แพ็คเสร็จแล้ว → ส่งเข้ากระดานรับงานไรเดอร์"
+                          ? "แพ็คเสร็จแล้ว → เรียกรถจัดส่ง (Board / รถพึงพอใจ)"
                           : "เตรียมเสร็จแล้ว → แจ้งลูกค้ามารับ"}
                       </button>
                     </div>
                   )}
 
-
-                    {order.status === "READY_FOR_PICKUP" && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
+                  {order.status === "READY_FOR_PICKUP" && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
                       <span className="font-bold text-emerald-800">
-                        ส่งเข้ากระดานรับงานแล้ว รอไรเดอร์มารับสินค้า
+                        พร้อมส่งแล้ว รอไรเดอร์มารับสินค้า
                       </span>
                       <div className="flex items-center gap-1.5 flex-wrap">
+                        {order.fulfillment_type === "DELIVERY" && (
+                          <button
+                            type="button"
+                            onClick={() => setDispatchModalOrder(order)}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black flex items-center gap-1 shadow-xs"
+                          >
+                            <Truck size={13} /> เรียกรถพึงพอใจ / Board
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setIsDriverScanOpen(true)}
@@ -767,18 +767,18 @@ const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
                     </div>
                   )}
 
-{order.status === "COMPLETED" && (
-  <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-    <span className="font-bold text-slate-700">ส่งมอบสำเร็จแล้ว</span>
-    <button
-      type="button"
-      onClick={() => setReceiptOrderId(order.order_id)}
-      className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1"
-    >
-      🖨️ พิมพ์บิลขายย้อนหลัง
-    </button>
-  </div>
-)}
+                  {order.status === "COMPLETED" && (
+                    <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                      <span className="font-bold text-slate-700">ส่งมอบสำเร็จแล้ว</span>
+                      <button
+                        type="button"
+                        onClick={() => setReceiptOrderId(order.order_id)}
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1"
+                      >
+                        🖨️ พิมพ์บิลขายย้อนหลัง
+                      </button>
+                    </div>
+                  )}
 
                   {order.status === "REJECTED" && order.reject_reason && (
                     <div className="text-[11px] text-rose-700 bg-rose-50 p-2 rounded-lg font-bold">
@@ -792,12 +792,22 @@ const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
         </div>
       )}
 
+      {/* หน้าต่างเสียบเลือกรถจัดส่งหลังแพ็คสำเร็จ (โพสต์ Board ทั่วไป หรือ เรียกตรงรถที่พึงพอใจ) */}
+      <ShopDispatchRiderModal
+        isOpen={Boolean(dispatchModalOrder)}
+        onClose={() => setDispatchModalOrder(null)}
+        shopId={shop?.shop_id}
+        order={dispatchModalOrder}
+        packedPhotoUrl={dispatchModalOrder?.after_pack_url || null}
+        onDispatched={() => loadOrders(true)}
+      />
+
       <MerchantDriverScanModal
         isOpen={isDriverScanOpen}
         onClose={() => setIsDriverScanOpen(false)}
         shopId={shop?.shop_id}
         merchantAccountId={accountId}
-        onHandoverSuccess={() => {}}
+        onHandoverSuccess={() => loadOrders(true)}
       />
 
       {/* Modal พิมพ์บิลขายเต็มรูปแบบ */}
@@ -806,7 +816,6 @@ const [isDriverScanOpen, setIsDriverScanOpen] = useState(false);
           shopId={shop.shop_id}
           orderId={receiptOrderId}
           onClose={() => setReceiptOrderId(null)}
-          
         />
       )}
 
