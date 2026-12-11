@@ -7,13 +7,11 @@ import {
   Volume2,
   MapPin,
   PackageCheck,
-  AlertTriangle,
   X,
 } from "lucide-react";
 
 const API_BASE = `${import.meta.env.VITE_API_URL || "https://api.banrao.life"}/api`;
 
-// บีบอัดรูปถ่ายจากกล้องให้ส่งไวและคมชัด
 async function compressImageFile(file, maxWidth = 900, quality = 0.78) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -64,7 +62,6 @@ export default function ShipperActiveDeliveryOverlay({
   const selfieInputRef = useRef(null);
   const dropoffInputRef = useRef(null);
 
-  // แจ้งเตือนเสียงเมื่อลูกค้าเลือก "รับด้วยตนเอง" หรือ "ฝากวางไว้ที่..."
   useEffect(() => {
     if (!activeJob?.job_id) return;
     const prefKey = `${activeJob.buyer_delivery_mode || ""}:${activeJob.buyer_drop_note || ""}`;
@@ -78,7 +75,6 @@ export default function ShipperActiveDeliveryOverlay({
     lastPrefRef.current = prefKey;
   }, [activeJob?.job_id, activeJob?.buyer_delivery_mode, activeJob?.buyer_drop_note]);
 
-  // ส่งพิกัด GPS เรียลไทม์ระหว่างจัดส่ง (เป็นหลักฐานเส้นทาง)
   useEffect(() => {
     if (!activeJob?.job_id || !accountId) return;
     if (!["ACCEPTED", "MERCHANT_HANDED_OVER", "PICKED_UP"].includes(activeJob.status)) return;
@@ -104,7 +100,6 @@ export default function ShipperActiveDeliveryOverlay({
     return () => navigator.geolocation.clearWatch(watchId);
   }, [activeJob?.job_id, activeJob?.status, accountId]);
 
-  // นับถอยหลัง (เวลาแผนที่ + 5 นาที) และพูดแจ้งคนขับทุก 1 นาที
   useEffect(() => {
     if (!activeJob?.delivery_deadline_at || activeJob.status !== "PICKED_UP") {
       setRemainingSec(null);
@@ -201,7 +196,7 @@ export default function ShipperActiveDeliveryOverlay({
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
       speakThai(`ส่งสินค้าถึงที่หมายเรียบร้อย ${data.timing_text} แจ้งลูกค้าแล้วครับ`);
-      alert(`บันทึกส่งสินค้าสำเร็จ!\n${data.timing_text}\nรอลูกค้ายืนยันภายใน 5 นาที ระบบจะโอนค่าส่งให้ทันที`);
+      alert(`ส่งสำเร็จ! ${data.timing_text}`);
       onJobUpdated?.(data.job);
     } catch (err) {
       alert(err.message);
@@ -216,7 +211,7 @@ export default function ShipperActiveDeliveryOverlay({
     const abs = Math.abs(sec);
     const m = Math.floor(abs / 60);
     const s = String(abs % 60).padStart(2, "0");
-    return sec < 0 ? `เกินเวลา ${m}:${s} น.` : `เหลือ ${m}:${s} น.`;
+    return sec < 0 ? `-${m}:${s}` : `${m}:${s}`;
   };
 
   const fallbackQr = JSON.stringify({
@@ -229,34 +224,29 @@ export default function ShipperActiveDeliveryOverlay({
 
   return (
     <>
-      {/* แถบคำสั่งจากลูกค้า (แสดงบนแผนที่เมื่อกำลังจัดส่ง) */}
+      {/* แถบสถานะแบบบางเฉียบ ไม่บังแผนที่ */}
       {activeJob.status === "PICKED_UP" && (
-        <div className="absolute top-2 left-2 right-2 z-20 flex flex-wrap items-center justify-between gap-2 bg-slate-900/95 text-white px-3 py-2 rounded-xl shadow-lg border border-slate-700 text-xs">
-          <div className="flex items-center gap-2">
-            <MapPin size={15} className="text-amber-400 shrink-0" />
-            <div>
-              <span className="font-bold text-slate-300">วิธีรับของลูกค้า: </span>
-              {activeJob.buyer_delivery_mode === "LEAVE_AT_DROP" ? (
-                <span className="font-black text-amber-300">
-                  ฝากวางไว้ที่: {activeJob.buyer_drop_note || "จุดนัดรับหน้าบ้าน"}
-                </span>
-              ) : (
-                <span className="font-black text-emerald-300">รับด้วยตนเอง</span>
-              )}
-            </div>
+        <div className="absolute top-1.5 left-1.5 right-1.5 z-20 flex items-center justify-between gap-1.5 bg-slate-900/90 text-white px-2.5 py-1 rounded-lg shadow text-[10px]">
+          <div className="flex items-center gap-1 min-w-0 truncate">
+            <MapPin size={12} className="text-amber-400 shrink-0" />
+            <span className="truncate font-bold">
+              {activeJob.buyer_delivery_mode === "LEAVE_AT_DROP"
+                ? `ฝากวาง: ${activeJob.buyer_drop_note || "จุดนัดรับ"}`
+                : "รับด้วยตนเอง"}
+            </span>
           </div>
 
           {remainingSec !== null && (
             <div
-              className={`px-2.5 py-1 rounded-lg font-black flex items-center gap-1.5 ${
+              className={`px-2 py-0.5 rounded font-black flex items-center gap-1 shrink-0 ${
                 remainingSec < 0
-                  ? "bg-rose-600 text-white animate-pulse"
+                  ? "bg-rose-600 text-white"
                   : remainingSec <= 180
                   ? "bg-amber-500 text-slate-950"
                   : "bg-emerald-600 text-white"
               }`}
             >
-              <Clock size={13} />
+              <Clock size={11} />
               <span>{formatCountdown(remainingSec)}</span>
               <button
                 type="button"
@@ -267,32 +257,29 @@ export default function ShipperActiveDeliveryOverlay({
                       : `เกินเวลาจัดส่งมา ${Math.ceil(Math.abs(remainingSec) / 60)} นาทีแล้วครับ`
                   )
                 }
-                className="ml-1 p-0.5 rounded bg-black/25 hover:bg-black/40"
-                title="ฟังเสียงเวลาที่เหลือ"
+                className="p-0.5 rounded bg-black/25"
               >
-                <Volume2 size={12} />
+                <Volume2 size={10} />
               </button>
             </div>
           )}
         </div>
       )}
 
-      {/* ปุ่มลอยเฉพาะในหน้าแผนที่เดินทาง */}
-      <div className="absolute bottom-14 right-3 z-20 flex flex-col gap-2">
-        {/* ขั้นตอน 1: ถึงร้าน -> กดเปิด QR Code ให้ร้านสแกน */}
+      {/* ปุ่มลอยขนาดกะทัดรัดมุมขวาล่างของแผนที่ */}
+      <div className="absolute bottom-2 right-2 z-20 flex flex-col items-end gap-1.5">
         {activeJob.status === "ACCEPTED" && (
           <button
             type="button"
             disabled={loading}
             onClick={handleArrivedShop}
-            className="px-4 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow-xl border-2 border-slate-900 flex items-center gap-2 animate-bounce"
+            className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] shadow-md border border-slate-900 flex items-center gap-1.5"
           >
-            <QrCode size={17} />
-            {loading ? "กำลังเปิด QR..." : "ถึงร้านแล้ว • เปิด QR รับออเดอร์"}
+            <QrCode size={14} />
+            {loading ? "กำลังเปิด..." : "ถึงร้าน • QR รับของ"}
           </button>
         )}
 
-        {/* ขั้นตอน 2: ร้านตรวจหน้าและถ่ายรูปส่งมอบแล้ว -> ไรเดอร์ถ่ายเซลฟี่คู่กับสินค้า */}
         {(activeJob.status === "MERCHANT_HANDED_OVER" || activeJob.status === "ACCEPTED") && (
           <>
             <input
@@ -307,19 +294,18 @@ export default function ShipperActiveDeliveryOverlay({
               type="button"
               disabled={loading}
               onClick={() => selfieInputRef.current?.click()}
-              className={`px-4 py-2.5 rounded-2xl font-black text-xs shadow-xl border-2 flex items-center gap-2 ${
+              className={`px-3 py-1.5 rounded-xl font-black text-[11px] shadow-md border flex items-center gap-1.5 ${
                 activeJob.status === "MERCHANT_HANDED_OVER"
-                  ? "bg-emerald-500 hover:bg-emerald-400 text-slate-950 border-white"
-                  : "bg-slate-800/90 hover:bg-slate-800 text-emerald-300 border-emerald-500/50"
+                  ? "bg-emerald-500 text-slate-950 border-white"
+                  : "bg-slate-900/90 text-emerald-300 border-emerald-500/50"
               }`}
             >
-              <Camera size={17} />
-              {loading ? "กำลังบันทึกเซลฟี่..." : "รับออเดอร์ • เซลฟี่พร้อมสินค้า"}
+              <Camera size={14} />
+              {loading ? "กำลังบันทึก..." : "เซลฟี่รับสินค้า"}
             </button>
           </>
         )}
 
-        {/* ขั้นตอน 3: กำลังจัดส่ง -> ถึงที่หมาย ถ่ายรูปจบงาน */}
         {activeJob.status === "PICKED_UP" && (
           <>
             <input
@@ -334,65 +320,53 @@ export default function ShipperActiveDeliveryOverlay({
               type="button"
               disabled={loading}
               onClick={() => dropoffInputRef.current?.click()}
-              className="px-4 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-2xl border-2 border-white flex items-center gap-2"
+              className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] shadow-md border border-white flex items-center gap-1.5"
             >
-              <PackageCheck size={18} />
-              {loading ? "กำลังบันทึกภาพ..." : "ถึงที่หมาย • ถ่ายรูปจบงาน"}
+              <PackageCheck size={14} />
+              {loading ? "กำลังบันทึก..." : "ถึงที่หมาย • ถ่ายรูปจบงาน"}
             </button>
           </>
         )}
 
-        {/* ขั้นตอน 4: ส่งถึงแล้ว รอลูกค้ายืนยันภายใน 5 นาที */}
         {activeJob.status === "DELIVERED_PENDING_CONFIRM" && (
-          <div className="px-3.5 py-2.5 rounded-2xl bg-slate-900/95 text-emerald-300 border border-emerald-500 text-xs font-extrabold shadow-xl flex items-center gap-2">
-            <CheckCircle2 size={16} />
-            <span>ส่งถึงแล้ว รอลูกค้ายืนยัน (โอนทันทีใน 5 นาที)</span>
+          <div className="px-2.5 py-1 rounded-lg bg-slate-900/90 text-emerald-300 border border-emerald-500 text-[10px] font-bold flex items-center gap-1">
+            <CheckCircle2 size={12} />
+            <span>รอลูกค้ายืนยัน (5 น.)</span>
           </div>
         )}
       </div>
 
-      {/* Modal แสดง QR Code ให้ร้านค้าสแกน */}
+      {/* Modal QR ขนาดกะทัดรัดพอดีจอมือถือ */}
       {showQrModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-5 text-center shadow-2xl relative">
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3">
+          <div className="bg-white rounded-2xl max-w-[290px] w-full p-4 text-center shadow-2xl relative">
             <button
               type="button"
               onClick={() => setShowQrModal(false)}
-              className="absolute top-3 right-3 p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700"
+              className="absolute top-2.5 right-2.5 p-1 rounded-full bg-slate-100 text-slate-700"
             >
-              <X size={18} />
+              <X size={16} />
             </button>
 
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-black mb-2">
-              <QrCode size={14} /> แสดง QR Code ให้ร้านค้าสแกน
+            <div className="text-xs font-black text-emerald-700 mb-0.5">
+              ให้ร้านสแกน QR • #{activeJob.job_no}
             </div>
-            <h3 className="text-base font-black text-slate-900">
-              งาน #{activeJob.job_no}
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              ให้เจ้าของร้านสแกนเพื่อยืนยันใบหน้าคนขับและตรวจรายการสินค้า
-            </p>
 
-            <div className="my-4 p-3 bg-slate-50 rounded-2xl border-2 border-dashed border-slate-300 inline-block">
+            <div className="my-2.5 p-2 bg-slate-50 rounded-xl border border-dashed border-slate-300 inline-block">
               <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
                   qrPayload || fallbackQr
                 )}`}
                 alt="Pickup QR"
-                className="w-48 h-48 mx-auto rounded-lg"
+                className="w-36 h-36 mx-auto rounded"
               />
             </div>
 
-            <div className="bg-slate-900 text-white rounded-2xl py-2.5 px-4 mb-3">
-              <div className="text-[11px] text-slate-400 font-bold">รหัสยืนยันรับออเดอร์ (PIN)</div>
-              <div className="text-2xl font-black tracking-[0.25em] text-amber-400">
+            <div className="bg-slate-900 text-white rounded-xl py-1.5 px-3 mb-2.5">
+              <div className="text-[10px] text-slate-400">รหัส PIN ให้ร้านกรอก</div>
+              <div className="text-xl font-black tracking-[0.2em] text-amber-400">
                 {activeJob.pickup_verify_code || "------"}
               </div>
-            </div>
-
-            <div className="flex items-center justify-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 p-2 rounded-xl font-bold mb-3">
-              <AlertTriangle size={14} className="shrink-0" />
-              <span>เมื่อร้านถ่ายรูปส่งมอบแล้ว ให้กดปุ่ม "เซลฟี่พร้อมสินค้า" ต่อทันที</span>
             </div>
 
             <button
@@ -401,9 +375,9 @@ export default function ShipperActiveDeliveryOverlay({
                 setShowQrModal(false);
                 selfieInputRef.current?.click();
               }}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-2"
+              className="w-full py-2 rounded-xl bg-emerald-600 text-white font-black text-xs flex items-center justify-center gap-1.5"
             >
-              <Camera size={16} /> ร้านตรวจเสร็จแล้ว • ถ่ายเซลฟี่รับสินค้า
+              <Camera size={14} /> ร้านตรวจแล้ว • เซลฟี่รับของ
             </button>
           </div>
         </div>
