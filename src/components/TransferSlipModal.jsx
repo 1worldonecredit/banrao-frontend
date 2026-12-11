@@ -7,10 +7,10 @@ import {
   Star,
   X,
   ArrowDown,
-  Delete,
   Loader2,
   Lock,
 } from "lucide-react";
+import CompactNumPad from "./CompactNumPad";
 
 const FAV_STORAGE_KEY = "banrao_favorite_transfers";
 
@@ -65,7 +65,7 @@ function formatThaiDateTime(iso) {
   }
 }
 
-// วาดสลิปเป็นรูปภาพ PNG ความละเอียดสูง (ไม่ต้องลง Library เพิ่ม)
+// วาดสลิปเป็นรูปภาพ PNG ความละเอียดสูง
 function renderSlipToBlob(slip) {
   return new Promise((resolve) => {
     const canvas = document.createElement("canvas");
@@ -73,18 +73,15 @@ function renderSlipToBlob(slip) {
     canvas.height = 1040;
     const ctx = canvas.getContext("2d");
 
-    // พื้นหลังการ์ด
     ctx.fillStyle = "#f8fafc";
     ctx.fillRect(0, 0, 720, 1040);
 
-    // แถบหัวสีเขียวมรกต
     const grad = ctx.createLinearGradient(0, 0, 720, 220);
     grad.addColorStop(0, "#047857");
     grad.addColorStop(1, "#065f46");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 720, 220);
 
-    // โลโก้ & สถานะสำเร็จ
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 36px sans-serif";
     ctx.textAlign = "center";
@@ -98,7 +95,6 @@ function renderSlipToBlob(slip) {
     ctx.font = "22px sans-serif";
     ctx.fillText(formatThaiDateTime(slip.createdAt), 360, 175);
 
-    // กล่องข้อมูลหลัก
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
     ctx.roundRect(40, 250, 640, 660, 24);
@@ -107,7 +103,6 @@ function renderSlipToBlob(slip) {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // รหัสอ้างอิง
     ctx.textAlign = "left";
     ctx.fillStyle = "#64748b";
     ctx.font = "20px sans-serif";
@@ -117,14 +112,12 @@ function renderSlipToBlob(slip) {
     ctx.font = "bold 20px monospace";
     ctx.fillText(slip.txRef || "-", 640, 310);
 
-    // เส้นคั่น
     ctx.strokeStyle = "#e2e8f0";
     ctx.beginPath();
     ctx.moveTo(80, 340);
     ctx.lineTo(640, 340);
     ctx.stroke();
 
-    // ผู้โอน
     ctx.textAlign = "left";
     ctx.fillStyle = "#64748b";
     ctx.font = "20px sans-serif";
@@ -136,7 +129,6 @@ function renderSlipToBlob(slip) {
     ctx.font = "20px sans-serif";
     ctx.fillText(slip.senderAccount || "-", 80, 460);
 
-    // ผู้รับ
     ctx.fillStyle = "#64748b";
     ctx.font = "20px sans-serif";
     ctx.fillText("ไปยังบัญชี", 80, 530);
@@ -147,14 +139,12 @@ function renderSlipToBlob(slip) {
     ctx.font = "20px sans-serif";
     ctx.fillText(`${slip.receiverBank || "Banrao Wallet"} • ${slip.receiverAccount || "-"}`, 80, 600);
 
-    // เส้นคั่น
     ctx.strokeStyle = "#e2e8f0";
     ctx.beginPath();
     ctx.moveTo(80, 640);
     ctx.lineTo(640, 640);
     ctx.stroke();
 
-    // จำนวนเงิน
     ctx.fillStyle = "#64748b";
     ctx.font = "22px sans-serif";
     ctx.fillText("จำนวนเงิน", 80, 705);
@@ -163,7 +153,6 @@ function renderSlipToBlob(slip) {
     ctx.font = "bold 40px sans-serif";
     ctx.fillText(`฿${formatMoney(slip.amount)}`, 640, 710);
 
-    // ค่าธรรมเนียม
     ctx.textAlign = "left";
     ctx.fillStyle = "#64748b";
     ctx.font = "20px sans-serif";
@@ -173,7 +162,6 @@ function renderSlipToBlob(slip) {
     ctx.font = "22px sans-serif";
     ctx.fillText(`฿${formatMoney(slip.fee || 0)}`, 640, 765);
 
-    // บันทึกช่วยจำ
     if (slip.note) {
       ctx.textAlign = "left";
       ctx.fillStyle = "#64748b";
@@ -185,7 +173,6 @@ function renderSlipToBlob(slip) {
       ctx.fillText(String(slip.note).slice(0, 32), 640, 825);
     }
 
-    // ท้ายสลิป
     ctx.textAlign = "center";
     ctx.fillStyle = "#94a3b8";
     ctx.font = "18px sans-serif";
@@ -222,9 +209,8 @@ export default function TransferSlipModal({
 
   if (!open || !transferData) return null;
 
-  const handlePinDigit = async (digit) => {
-    if (submitting || pin.length >= 6) return;
-    const nextPin = pin + digit;
+  const handlePinChange = async (nextPin) => {
+    if (submitting) return;
     setPin(nextPin);
     setErrorMsg("");
 
@@ -307,72 +293,80 @@ export default function TransferSlipModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-3xl bg-white text-slate-900 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-xs flex items-center justify-center p-3">
+      <div className="w-full max-w-[300px] rounded-2xl bg-white text-slate-900 shadow-2xl overflow-hidden">
         {/* ================= STEP 1: สลิปตรวจสอบก่อนยืนยัน ================= */}
         {step === "REVIEW" && (
           <div>
-            <div className="bg-emerald-700 text-white px-5 py-4 flex items-center justify-between">
-              <div className="flex items-center gap-2 font-extrabold text-base">
-                <ShieldCheck size={20} className="text-amber-300" />
+            <div className="bg-emerald-700 text-white px-3.5 py-2.5 flex items-center justify-between">
+              <div className="flex items-center gap-1.5 font-extrabold text-xs">
+                <ShieldCheck size={16} className="text-amber-300" />
                 ตรวจสอบข้อมูลการโอน
               </div>
               <button type="button" onClick={onClose} className="p-1 rounded-full hover:bg-white/15">
-                <X size={18} />
+                <X size={15} />
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+            <div className="p-3.5 space-y-2.5">
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 space-y-2">
                 <div>
-                  <div className="text-[11px] text-slate-500">จากบัญชี</div>
-                  <div className="font-bold text-slate-900">{transferData.senderName || "บัญชีของฉัน"}</div>
-                  <div className="text-xs text-slate-500 font-mono">{transferData.senderAccount || "-"}</div>
+                  <div className="text-[10px] text-slate-500">จากบัญชี</div>
+                  <div className="font-bold text-xs text-slate-900 truncate">
+                    {transferData.senderName || "บัญชีของฉัน"}
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-mono">
+                    {transferData.senderAccount || "-"}
+                  </div>
                 </div>
 
                 <div className="flex justify-center">
-                  <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                    <ArrowDown size={15} />
+                  <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                    <ArrowDown size={13} />
                   </div>
                 </div>
 
                 <div>
-                  <div className="text-[11px] text-slate-500">ไปยังบัญชี</div>
-                  <div className="font-bold text-emerald-700">{transferData.receiverName || "-"}</div>
-                  <div className="text-xs text-slate-600 font-mono">
+                  <div className="text-[10px] text-slate-500">ไปยังบัญชี</div>
+                  <div className="font-bold text-xs text-emerald-700 truncate">
+                    {transferData.receiverName || "-"}
+                  </div>
+                  <div className="text-[11px] text-slate-600 font-mono">
                     {transferData.receiverBank || "Banrao Wallet"} • {transferData.receiverAccount}
                   </div>
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex items-center justify-between">
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 flex items-center justify-between">
                 <div>
-                  <div className="text-xs text-emerald-800 font-semibold">จำนวนเงินโอน</div>
-                  <div className="text-[11px] text-emerald-700">ค่าธรรมเนียม ฿{formatMoney(transferData.fee || 0)}</div>
+                  <div className="text-[11px] text-emerald-800 font-semibold">จำนวนเงินโอน</div>
+                  <div className="text-[10px] text-emerald-700">
+                    ค่าธรรมเนียม ฿{formatMoney(transferData.fee || 0)}
+                  </div>
                 </div>
-                <div className="text-2xl font-black text-emerald-700">
+                <div className="text-lg font-black text-emerald-700">
                   ฿{formatMoney(transferData.amount)}
                 </div>
               </div>
 
               {transferData.note && (
-                <div className="text-xs text-slate-600 bg-slate-50 rounded-xl px-3 py-2 border border-slate-200">
-                  <span className="font-bold">บันทึกช่วยจำ:</span> {transferData.note}
+                <div className="text-[11px] text-slate-600 bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-200 truncate">
+                  <span className="font-bold">บันทึก:</span> {transferData.note}
                 </div>
               )}
 
-              <div className="flex gap-2 pt-1">
+              <div className="flex gap-1.5 pt-0.5">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="flex-1 py-3 rounded-xl border border-slate-300 text-slate-700 font-bold text-sm hover:bg-slate-50"
+                  className="flex-1 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-50"
                 >
                   แก้ไข
                 </button>
                 <button
                   type="button"
                   onClick={() => setStep("PIN")}
-                  className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg"
+                  className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow"
                 >
                   ยืนยันการโอน
                 </button>
@@ -381,138 +375,123 @@ export default function TransferSlipModal({
           </div>
         )}
 
-        {/* ================= STEP 2: ใส่รหัส PIN 6 หลัก ================= */}
+        {/* ================= STEP 2: ใส่รหัส PIN 6 หลัก (CompactNumPad) ================= */}
         {step === "PIN" && (
-          <div className="p-6 text-center">
-            <div className="flex justify-between items-center mb-4">
+          <div className="p-3.5 space-y-2.5">
+            <div className="flex justify-between items-center">
               <button
                 type="button"
-                onClick={() => { setPin(""); setStep("REVIEW"); }}
-                className="text-xs font-bold text-slate-500 hover:text-slate-800"
+                disabled={submitting}
+                onClick={() => {
+                  setPin("");
+                  setErrorMsg("");
+                  setStep("REVIEW");
+                }}
+                className="text-[11px] font-bold text-slate-500 hover:text-slate-800"
               >
                 ← ย้อนกลับ
               </button>
-              <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700">
-                <X size={18} />
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={onClose}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X size={15} />
               </button>
             </div>
 
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mb-3">
-              <Lock size={22} />
-            </div>
-            <h3 className="font-extrabold text-lg text-slate-900">ใส่รหัส PIN 6 หลัก</h3>
-            <p className="text-xs text-slate-500 mt-1">
-              ยืนยันการโอนเงิน ฿{formatMoney(transferData.amount)} ไปยัง {transferData.receiverName}
-            </p>
-
-            {/* จุดแสดง PIN */}
-            <div className="flex justify-center gap-3 my-6">
-              {[0, 1, 2, 3, 4, 5].map((i) => (
-                <div
-                  key={i}
-                  className={`w-3.5 h-3.5 rounded-full transition-all ${
-                    pin.length > i ? "bg-emerald-600 scale-110" : "bg-slate-200"
-                  }`}
-                />
-              ))}
+            <div className="text-center space-y-0.5">
+              <div className="w-8 h-8 mx-auto rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                <Lock size={15} />
+              </div>
+              <h3 className="font-extrabold text-xs text-slate-900">ใส่รหัส PIN 6 หลัก</h3>
+              <p className="text-[11px] text-slate-500 truncate">
+                โอน ฿{formatMoney(transferData.amount)} → {transferData.receiverName}
+              </p>
             </div>
 
             {errorMsg && (
-              <div className="mb-3 text-xs font-bold text-rose-600 bg-rose-50 py-2 px-3 rounded-xl">
+              <div className="text-[11px] font-bold text-rose-600 bg-rose-50 py-1.5 px-2.5 rounded-lg text-center">
                 {errorMsg}
               </div>
             )}
 
             {submitting ? (
-              <div className="py-10 flex flex-col items-center gap-2 text-emerald-700 font-bold text-sm">
-                <Loader2 size={28} className="animate-spin" />
+              <div className="py-8 flex flex-col items-center gap-2 text-emerald-700 font-bold text-xs">
+                <Loader2 size={22} className="animate-spin" />
                 กำลังดำเนินการโอนเงิน...
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-2.5 max-w-[260px] mx-auto">
-                {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "DEL"].map((key, idx) => {
-                  if (key === "") return <div key={idx} />;
-                  if (key === "DEL") {
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setPin((p) => p.slice(0, -1))}
-                        className="h-14 rounded-2xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700"
-                      >
-                        <Delete size={20} />
-                      </button>
-                    );
-                  }
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => handlePinDigit(key)}
-                      className="h-14 rounded-2xl bg-slate-50 hover:bg-emerald-50 border border-slate-200 text-xl font-extrabold text-slate-800 active:scale-95 transition"
-                    >
-                      {key}
-                    </button>
-                  );
-                })}
-              </div>
+              <CompactNumPad
+                value={pin}
+                onChange={handlePinChange}
+                maxLength={6}
+                mask={true}
+                disabled={submitting}
+              />
             )}
           </div>
         )}
 
-        {/* ================= STEP 3: สลิปโอนเงินสำเร็จ (ค้างหน้าสลิป) ================= */}
+        {/* ================= STEP 3: สลิปโอนเงินสำเร็จ ================= */}
         {step === "SUCCESS" && receipt && (
           <div>
-            <div className="bg-gradient-to-br from-emerald-600 to-emerald-800 text-white px-5 py-5 text-center relative">
-              <CheckCircle2 size={44} className="mx-auto text-amber-300 mb-2" />
-              <div className="text-lg font-black">โอนเงินสำเร็จ</div>
-              <div className="text-xs text-emerald-100 mt-0.5">{formatThaiDateTime(receipt.createdAt)}</div>
-              <div className="text-[11px] font-mono text-emerald-200 mt-1">Ref: {receipt.txRef}</div>
+            <div className="bg-gradient-to-br from-emerald-600 to-emerald-800 text-white px-4 py-3 text-center">
+              <CheckCircle2 size={30} className="mx-auto text-amber-300 mb-1" />
+              <div className="text-sm font-black">โอนเงินสำเร็จ</div>
+              <div className="text-[10px] text-emerald-100">{formatThaiDateTime(receipt.createdAt)}</div>
+              <div className="text-[10px] font-mono text-emerald-200">Ref: {receipt.txRef}</div>
             </div>
 
-            <div className="p-5 space-y-4">
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2.5 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">จาก</span>
-                  <span className="font-bold text-slate-900 text-right">{receipt.senderName || "บัญชีของฉัน"}</span>
+            <div className="p-3.5 space-y-2.5">
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 space-y-1.5 text-[11px]">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">จาก</span>
+                  <span className="font-bold text-slate-900 text-right truncate">
+                    {receipt.senderName || "บัญชีของฉัน"}
+                  </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">ไปยัง</span>
-                  <span className="font-bold text-emerald-700 text-right">{receipt.receiverName}</span>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">ไปยัง</span>
+                  <span className="font-bold text-emerald-700 text-right truncate">
+                    {receipt.receiverName}
+                  </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">เลขบัญชี</span>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">เลขบัญชี</span>
                   <span className="font-mono text-slate-700">{receipt.receiverAccount}</span>
                 </div>
-                <div className="border-t border-dashed border-slate-300 pt-2.5 flex justify-between items-center">
+                <div className="border-t border-dashed border-slate-300 pt-1.5 flex justify-between items-center">
                   <span className="text-slate-600 font-bold">จำนวนเงิน</span>
-                  <span className="text-xl font-black text-emerald-700">฿{formatMoney(receipt.amount)}</span>
+                  <span className="text-base font-black text-emerald-700">
+                    ฿{formatMoney(receipt.amount)}
+                  </span>
                 </div>
                 {receipt.note && (
-                  <div className="flex justify-between pt-1">
-                    <span className="text-slate-500">บันทึก</span>
-                    <span className="text-slate-800">{receipt.note}</span>
+                  <div className="flex justify-between gap-2 pt-0.5">
+                    <span className="text-slate-500 shrink-0">บันทึก</span>
+                    <span className="text-slate-800 truncate">{receipt.note}</span>
                   </div>
                 )}
               </div>
 
-              {/* ปุ่ม บันทึก / แชร์ / บันทึกรายการโปรด */}
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
                   onClick={handleSaveSlipImage}
-                  className="py-2.5 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] flex flex-col items-center gap-1"
+                  className="py-2 px-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[10px] flex flex-col items-center gap-0.5"
                 >
-                  <Download size={17} className="text-emerald-700" />
+                  <Download size={14} className="text-emerald-700" />
                   บันทึกสลิป
                 </button>
 
                 <button
                   type="button"
                   onClick={handleShareSlip}
-                  className="py-2.5 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] flex flex-col items-center gap-1"
+                  className="py-2 px-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[10px] flex flex-col items-center gap-0.5"
                 >
-                  <Share2 size={17} className="text-sky-600" />
+                  <Share2 size={14} className="text-sky-600" />
                   แชร์สลิป
                 </button>
 
@@ -520,13 +499,16 @@ export default function TransferSlipModal({
                   type="button"
                   onClick={handleSaveFavorite}
                   disabled={favSaved}
-                  className={`py-2.5 px-2 rounded-xl font-bold text-[11px] flex flex-col items-center gap-1 ${
+                  className={`py-2 px-1.5 rounded-xl font-bold text-[10px] flex flex-col items-center gap-0.5 ${
                     favSaved
                       ? "bg-amber-100 text-amber-800"
                       : "bg-slate-100 hover:bg-amber-50 text-slate-800"
                   }`}
                 >
-                  <Star size={17} className={favSaved ? "fill-amber-500 text-amber-500" : "text-amber-500"} />
+                  <Star
+                    size={14}
+                    className={favSaved ? "fill-amber-500 text-amber-500" : "text-amber-500"}
+                  />
                   {favSaved ? "บันทึกแล้ว" : "รายการโปรด"}
                 </button>
               </div>
@@ -534,7 +516,7 @@ export default function TransferSlipModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm"
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs"
               >
                 เสร็จสิ้น
               </button>
