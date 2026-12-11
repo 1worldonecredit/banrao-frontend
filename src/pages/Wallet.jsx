@@ -40,6 +40,8 @@ import PremiumNumberShop from '../components/PremiumNumberShop';
 import TransferSlipModal, { loadFavoriteTransfers } from '../components/TransferSlipModal';
 import FavoriteTransfersBar from '../components/FavoriteTransfersBar';
 
+import CompactNumPad from '../components/CompactNumPad';
+
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 
 const THAI_MONTHS = [
@@ -157,9 +159,12 @@ export default function Wallet() {
     // PIN 6 หลัก
     const [hasPin, setHasPin] = useState(true);
     const [showPinModal, setShowPinModal] = useState(false);
+    const [pinModalStep, setPinModalStep] = useState(1);
     const [oldPinInput, setOldPinInput] = useState('');
     const [newPinInput, setNewPinInput] = useState('');
     const [savingPin, setSavingPin] = useState(false);
+    const [activeAmountPad, setActiveAmountPad] = useState(null); // 'TOPUP' | 'TRANSFER' | null
+    const [voteModal, setVoteModal] = useState(null); // { requestId, decision, requestRef, amount, toWalletName }
 
 
     // สถานะคำขอเปิดบัญชีทางกฎหมาย (เด้งครั้งแรกครั้งเดียวเมื่อกดเติมเงิน)
@@ -746,14 +751,16 @@ export default function Wallet() {
     };
 
     // กรรมการกดอนุมัติ / ปฏิเสธ (ไม่พร้อมกันได้)
-    const handleVote = async (requestId, decision) => {
+   // กรรมการกดอนุมัติ / ปฏิเสธ (ไม่พร้อมกันได้)
+    const handleVote = async (requestId, decision, customPin) => {
         if (!hasPin) {
+            setPinModalStep(2);
             setShowPinModal(true);
             return;
         }
-        const pin = votePinMap[requestId] || '';
+        const pin = customPin ?? votePinMap[requestId] ?? '';
         if (!/^\d{6}$/.test(pin)) {
-            setFeedback({ type: 'error', text: 'กรุณากรอกรหัส PIN 6 หลักในช่องของรายการนั้นก่อนกดยืนยัน' });
+            setFeedback({ type: 'error', text: 'กรุณากดรหัส PIN 6 หลักให้ครบก่อนยืนยัน' });
             return;
         }
         let rejectReason = '';
@@ -782,6 +789,7 @@ export default function Wallet() {
             }
             setFeedback({ type: 'success', text: data.message });
             setVotePinMap((prev) => ({ ...prev, [requestId]: '' }));
+            setVoteModal(null);
             await loadWalletData();
             await loadWalletDetails(activeWallet.wallet_id);
         } catch (err) {
@@ -1119,24 +1127,42 @@ export default function Wallet() {
                             เติมเงินเข้ากระเป๋าผ่าน Thai QR PromptPay
                         </div>
 
-                        <div>
-                            <label className="block text-xs font-bold text-slate-600 mb-1.5">จำนวนเงินที่ต้องการเติม (บาท) *</label>
-                            <input
-                                type="number"
-                                min="1"
-                                step="0.01"
-                                required
-                                value={topupAmount}
-                                onChange={(e) => setTopupAmount(e.target.value)}
-                                className="w-full p-3 rounded-xl border border-slate-300 text-lg font-black text-emerald-700"
-                            />
-                            <div className="flex flex-wrap gap-2 mt-2">
+                                <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                                <label className="text-xs font-bold text-slate-600">จำนวนเงินที่ต้องการเติม (บาท) *</label>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveAmountPad((v) => (v === 'TOPUP' ? null : 'TOPUP'))}
+                                    className="text-[11px] font-extrabold text-emerald-700 underline"
+                                >
+                                    {activeAmountPad === 'TOPUP' ? 'ซ่อนแป้นตัวเลข' : 'กดแป้นตัวเลข'}
+                                </button>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setActiveAmountPad((v) => (v === 'TOPUP' ? null : 'TOPUP'))}
+                                className="w-full p-2.5 rounded-xl border border-slate-300 bg-slate-50 text-left text-lg font-black text-emerald-700 flex items-center justify-between"
+                            >
+                                <span>฿{Number(topupAmount || 0).toLocaleString()}</span>
+                                <span className="text-[11px] font-bold text-slate-400">แตะเพื่อแก้ตัวเลข</span>
+                            </button>
+                            {activeAmountPad === 'TOPUP' && (
+                                <div className="mt-2 max-w-[250px] mx-auto">
+                                    <CompactNumPad
+                                        mode="amount"
+                                        maxLength={7}
+                                        value={topupAmount}
+                                        onChange={setTopupAmount}
+                                    />
+                                </div>
+                            )}
+                            <div className="flex flex-wrap gap-1.5 mt-2">
                                 {[100, 300, 500, 1000, 3000].map((val) => (
                                     <button
                                         key={val}
                                         type="button"
                                         onClick={() => setTopupAmount(String(val))}
-                                        className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-xs font-bold text-slate-700 border border-slate-200"
+                                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-xs font-bold text-slate-700 border border-slate-200"
                                     >
                                         +฿{val.toLocaleString()}
                                     </button>
@@ -1286,21 +1312,47 @@ export default function Wallet() {
                             </div>
                         )}
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                                <label className="block text-xs font-bold text-slate-600 mb-1">จำนวนเงิน (บาท) *</label>
-                                <input
-                                    type="number"
-                                    min="1"
-                                    step="0.01"
-                                    required
-                                    value={transferAmount}
-                                    onChange={(e) => setTransferAmount(e.target.value)}
-                                    placeholder="0.00"
-                                    className="w-full p-2.5 rounded-xl border border-slate-300 text-base font-black text-slate-800"
-                                />
+                            <div className="flex items-center justify-between mb-1">
+                                <label className="text-xs font-bold text-slate-600">จำนวนเงิน (บาท) *</label>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveAmountPad((v) => (v === 'TRANSFER' ? null : 'TRANSFER'))}
+                                    className="text-[11px] font-extrabold text-emerald-700 underline"
+                                >
+                                    {activeAmountPad === 'TRANSFER' ? 'ซ่อนแป้นตัวเลข' : 'กดแป้นตัวเลข'}
+                                </button>
                             </div>
-                         
+                            <button
+                                type="button"
+                                onClick={() => setActiveAmountPad((v) => (v === 'TRANSFER' ? null : 'TRANSFER'))}
+                                className="w-full p-2.5 rounded-xl border border-slate-300 bg-slate-50 text-left text-base font-black text-slate-800 flex items-center justify-between"
+                            >
+                                <span>฿{Number(transferAmount || 0).toLocaleString()}</span>
+                                <span className="text-[11px] font-bold text-slate-400">แตะเพื่อแก้ตัวเลข</span>
+                            </button>
+                            {activeAmountPad === 'TRANSFER' && (
+                                <div className="mt-2 max-w-[250px] mx-auto">
+                                    <CompactNumPad
+                                        mode="amount"
+                                        maxLength={7}
+                                        value={transferAmount}
+                                        onChange={setTransferAmount}
+                                    />
+                                </div>
+                            )}
+                            <div className="flex flex-wrap gap-1.5 mt-1.5">
+                                {[100, 300, 500, 1000].map((val) => (
+                                    <button
+                                        key={val}
+                                        type="button"
+                                        onClick={() => setTransferAmount(String(val))}
+                                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 text-[11px] font-bold text-slate-700 border border-slate-200"
+                                    >
+                                        ฿{val.toLocaleString()}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
 
                         <div>
@@ -1413,36 +1465,51 @@ export default function Wallet() {
                                             </div>
                                         )}
 
-                                        {/* ช่องกรอก PIN และปุ่มอนุมัติ/ปฏิเสธ */}
+                                       
+                                            {/* ปุ่มอนุมัติ/ปฏิเสธ (เปิดแป้นพิมพ์ PIN ขนาดเล็ก) */}
                                         {isPending && !iAlreadyVoted && (
-                                            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-                                                <input
-                                                    type="password"
-                                                    maxLength={6}
-                                                    inputMode="numeric"
-                                                    placeholder="PIN 6 หลัก"
-                                                    value={votePinMap[req.request_id] || ''}
-                                                    onChange={(e) =>
-                                                        setVotePinMap((prev) => ({
-                                                            ...prev,
-                                                            [req.request_id]: e.target.value.replace(/\D/g, '')
-                                                        }))
-                                                    }
-                                                    className="w-32 p-2 rounded-xl border border-slate-300 text-xs font-mono text-center tracking-widest"
-                                                />
+                                            <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
                                                 <button
                                                     type="button"
                                                     disabled={votingId === req.request_id}
-                                                    onClick={() => handleVote(req.request_id, 'APPROVE')}
-                                                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5"
+                                                    onClick={() => {
+                                                        if (!hasPin) {
+                                                            setPinModalStep(2);
+                                                            setShowPinModal(true);
+                                                            return;
+                                                        }
+                                                        setVotePinMap((prev) => ({ ...prev, [req.request_id]: '' }));
+                                                        setVoteModal({
+                                                            requestId: req.request_id,
+                                                            decision: 'APPROVE',
+                                                            requestRef: req.request_ref,
+                                                            amount: req.amount,
+                                                            toWalletName: req.to_wallet_name
+                                                        });
+                                                    }}
+                                                    className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
                                                 >
                                                     <ThumbsUp size={14} /> อนุมัติรายการ
                                                 </button>
                                                 <button
                                                     type="button"
                                                     disabled={votingId === req.request_id}
-                                                    onClick={() => handleVote(req.request_id, 'REJECT')}
-                                                    className="px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-extrabold flex items-center gap-1.5"
+                                                    onClick={() => {
+                                                        if (!hasPin) {
+                                                            setPinModalStep(2);
+                                                            setShowPinModal(true);
+                                                            return;
+                                                        }
+                                                        setVotePinMap((prev) => ({ ...prev, [req.request_id]: '' }));
+                                                        setVoteModal({
+                                                            requestId: req.request_id,
+                                                            decision: 'REJECT',
+                                                            requestRef: req.request_ref,
+                                                            amount: req.amount,
+                                                            toWalletName: req.to_wallet_name
+                                                        });
+                                                    }}
+                                                    className="px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-extrabold flex items-center justify-center gap-1.5"
                                                 >
                                                     <ThumbsDown size={14} /> ปฏิเสธ
                                                 </button>
