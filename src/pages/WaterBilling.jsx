@@ -8,6 +8,7 @@ import {
 import TopNavbar from '../components/TopNavbar';
 import BottomNavbar from '../components/BottomNavbar';
 import WaterPricingModal from '../components/WaterPricingModal';
+import CompactNumPad from '../components/CompactNumPad';
 import { authFetch } from '../utils/authFetch';
 import { uploadToR2, compressImageToBlob } from '../utils/uploadToR2';
 
@@ -28,24 +29,35 @@ const formatThaiMonth = (ymStr, short = false) => {
   if (!y || !m || m < 1 || m > 12) return ymStr;
   return `${short ? THAI_MONTHS_SHORT[m - 1] : THAI_MONTHS_FULL[m - 1]} ${y + 543}`;
 };
+const toBangkokDate = (dateStr) => {
+  if (!dateStr) return null;
+  const s = String(dateStr).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d, 12, 0, 0);
+  }
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return null;
+  return new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Bangkok' }));
+};
 
 const formatThaiDate = (dateStr) => {
-  if (!dateStr) return '-';
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return '-';
+  const d = toBangkokDate(dateStr);
+  if (!d) return '-';
   return `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]} ${d.getFullYear() + 543}`;
 };
 
 const formatThaiDateTime = (dateStr) => {
-  if (!dateStr) return '-';
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return '-';
+  const d = toBangkokDate(dateStr);
+  if (!d) return '-';
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]} ${d.getFullYear() + 543} เวลา ${pad(d.getHours())}:${pad(d.getMinutes())} น.`;
 };
 
 const computeScheduleDates = (ymStr, readingDay = 25, dueDay = 5, dueNextMonth = true) => {
-  const [y, m] = (ymStr || new Date().toISOString().slice(0, 7)).split('-').map(Number);
+  const bkkNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Bangkok' }));
+  const fallbackYm = `${bkkNow.getFullYear()}-${String(bkkNow.getMonth() + 1).padStart(2, '0')}`;
+  const [y, m] = (ymStr || fallbackYm).split('-').map(Number);
   const daysInMonth = (yr, mo) => new Date(yr, mo, 0).getDate();
 
   const rDay = Math.min(Math.max(1, Number(readingDay || 25)), daysInMonth(y, m));
@@ -790,7 +802,9 @@ const WaterBilling = () => {
   const [voidTarget, setVoidTarget] = useState(null);
   const [voidReason, setVoidReason] = useState('');
   const [voidPin, setVoidPin] = useState('');
-  const [voidSubmitting, setVoidSubmitting] = useState(false);
+const [voidSubmitting, setVoidSubmitting] = useState(false);
+  const [activeReadingPad, setActiveReadingPad] = useState('current_reading');
+  const [activeSettingPad, setActiveSettingPad] = useState(null);
 
   const schedule = computeScheduleDates(
     billingMonth,
@@ -1638,195 +1652,305 @@ const WaterBilling = () => {
       </div>
 
       {/* Modal 1: ตั้งค่ารอบวันเก็บ / ประธานหัวเอกสาร / บัญชีรับเงิน */}
+          {/* Modal 1: ตั้งค่ารอบวันเก็บ / ประธานหัวเอกสาร / บัญชีรับเงิน */}
       {isSettingsOpen && (
-        <div className="fixed inset-0 bg-black/65 flex items-center justify-center p-3 sm:p-4 z-[9999]">
-          <form onSubmit={handleSaveSettings} className="bg-white rounded-2xl w-full max-w-md max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="bg-slate-800 p-4 text-white flex justify-between items-center shrink-0">
-              <h2 className="font-bold text-base flex items-center gap-2"><Settings size={18} /> ตั้งค่ารอบวันเก็บ / หัวเอกสาร / บัญชี</h2>
-              <button type="button" onClick={() => setIsSettingsOpen(false)}><X size={20} /></button>
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-2.5 z-[9999]">
+          <form onSubmit={handleSaveSettings} className="bg-white rounded-2xl w-full max-w-[330px] max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="bg-slate-800 px-3.5 py-2.5 text-white flex justify-between items-center shrink-0">
+              <h2 className="font-bold text-xs flex items-center gap-1.5">
+                <Settings size={15} /> ตั้งค่ารอบวันเก็บ / หัวเอกสาร / บัญชี
+              </h2>
+              <button type="button" onClick={() => setIsSettingsOpen(false)} className="p-1 hover:bg-white/15 rounded-lg">
+                <X size={16} />
+              </button>
             </div>
 
-            <div className="p-5 overflow-y-auto space-y-3">
-              <div className="bg-amber-50 p-3 rounded-xl border border-amber-200 flex justify-between items-center gap-2">
-                <div className="text-xs text-amber-900">
-                  <div className="font-bold">อัตราปัจจุบัน: {settings.unit_rate} บ./หน่วย • มิเตอร์ {settings.meter_fee} บ. • ค่าเก็บ {settings.reader_fee} บ.</div>
-                  <div className="text-[11px] text-amber-700">การปรับราคาต้องใช้รหัสอนุมัติของประธาน</div>
+            <div className="p-3 overflow-y-auto space-y-2.5">
+              <div className="bg-amber-50 p-2.5 rounded-xl border border-amber-200 flex justify-between items-center gap-2">
+                <div className="text-[11px] text-amber-900 min-w-0">
+                  <div className="font-bold truncate">ค่าน้ำ {settings.unit_rate} บ. • มิเตอร์ {settings.meter_fee} บ.</div>
+                  <div className="text-[10px] text-amber-700">ปรับราคาใช้รหัสอนุมัติประธาน</div>
                 </div>
                 {canApproveRates && (
                   <button
                     type="button"
                     onClick={() => { setIsSettingsOpen(false); setIsPricingOpen(true); }}
-                    className="px-2.5 py-1.5 bg-amber-600 text-white rounded-lg text-[11px] font-bold shrink-0"
+                    className="px-2.5 py-1 bg-amber-600 text-white rounded-lg text-[10px] font-bold shrink-0"
                   >
                     เปลี่ยนราคา
                   </button>
                 )}
               </div>
 
-              <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-200">
-                <label className="block text-xs font-bold text-emerald-900 mb-1">
-                  ชื่อประธานกรรมการ (แสดงบนหัวใบแจ้งหนี้และใบเสร็จรอบใหม่)
+              <div className="bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
+                <label className="block text-[11px] font-bold text-emerald-900 mb-1">
+                  ชื่อประธานกรรมการ (หัวเอกสารรอบใหม่)
                 </label>
                 <input
                   type="text"
-                  placeholder={villageInfo.president_name ? `ดึงอัตโนมัติจากผัง: ${villageInfo.president_name}` : 'เช่น นายอานนท์ ใจดี'}
+                  placeholder={villageInfo.president_name ? `อัตโนมัติ: ${villageInfo.president_name}` : 'เช่น นายอานนท์ ใจดี'}
                   value={settingsForm.president_name || ''}
                   onChange={(e) => setSettingsForm({ ...settingsForm, president_name: e.target.value })}
-                  className="w-full p-2.5 border border-emerald-200 rounded-lg text-sm bg-white"
+                  className="w-full px-2.5 py-1.5 border border-emerald-200 rounded-lg text-xs bg-white"
                 />
-                <div className="text-[11px] text-emerald-800 mt-1">
-                  *บิลเก่าที่ออกไปแล้วจะเก็บชื่อประธานเดิมแบบ Snapshot ไม่เปลี่ยนตาม
-                </div>
               </div>
 
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
-                <div className="text-xs font-bold text-slate-800">รอบวันที่จดมิเตอร์และกำหนดชำระเงิน</div>
+              <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-2">
+                <div className="text-[11px] font-bold text-slate-800">รอบวันที่จดมิเตอร์และกำหนดชำระ</div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">เก็บทุกวันที่ (1-31)</label>
-                    <input type="number" min="1" max="31" required value={settingsForm.reading_day ?? 25} onChange={(e) => setSettingsForm({ ...settingsForm, reading_day: e.target.value })} className="w-full p-2 border rounded-lg text-sm bg-white" />
+                    <label className="block text-[10px] font-bold text-slate-700 mb-1">จดทุกวันที่</label>
+                    <select
+                      value={Number(settingsForm.reading_day ?? 25)}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, reading_day: Number(e.target.value) })}
+                      className="w-full p-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-white"
+                    >
+                      {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d}>วันที่ {d} ของเดือน</option>
+                      ))}
+                    </select>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">ต้องจ่ายภายในวันที่ (1-31)</label>
-                    <input type="number" min="1" max="31" required value={settingsForm.due_day ?? 5} onChange={(e) => setSettingsForm({ ...settingsForm, due_day: e.target.value })} className="w-full p-2 border rounded-lg text-sm bg-white" />
+                    <label className="block text-[10px] font-bold text-slate-700 mb-1">จ่ายภายในวันที่</label>
+                    <select
+                      value={Number(settingsForm.due_day ?? 5)}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, due_day: Number(e.target.value) })}
+                      className="w-full p-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-white"
+                    >
+                      {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d}>วันที่ {d}</option>
+                      ))}
+                    </select>
                   </div>
                 </div>
-                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+                <label className="flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={Boolean(settingsForm.due_next_month)}
                     onChange={(e) => setSettingsForm({ ...settingsForm, due_next_month: e.target.checked })}
+                    className="w-3.5 h-3.5 accent-blue-600 shrink-0"
                   />
-                  <span>กำหนดชำระใน <strong>เดือนถัดไป</strong> (เช่น จด 25 พ.ย. → จ่ายภายใน 5 ธ.ค.)</span>
+                  <span>กำหนดชำระใน <strong>เดือนถัดไป</strong></span>
                 </label>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">ชื่อธนาคาร</label>
-                <input type="text" placeholder="เช่น ธ.ก.ส. / กรุงไทย / กสิกรไทย" value={settingsForm.bank_name || ''} onChange={(e) => setSettingsForm({ ...settingsForm, bank_name: e.target.value })} className="w-full p-2.5 border rounded-lg text-sm" />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">ชื่อธนาคาร</label>
+                  <input
+                    type="text"
+                    placeholder="เช่น ธ.ก.ส. / กรุงไทย"
+                    value={settingsForm.bank_name || ''}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, bank_name: e.target.value })}
+                    className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">ชื่อบัญชีรับเงิน</label>
+                  <input
+                    type="text"
+                    placeholder="ชื่อบัญชีประปา..."
+                    value={settingsForm.account_name || ''}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, account_name: e.target.value })}
+                    className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">ชื่อบัญชีรับเงิน</label>
-                <input type="text" placeholder="เช่น คณะกรรมการประปาหมู่บ้าน หมู่ 6" value={settingsForm.account_name || ''} onChange={(e) => setSettingsForm({ ...settingsForm, account_name: e.target.value })} className="w-full p-2.5 border rounded-lg text-sm" />
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveSettingPad((p) => (p === 'account_number' ? null : 'account_number'))}
+                  className={`p-2 rounded-xl border text-left ${
+                    activeSettingPad === 'account_number' ? 'bg-blue-50 border-blue-500' : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <div className="text-[10px] font-bold text-slate-600">เลขที่บัญชีธนาคาร</div>
+                  <div className="text-xs font-black font-mono text-slate-900 truncate mt-0.5">
+                    {settingsForm.account_number || 'แตะเพื่อกดเลข'}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveSettingPad((p) => (p === 'promptpay_id' ? null : 'promptpay_id'))}
+                  className={`p-2 rounded-xl border text-left ${
+                    activeSettingPad === 'promptpay_id' ? 'bg-blue-50 border-blue-500' : 'bg-blue-50/50 border-blue-200'
+                  }`}
+                >
+                  <div className="text-[10px] font-bold text-blue-900">พร้อมเพย์ (QR)</div>
+                  <div className="text-xs font-black font-mono text-blue-800 truncate mt-0.5">
+                    {settingsForm.promptpay_id || 'แตะเพื่อกดเลข'}
+                  </div>
+                </button>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">เลขที่บัญชีธนาคาร</label>
-                <input type="text" placeholder="XXX-X-XXXXX-X" value={settingsForm.account_number || ''} onChange={(e) => setSettingsForm({ ...settingsForm, account_number: e.target.value })} className="w-full p-2.5 border rounded-lg text-sm font-mono" />
-              </div>
-              <div className="bg-blue-50 p-3 rounded-xl border border-blue-200">
-                <label className="block text-xs font-bold text-blue-900 mb-1">หมายเลขพร้อมเพย์ (เบอร์โทร 10 หลัก หรือเลข 13 หลัก)</label>
-                <input type="text" placeholder="ใช้สร้าง QR Code บนใบแจ้งหนี้อัตโนมัติ" value={settingsForm.promptpay_id || ''} onChange={(e) => setSettingsForm({ ...settingsForm, promptpay_id: e.target.value })} className="w-full p-2.5 border border-blue-200 rounded-lg text-sm font-mono bg-white" />
-              </div>
+
+              {activeSettingPad && (
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 max-w-[250px] mx-auto">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
+                    <span>{activeSettingPad === 'promptpay_id' ? 'หมายเลขพร้อมเพย์ (10/13 หลัก)' : 'เลขที่บัญชีธนาคาร'}</span>
+                    <button type="button" onClick={() => setActiveSettingPad(null)} className="text-blue-700 underline text-[10px]">
+                      เสร็จสิ้น
+                    </button>
+                  </div>
+                  <CompactNumPad
+                    mode="pin"
+                    mask={false}
+                    maxLength={15}
+                    value={String(settingsForm[activeSettingPad] || '').replace(/\D/g, '')}
+                    onChange={(val) => setSettingsForm({ ...settingsForm, [activeSettingPad]: val })}
+                  />
+                </div>
+              )}
             </div>
 
-            <div className="p-4 bg-slate-50 border-t flex gap-2 shrink-0">
-              <button type="button" onClick={() => setIsSettingsOpen(false)} className="flex-1 py-2.5 rounded-xl border font-bold text-slate-600 text-sm">ยกเลิก</button>
-              <button type="submit" className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-sm flex items-center justify-center gap-1.5"><Save size={16} /> บันทึกตั้งค่า</button>
+            <div className="p-2.5 bg-slate-50 border-t flex gap-1.5 shrink-0">
+              <button type="button" onClick={() => setIsSettingsOpen(false)} className="px-4 py-2 rounded-xl border font-bold text-slate-600 text-xs">
+                ยกเลิก
+              </button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-blue-600 text-white font-bold text-xs flex items-center justify-center gap-1">
+                <Save size={14} /> บันทึกตั้งค่า
+              </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Modal 2: จดมิเตอร์ -> ออกใบแจ้งหนี้ หรือ ออกใบเสร็จรับเงิน */}
+     
+        {/* Modal 2: จดมิเตอร์ -> ออกใบแจ้งหนี้ หรือ ออกใบเสร็จรับเงิน */}
       {readingTarget && (
-        <div className="fixed inset-0 bg-black/65 flex items-center justify-center p-3 sm:p-4 z-[9999]">
-          <form onSubmit={handleSaveReading} className="bg-white rounded-2xl w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-4 text-white flex justify-between items-center shrink-0">
-              <div>
-                <h2 className="font-bold text-base">จดมิเตอร์: บ้านเลขที่ {readingTarget.house_no}</h2>
-                <div className="text-xs text-blue-100">
-                  {readingTarget.full_name} • มิเตอร์ {readingTarget.meter_code} • รอบ {formatThaiMonth(billingMonth)}
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-2.5 z-[9999]">
+          <form onSubmit={handleSaveReading} className="bg-white rounded-2xl w-full max-w-[330px] max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-2.5 text-white flex justify-between items-center shrink-0">
+              <div className="min-w-0 pr-2">
+                <h2 className="font-bold text-xs truncate">จดมิเตอร์: บ้านเลขที่ {readingTarget.house_no}</h2>
+                <div className="text-[10px] text-blue-100 truncate">
+                  {readingTarget.full_name} • {readingTarget.meter_code} • {formatThaiMonth(billingMonth, true)}
                 </div>
               </div>
-              <button type="button" onClick={() => setReadingTarget(null)}><X size={20} /></button>
+              <button type="button" onClick={() => setReadingTarget(null)} className="p-1 hover:bg-white/15 rounded-lg shrink-0">
+                <X size={16} />
+              </button>
             </div>
 
-            <div className="p-5 overflow-y-auto space-y-4">
-              <div className="text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex justify-between text-slate-600">
-                <span>วันที่จด: <strong>{schedule.readingThai}</strong></span>
+            <div className="p-3 overflow-y-auto space-y-2.5">
+              <div className="text-[11px] bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 flex justify-between text-slate-600">
+                <span>จด: <strong>{schedule.readingThai}</strong></span>
                 <span>จ่ายภายใน: <strong className="text-amber-700">{schedule.dueThai}</strong></span>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">เลขมิเตอร์เดือนก่อน</label>
-                  <input type="number" step="0.01" value={readingForm.previous_reading} onChange={(e) => setReadingForm({ ...readingForm, previous_reading: e.target.value })} className="w-full p-2.5 border rounded-lg text-sm bg-slate-100 font-mono" />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-blue-800 mb-1">เลขมิเตอร์ที่จดวันนี้ *</label>
-                  <input required type="number" step="0.01" min={calcPrev} placeholder="กรอกเลข..." value={readingForm.current_reading} onChange={(e) => setReadingForm({ ...readingForm, current_reading: e.target.value })} className="w-full p-2.5 border-2 border-blue-400 rounded-lg text-base font-extrabold font-mono" />
-                </div>
+              {/* ช่องแตะเลือกเลขมิเตอร์ครั้งก่อน / วันนี้ (ใช้แป้นตัวเลขในตัว ไม่เด้งคีย์บอร์ดมือถือ) */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveReadingPad((p) => (p === 'previous_reading' ? null : 'previous_reading'))}
+                  className={`p-2 rounded-xl border text-left transition ${
+                    activeReadingPad === 'previous_reading'
+                      ? 'bg-slate-100 border-slate-600 ring-1 ring-slate-600'
+                      : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <div className="text-[10px] font-bold text-slate-600">เลขมิเตอร์เดือนก่อน</div>
+                  <div className="text-sm font-black font-mono text-slate-800 mt-0.5">
+                    {readingForm.previous_reading === '' ? '0' : readingForm.previous_reading}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveReadingPad((p) => (p === 'current_reading' ? null : 'current_reading'))}
+                  className={`p-2 rounded-xl border-2 text-left transition ${
+                    activeReadingPad === 'current_reading'
+                      ? 'bg-blue-50 border-blue-600'
+                      : 'bg-white border-blue-300'
+                  }`}
+                >
+                  <div className="text-[10px] font-bold text-blue-800">เลขมิเตอร์วันนี้ *</div>
+                  <div className="text-sm font-black font-mono text-blue-900 mt-0.5">
+                    {readingForm.current_reading === '' ? 'แตะกดเลข...' : readingForm.current_reading}
+                  </div>
+                </button>
               </div>
 
-              <div className="bg-blue-50 p-3.5 rounded-xl border border-blue-200 space-y-1.5 text-xs">
+              {activeReadingPad && (
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 max-w-[250px] mx-auto">
+                  <div className="flex items-center justify-between text-[11px] font-extrabold text-slate-700">
+                    <span>
+                      {activeReadingPad === 'current_reading' ? 'กดเลขมิเตอร์ที่อ่านได้วันนี้' : 'แก้ไขเลขมิเตอร์เดือนก่อน'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveReadingPad(null)}
+                      className="text-blue-700 underline text-[10px]"
+                    >
+                      ซ่อนแป้น
+                    </button>
+                  </div>
+                  <CompactNumPad
+                    allowDecimal={true}
+                    maxLength={10}
+                    value={String(readingForm[activeReadingPad] ?? '')}
+                    onChange={(val) => setReadingForm({ ...readingForm, [activeReadingPad]: val })}
+                  />
+                </div>
+              )}
+
+              <div className="bg-blue-50 p-2.5 rounded-xl border border-blue-200 space-y-1 text-[11px]">
                 <div className="flex justify-between text-blue-900">
                   <span>ค่าน้ำ ({calcUnits} หน่วย × {settings.unit_rate} บ.)</span>
                   <strong>฿{calcWaterPrice.toLocaleString()}</strong>
                 </div>
                 <div className="flex justify-between text-blue-900">
-                  <span>ค่ารักษามิเตอร์ (อนุมัติโดยประธาน)</span>
-                  <span>฿{calcMeterFee.toLocaleString()}</span>
+                  <span>ค่ารักษามิเตอร์ + ค่าจดมิเตอร์</span>
+                  <span>฿{(calcMeterFee + calcReaderFee).toLocaleString()}</span>
                 </div>
-                <div className="flex justify-between text-emerald-800 font-bold">
-                  <span>ค่าจ้างคนจดมิเตอร์ (อนุมัติโดยประธาน)</span>
-                  <span>฿{calcReaderFee.toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between border-t border-blue-200 pt-1.5 text-sm font-extrabold text-blue-800">
+                <div className="flex justify-between border-t border-blue-200 pt-1 text-xs font-extrabold text-blue-800">
                   <span>รวมยอดบิลรอบเดือนนี้</span>
                   <span>฿{calcCurrentTotal.toLocaleString()}</span>
                 </div>
                 {calcArrearsTotal > 0 && (
-                  <>
-                    <div className="flex justify-between text-amber-800 font-bold pt-1">
-                      <span>ยอดค้างเดือนก่อน ({readingTarget.arrears_list.map((a) => formatThaiMonth(a.billing_month, true)).join(', ')})</span>
-                      <span>฿{calcArrearsTotal.toLocaleString()}</span>
-                    </div>
-                    <div className="flex justify-between border-t border-blue-300 pt-1.5 text-base font-extrabold text-red-700">
-                      <span>ยอดรวมสุทธิทั้งหมด (รวมค้าง)</span>
-                      <span>฿{calcGrandTotal.toLocaleString()}</span>
-                    </div>
-                  </>
+                  <div className="flex justify-between border-t border-blue-300 pt-1 text-xs font-extrabold text-red-700">
+                    <span>รวมยอดค้างเก่า (฿{calcArrearsTotal.toLocaleString()})</span>
+                    <span>฿{calcGrandTotal.toLocaleString()}</span>
+                  </div>
                 )}
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
-                  <UserCheck size={14} className="text-blue-600" /> ชื่อ-นามสกุล ผู้จดมิเตอร์ (บันทึก Snapshot ถาวร) *
+                <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
+                  <UserCheck size={13} className="text-blue-600" /> ผู้จดมิเตอร์ (Snapshot) *
                 </label>
                 <input
                   type="text"
                   required
                   value={readingForm.recorded_by}
                   onChange={(e) => setReadingForm({ ...readingForm, recorded_by: e.target.value })}
-                  className="w-full p-2.5 border border-slate-300 rounded-lg text-sm font-semibold text-slate-800"
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  ภาพถ่ายหน้าปัดมิเตอร์ (ประทับลายน้ำวัน-เวลาไทยและรอบเดือนทับบนภาพ)
-                </label>
-                <label className="flex items-center justify-center gap-2 p-3 border-2 border-dashed border-blue-300 bg-blue-50/30 rounded-xl cursor-pointer hover:bg-blue-50 text-sm font-semibold text-blue-700">
-                  <Camera size={18} /> ถ่ายรูปหน้าปัดมิเตอร์
+                <label className="flex items-center justify-center gap-1.5 p-2 border border-dashed border-blue-300 bg-blue-50/40 rounded-xl cursor-pointer hover:bg-blue-50 text-xs font-bold text-blue-700">
+                  <Camera size={15} /> {readingForm.reading_photo_url ? 'ถ่ายรูปหน้าปัดใหม่' : 'ถ่ายรูปหน้าปัดมิเตอร์ (ลายน้ำไทย)'}
                   <input type="file" accept="image/*" capture="environment" onChange={handleFileBase64('reading_photo_url')} className="hidden" />
                 </label>
                 {readingForm.reading_photo_url && (
                   <img
                     src={readingForm.reading_photo_url}
                     alt="Meter Evidence"
-                    className="mt-2.5 mx-auto block max-h-72 w-auto max-w-full rounded-xl border border-slate-200 shadow-sm"
+                    className="mt-1.5 mx-auto block max-h-36 w-auto max-w-full rounded-lg border border-slate-200"
                   />
                 )}
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-2">ประเภทเอกสารที่จะออก *</label>
-                <div className="grid grid-cols-2 gap-2">
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">ประเภทเอกสารที่จะออก *</label>
+                <div className="grid grid-cols-2 gap-1.5">
                   {[
-                    { code: 'UNPAID', label: 'ออกใบแจ้งหนี้ (รอชำระ)', icon: FileText, activeCls: 'border-amber-600 bg-amber-50 text-amber-800' },
-                    { code: 'NOT_FOUND', label: 'ออกใบแจ้งหนี้ (ไม่พบผู้ใช้น้ำ)', icon: UserX, activeCls: 'border-orange-600 bg-orange-50 text-orange-800' },
-                    { code: 'CASH', label: 'รับเงินสด -> ออกใบเสร็จ', icon: Banknote, activeCls: 'border-emerald-600 bg-emerald-50 text-emerald-800' },
-                    { code: 'QR_PAID', label: 'โอน/QR แล้ว -> ออกใบเสร็จ', icon: QrCode, activeCls: 'border-blue-600 bg-blue-50 text-blue-800' }
+                    { code: 'UNPAID', label: 'ใบแจ้งหนี้ (รอชำระ)', icon: FileText, activeCls: 'border-amber-600 bg-amber-50 text-amber-800' },
+                    { code: 'NOT_FOUND', label: 'ใบแจ้งหนี้ (ไม่พบผู้ใช้น้ำ)', icon: UserX, activeCls: 'border-orange-600 bg-orange-50 text-orange-800' },
+                    { code: 'CASH', label: 'เงินสด → ใบเสร็จ', icon: Banknote, activeCls: 'border-emerald-600 bg-emerald-50 text-emerald-800' },
+                    { code: 'QR_PAID', label: 'โอน/QR → ใบเสร็จ', icon: QrCode, activeCls: 'border-blue-600 bg-blue-50 text-blue-800' }
                   ].map((opt) => {
                     const Icon = opt.icon;
                     const active = readingForm.action_type === opt.code;
@@ -1835,72 +1959,73 @@ const WaterBilling = () => {
                         key={opt.code}
                         type="button"
                         onClick={() => setReadingForm({ ...readingForm, action_type: opt.code })}
-                        className={`p-2.5 rounded-xl border-2 text-xs font-bold flex items-center gap-2 ${active ? opt.activeCls : 'border-slate-200 text-slate-600 bg-white'}`}
+                        className={`p-2 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 text-left leading-tight ${active ? opt.activeCls : 'border-slate-200 text-slate-600 bg-white'}`}
                       >
-                        <Icon size={16} /> {opt.label}
+                        <Icon size={14} className="shrink-0" /> <span>{opt.label}</span>
                       </button>
                     );
                   })}
                 </div>
-                {(readingForm.action_type === 'CASH' || readingForm.action_type === 'QR_PAID') && (
-                  <div className="mt-2 text-[11px] bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg p-2 font-semibold">
-                    *เมื่อบันทึกแบบรับชำระแล้ว ระบบจะออก <strong>ใบเสร็จรับเงิน</strong> และล็อกเอกสารห้ามลบ/ห้ามแก้ตัวเลขทันที
-                  </div>
-                )}
               </div>
 
               {readingForm.action_type === 'QR_PAID' && (
-                <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-center space-y-2">
+                <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-center space-y-1.5">
                   {modalQrUrl ? (
                     <>
-                      <div className="text-xs font-bold text-blue-800">สแกน QR พร้อมเพย์ ยอด ฿{calcCurrentTotal.toLocaleString()}</div>
-                      <img src={modalQrUrl} alt="PromptPay QR" className="mx-auto w-48 h-48 rounded-xl border bg-white p-2" />
-                      <div className="text-xs text-slate-600">{settings.bank_name} • {settings.account_name} ({settings.promptpay_id})</div>
+                      <div className="text-[11px] font-bold text-blue-800">สแกน QR พร้อมเพย์ ฿{calcCurrentTotal.toLocaleString()}</div>
+                      <img src={modalQrUrl} alt="PromptPay QR" className="mx-auto w-32 h-32 rounded-lg border bg-white p-1" />
                     </>
                   ) : (
-                    <div className="text-xs text-red-600 font-bold">กรุณาตั้งค่าหมายเลขพร้อมเพย์ที่ปุ่มตั้งค่าด้านบนก่อนครับ</div>
+                    <div className="text-[11px] text-red-600 font-bold">กรุณาตั้งค่าหมายเลขพร้อมเพย์ก่อนครับ</div>
                   )}
-                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700 cursor-pointer pt-1">
-                    <Camera size={14} /> แนบรูปสลิปการโอน (ถ้ามี)
+                  <label className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 cursor-pointer">
+                    <Camera size={13} /> แนบรูปสลิปการโอน (ถ้ามี)
                     <input type="file" accept="image/*" onChange={handleFileBase64('slip_url')} className="hidden" />
                   </label>
-                  {readingForm.slip_url && <img src={readingForm.slip_url} alt="Slip" className="mx-auto max-h-40 w-auto rounded-lg border" />}
+                  {readingForm.slip_url && <img src={readingForm.slip_url} alt="Slip" className="mx-auto max-h-28 w-auto rounded-lg border" />}
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">หมายเหตุเพิ่มเติม</label>
-                <input type="text" placeholder="เช่น ฝากใบแจ้งหนี้ไว้หน้าบ้าน" value={readingForm.note} onChange={(e) => setReadingForm({ ...readingForm, note: e.target.value })} className="w-full p-2.5 border rounded-lg text-sm" />
+                <input
+                  type="text"
+                  placeholder="หมายเหตุเพิ่มเติม (เช่น ฝากบิลไว้หน้าบ้าน)..."
+                  value={readingForm.note}
+                  onChange={(e) => setReadingForm({ ...readingForm, note: e.target.value })}
+                  className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
+                />
               </div>
             </div>
 
-            <div className="p-4 bg-slate-50 border-t flex gap-2 shrink-0">
-              <button type="button" onClick={() => setReadingTarget(null)} className="flex-1 py-2.5 rounded-xl border font-bold text-slate-600 text-sm">ยกเลิก</button>
+            <div className="p-2.5 bg-slate-50 border-t flex gap-1.5 shrink-0">
+              <button type="button" onClick={() => setReadingTarget(null)} className="px-4 py-2 rounded-xl border font-bold text-slate-600 text-xs">
+                ยกเลิก
+              </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className={`flex-1 py-2.5 rounded-xl text-white font-bold text-sm flex items-center justify-center gap-1.5 ${
+                className={`flex-1 py-2 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-1 ${
                   readingForm.action_type === 'CASH' || readingForm.action_type === 'QR_PAID'
                     ? 'bg-emerald-600 hover:bg-emerald-700'
                     : 'bg-blue-600 hover:bg-blue-700'
                 }`}
               >
-                <Save size={16} />
+                <Save size={14} />
                 {submitting
                   ? 'กำลังบันทึก...'
                   : readingForm.action_type === 'CASH' || readingForm.action_type === 'QR_PAID'
-                  ? 'รับชำระและออกใบเสร็จรับเงิน'
-                  : 'บันทึกและออกใบแจ้งหนี้'}
+                  ? 'รับชำระ & ออกใบเสร็จ'
+                  : 'บันทึก & ออกใบแจ้งหนี้'}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Modal 3: เอกสารทางการ (ใบแจ้งหนี้มีภาพมิเตอร์+QR / ใบเสร็จรับเงินสะอาดไม่มีภาพ) */}
+     {/* Modal 3: เอกสารทางการ (ใบแจ้งหนี้มีภาพมิเตอร์+QR / ใบเสร็จรับเงินสะอาดไม่มีภาพ) */}
       {docModalItem && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-3 sm:p-4 z-[9999]">
-          <div className="bg-white rounded-2xl w-full max-w-md max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+        <div className="fixed inset-0 bg-black/75 flex items-center justify-center p-2.5 z-[9999]">
+          <div className="bg-white rounded-2xl w-full max-w-[330px] max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
             <div className={`p-3.5 text-white flex justify-between items-center shrink-0 no-print ${modalIsReceipt ? 'bg-gradient-to-r from-emerald-800 to-teal-900' : 'bg-gradient-to-r from-slate-900 to-blue-950'}`}>
               <span className="font-bold text-sm flex items-center gap-2">
                 {modalIsReceipt ? <Receipt size={17} /> : <FileText size={17} />}
@@ -2151,54 +2276,63 @@ const WaterBilling = () => {
         </div>
       )}
 
-      {/* Modal 4: ยกเลิกเอกสารพร้อมเหตุผล (Void) */}
+          {/* Modal 4: ยกเลิกเอกสารพร้อมเหตุผล (Void) */}
       {voidTarget && (
-        <div className="fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-[10000]">
-          <form onSubmit={handleSubmitVoid} className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
-            <div className="bg-red-600 p-4 text-white flex justify-between items-center">
-              <h2 className="font-bold text-base flex items-center gap-2"><Ban size={18} /> ยกเลิกเอกสาร (Void) แทนการลบ</h2>
-              <button type="button" onClick={() => setVoidTarget(null)}><X size={20} /></button>
+        <div className="fixed inset-0 bg-black/75 flex items-center justify-center p-2.5 z-[10000]">
+          <form onSubmit={handleSubmitVoid} className="bg-white rounded-2xl w-full max-w-[310px] max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="bg-red-600 px-3.5 py-2.5 text-white flex justify-between items-center shrink-0">
+              <h2 className="font-bold text-xs flex items-center gap-1.5">
+                <Ban size={15} /> ยกเลิกเอกสาร (Void) แทนการลบ
+              </h2>
+              <button type="button" onClick={() => setVoidTarget(null)} className="p-1 hover:bg-white/15 rounded-lg">
+                <X size={16} />
+              </button>
             </div>
-            <div className="p-5 space-y-3.5 text-xs">
-              <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-red-900 space-y-1">
+            <div className="p-3 overflow-y-auto space-y-2.5 text-xs">
+              <div className="bg-red-50 border border-red-200 rounded-xl p-2.5 text-red-900 space-y-0.5">
                 <div className="font-bold">เอกสาร: {voidTarget.receipt_no || voidTarget.bill_no}</div>
-                <div>บ้านเลขที่ {voidTarget.house_no} • {voidTarget.full_name} • ยอด ฿{Number(voidTarget.total_amount || 0).toLocaleString()}</div>
-                <div className="text-[11px] text-red-700 pt-1">
-                  *ระบบจะไม่ลบข้อมูลออกจากฐานข้อมูล แต่จะประทับสถานะ <strong>VOIDED</strong> เก็บเป็นหลักฐานทางบัญชีถาวร จากนั้นสามารถจดออกใบแจ้งหนี้ใหม่ในรอบเดือนนี้ได้
+                <div className="text-[11px]">
+                  บ้าน {voidTarget.house_no} • {voidTarget.full_name} • ฿{Number(voidTarget.total_amount || 0).toLocaleString()}
+                </div>
+                <div className="text-[10px] text-red-700 pt-1 leading-snug">
+                  *ระบบจะประทับสถานะ <strong>VOIDED</strong> เป็นหลักฐานทางบัญชีถาวร ไม่ลบออกจากฐานข้อมูล
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">เหตุผลในการยกเลิกเอกสาร *</label>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">เหตุผลในการยกเลิกเอกสาร *</label>
                 <textarea
-                  rows="3"
+                  rows="2"
                   required
-                  placeholder="เช่น จดเลขมิเตอร์ผิดจาก 2450 เป็น 2540 / ออกใบเสร็จผิดบ้าน..."
+                  placeholder="เช่น จดเลขมิเตอร์ผิดจาก 2450 เป็น 2540..."
                   value={voidReason}
                   onChange={(e) => setVoidReason(e.target.value)}
-                  className="w-full p-2.5 border border-slate-300 rounded-lg text-sm resize-none"
+                  className="w-full p-2 border border-slate-300 rounded-lg text-xs resize-none"
                 />
               </div>
 
               {!isSuperAdmin && (voidTarget.bill_payment_status === 'PAID' || voidTarget.receipt_no) && (
-                <div className="bg-slate-50 p-3 rounded-xl border border-slate-300">
-                  <label className="block font-bold text-slate-900 mb-1 flex items-center gap-1.5">
-                    <Lock size={14} className="text-red-600" /> กรอกรหัส PIN อนุมัติของผู้ใหญ่บ้าน *
+                <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-300 space-y-1.5">
+                  <label className="block text-[11px] font-bold text-slate-900 flex items-center gap-1">
+                    <Lock size={12} className="text-red-600" /> กดรหัส PIN อนุมัติของผู้ใหญ่บ้าน *
                   </label>
-                  <input
-                    type="password"
-                    required
-                    placeholder="กรอกรหัส PIN ยืนยันการยกเลิกใบเสร็จ..."
-                    value={voidPin}
-                    onChange={(e) => setVoidPin(e.target.value)}
-                    className="w-full p-2.5 border border-slate-300 rounded-lg text-sm font-mono bg-white"
-                  />
+                  <div className="max-w-[245px] mx-auto">
+                    <CompactNumPad
+                      value={voidPin}
+                      onChange={setVoidPin}
+                      maxLength={6}
+                      mask={true}
+                      disabled={voidSubmitting}
+                    />
+                  </div>
                 </div>
               )}
             </div>
-            <div className="p-4 bg-slate-50 border-t flex gap-2">
-              <button type="button" onClick={() => setVoidTarget(null)} className="flex-1 py-2.5 rounded-xl border font-bold text-slate-600 text-sm">ยกเลิก</button>
-              <button type="submit" disabled={voidSubmitting} className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm">
+            <div className="p-2.5 bg-slate-50 border-t flex gap-1.5 shrink-0">
+              <button type="button" onClick={() => setVoidTarget(null)} className="px-4 py-2 rounded-xl border font-bold text-slate-600 text-xs">
+                ปิด
+              </button>
+              <button type="submit" disabled={voidSubmitting} className="flex-1 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs">
                 {voidSubmitting ? 'กำลังบันทึก...' : 'ยืนยันยกเลิกเอกสาร'}
               </button>
             </div>
