@@ -24,6 +24,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 
+import CompactNumPad from "../CompactNumPad";
+
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
 function calcDistanceKm(lat1, lng1, lat2, lng2) {
@@ -868,63 +870,60 @@ export default function ShopCheckoutModal({
       </div>
 
       {/* Modal ยืนยันรหัส PIN 6 หลักก่อนตัดเงิน */}
-      {showPinModal && (
-        <div className="fixed inset-0 z-[160] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+     {showPinModal && (
+        <div className="fixed inset-0 z-[160] bg-black/70 backdrop-blur-xs flex items-center justify-center p-3">
           <form
             onSubmit={handleSubmitOrderWithPin}
-            className="bg-white rounded-3xl max-w-xs w-full p-5 space-y-4 shadow-2xl"
+            className="bg-white rounded-2xl max-w-[265px] w-full p-3.5 space-y-2.5 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <div className="font-black text-slate-900 text-sm flex items-center gap-1.5">
-                <Lock size={16} className="text-emerald-600" /> ยืนยันรหัส PIN 6 หลัก
+              <div className="font-black text-slate-900 text-xs flex items-center gap-1">
+                <Lock size={14} className="text-emerald-600" /> ยืนยันรหัส PIN 6 หลัก
               </div>
               <button
                 type="button"
                 onClick={() => setShowPinModal(false)}
                 className="p-1 rounded-full hover:bg-slate-100 text-slate-400"
               >
-                <X size={18} />
+                <X size={15} />
               </button>
             </div>
 
-            <div className="text-center space-y-1">
-              <div className="text-xs text-slate-500">ยอดพักเงินกลาง Escrow</div>
-              <div className="font-black text-2xl text-rose-600">
+            <div className="text-center bg-rose-50/70 rounded-xl py-1.5 px-2 border border-rose-100">
+              <div className="text-[10px] text-slate-500">ยอดพักเงินกลาง Escrow</div>
+              <div className="font-black text-lg text-rose-600 leading-tight">
                 ฿{grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
               </div>
             </div>
 
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
+            <CompactNumPad
               value={pinInput}
-              onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
-              placeholder="••••••"
-              autoFocus
-              className="w-full text-center tracking-[0.6em] font-black text-2xl py-3 rounded-2xl border-2 border-slate-300 focus:border-emerald-500 focus:outline-none"
+              onChange={(val) => setPinInput(val)}
+              maxLength={6}
+              mask={true}
+              disabled={submitting}
             />
 
             {pinError && (
-              <div className="text-center text-xs font-bold text-rose-600">
+              <div className="text-center text-[11px] font-bold text-rose-600">
                 {pinError}
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
               <button
                 type="button"
                 onClick={() => setShowPinModal(false)}
-                className="py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs"
+                className="py-2 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs"
               >
                 ยกเลิก
               </button>
               <button
                 type="submit"
                 disabled={submitting || pinInput.length < 6}
-                className="py-2.5 rounded-xl bg-emerald-600 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                className="py-2 rounded-xl bg-emerald-600 text-white font-extrabold text-xs flex items-center justify-center gap-1 disabled:opacity-50"
               >
-                {submitting && <Loader2 size={14} className="animate-spin" />}
+                {submitting && <Loader2 size={13} className="animate-spin" />}
                 ยืนยันชำระเงิน
               </button>
             </div>
