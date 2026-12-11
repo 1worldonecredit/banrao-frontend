@@ -27,6 +27,7 @@ import TopNavbar from "../components/TopNavbar";
 import BottomNavbar from "../components/BottomNavbar";
 import ShipperPaymentStepCard from "../components/shipper/ShipperPaymentStepCard";
 import useSmartShipperState from "../hooks/useSmartShipperState";
+import CompactNumPad from "../components/CompactNumPad";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 const DRAFT_STORAGE_KEY = "banrao_shipper_register_draft_v1";
@@ -84,11 +85,22 @@ const DEFAULT_MASTER_OPTS = {
   ],
 };
 
+function parseLocalThaiDate(dateStr) {
+  if (!dateStr) return null;
+  const s = String(dateStr).trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [y, m, d] = s.split("-").map(Number);
+    return new Date(y, m - 1, d, 12, 0, 0);
+  }
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Date(d.toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+}
+
 function calcVehicleAge(regDateStr) {
-  if (!regDateStr) return null;
-  const reg = new Date(regDateStr);
-  if (Number.isNaN(reg.getTime())) return null;
-  const now = new Date();
+  const reg = parseLocalThaiDate(regDateStr);
+  if (!reg) return null;
+  const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
   let years = now.getFullYear() - reg.getFullYear();
   let months = now.getMonth() - reg.getMonth();
   if (now.getDate() < reg.getDate()) months -= 1;
@@ -106,10 +118,11 @@ function calcVehicleAge(regDateStr) {
 }
 
 function calcExpiryPreview(dateStr, label) {
-  if (!dateStr || dateStr === LIFETIME_LICENSE_DATE) return null;
-  const target = new Date(dateStr);
-  if (Number.isNaN(target.getTime())) return null;
-  const today = new Date();
+  if (!dateStr || String(dateStr).slice(0, 10) === LIFETIME_LICENSE_DATE) return null;
+  const target = parseLocalThaiDate(dateStr);
+  if (!target) return null;
+  target.setHours(0, 0, 0, 0);
+  const today = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
   today.setHours(0, 0, 0, 0);
   const diffDays = Math.floor((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
   const thaiDate = target.toLocaleDateString("th-TH", {
@@ -191,6 +204,11 @@ export default function ShipperRegisterPage() {
   const [uploadingField, setUploadingField] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [hasSpokenInitial, setHasSpokenInitial] = useState(false);
+  const [activeNumPadField, setActiveNumPadField] = useState(null); // 'phone' | 'referrer' | 'base_lat' | 'base_lng' | null
+
+  useEffect(() => {
+    setActiveNumPadField(null);
+  }, [step]);
 
   const [form, setForm] = useState(() => ({
     ...(validDraft?.form || {}),
@@ -605,7 +623,7 @@ export default function ShipperRegisterPage() {
       return alert("กรุณาปักหมุดพิกัดรถในขั้นตอนที่ 5 ก่อนส่งคำขอครับ");
     }
     const regYearBE = form.vehicle_reg_date
-      ? new Date(form.vehicle_reg_date).getFullYear() + 543
+      ? Number(String(form.vehicle_reg_date).slice(0, 4)) + 543
       : new Date().getFullYear() + 543;
 
     setSubmitting(true);
@@ -663,10 +681,7 @@ export default function ShipperRegisterPage() {
       <div className="sticky top-0 z-40 w-full">
         <TopNavbar userData={userData} />
       </div>
-      <div
-        className="flex-1 w-full"
-        style={{ paddingTop: "136px", paddingBottom: "148px" }}
-      >
+      <div className="flex-1 w-full pt-[84px] pb-[100px]">
         {content}
       </div>
       <div className="fixed bottom-0 left-0 right-0 z-40 w-full">
@@ -874,7 +889,7 @@ export default function ShipperRegisterPage() {
           </div>
           {failedChecklist.map(([k, v]) => (
             <div key={k} className="text-xs text-rose-800 pl-2">
-              • <strong>{k}</strong>: {v.note || "ไม่ผ่านการตรวจสอบ กรุณาอัปโหลดใหม่"}
+              - <strong>{k}</strong>: {v.note || "ไม่ผ่านการตรวจสอบ กรุณาอัปโหลดใหม่"}
             </div>
           ))}
           {shipper.admin_review_note && (
@@ -922,7 +937,7 @@ export default function ShipperRegisterPage() {
                 className="w-full mt-1 rounded-xl border border-slate-300 bg-slate-100 text-slate-700 px-3 py-2.5 text-sm font-black tracking-wider cursor-not-allowed select-none"
               />
               <p className="text-[11px] text-emerald-700 font-bold mt-1">
-                * ระบบดึงเลขบัตรประชาชนจากบัญชีที่คุณเข้าสู่ระบบโดยอัตโนมัติ เพื่อความปลอดภัยในการเชื่อมกระเป๋าเงิน Wallet
+                - ระบบดึงเลขบัตรประชาชนจากบัญชีที่คุณเข้าสู่ระบบโดยอัตโนมัติ เพื่อความปลอดภัยในการเชื่อมกระเป๋าเงิน Wallet
               </p>
             </div>
 
@@ -935,21 +950,41 @@ export default function ShipperRegisterPage() {
                   className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
                 />
               </div>
+
               <div>
-                <label className="font-bold text-slate-600">เบอร์โทรศัพท์ *</label>
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  placeholder="08xxxxxxxx (ตัวเลข 10 หลัก)"
-                  value={form.phone}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, "").slice(0, 10) }))
-                  }
-                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2 font-bold"
-                />
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-slate-600">เบอร์โทรศัพท์ *</label>
+                  <button
+                    type="button"
+                    onClick={() => setActiveNumPadField((v) => (v === "phone" ? null : "phone"))}
+                    className="text-[11px] font-extrabold text-emerald-700 underline"
+                  >
+                    {activeNumPadField === "phone" ? "ซ่อนแป้นตัวเลข" : "กดแป้นตัวเลข"}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveNumPadField((v) => (v === "phone" ? null : "phone"))}
+                  className="w-full mt-1 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-left font-bold flex items-center justify-between"
+                >
+                  <span className={form.phone ? "text-slate-900 font-mono text-sm" : "text-slate-400"}>
+                    {form.phone || "แตะเพื่อกดเบอร์โทร 10 หลัก"}
+                  </span>
+                  <span className="text-[10px] text-slate-400">{(form.phone || "").length}/10</span>
+                </button>
+                {activeNumPadField === "phone" && (
+                  <div className="mt-2 max-w-[250px] mx-auto">
+                    <CompactNumPad
+                      value={form.phone}
+                      onChange={(val) => setForm((f) => ({ ...f, phone: val }))}
+                      maxLength={10}
+                      mask={false}
+                    />
+                  </div>
+                )}
               </div>
             </div>
+
             {form.avatar_url && (
               <div className="flex items-center gap-3 bg-slate-50 p-2.5 rounded-xl border">
                 <img src={form.avatar_url} alt="profile" className="w-12 h-12 rounded-full object-cover" />
@@ -957,31 +992,50 @@ export default function ShipperRegisterPage() {
               </div>
             )}
 
-            <div className="bg-sky-50/70 p-4 rounded-2xl border border-sky-200 mt-2 space-y-2">
-              <label className="font-extrabold text-sky-900 text-xs flex items-center gap-1.5">
-                <Users size={15} className="text-sky-600" /> ผู้แนะนำการสมัคร Shipper (ถ้ามี — เพื่อรับสิทธิ์แชร์รายได้ระบบ)
-              </label>
-              <input
-                type="tel"
-                inputMode="numeric"
-                maxLength={10}
-                readOnly={isReferrerLocked}
-                disabled={isReferrerLocked}
-                placeholder="08xxxxxxxx (กรอกเฉพาะตัวเลข 10 หลัก)"
-                value={referrerPhone}
-                onChange={(e) => {
-                  if (isReferrerLocked) return;
-                  setReferrerPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
-                }}
-                onKeyDown={(e) => {
-                  if (isReferrerLocked) e.preventDefault();
-                }}
-                className={`w-full rounded-xl border border-sky-300 px-3 py-2 text-xs font-bold ${
-                  isReferrerLocked
-                    ? "bg-slate-200 text-slate-700 cursor-not-allowed select-none"
-                    : "bg-white"
-                }`}
-              />
+            <div className="bg-sky-50/70 p-3.5 rounded-2xl border border-sky-200 mt-2 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-extrabold text-sky-900 text-xs flex items-center gap-1.5">
+                  <Users size={15} className="text-sky-600 shrink-0" /> ผู้แนะนำการสมัคร (ถ้ามี)
+                </label>
+                {!isReferrerLocked && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveNumPadField((v) => (v === "referrer" ? null : "referrer"))}
+                    className="text-[11px] font-extrabold text-sky-700 underline shrink-0"
+                  >
+                    {activeNumPadField === "referrer" ? "ซ่อนแป้น" : "กดแป้นตัวเลข"}
+                  </button>
+                )}
+              </div>
+
+              {isReferrerLocked ? (
+                <div className="w-full rounded-xl border border-sky-300 px-3 py-2 text-xs font-bold font-mono bg-slate-200 text-slate-700 select-none">
+                  {referrerPhone}
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveNumPadField((v) => (v === "referrer" ? null : "referrer"))}
+                    className="w-full rounded-xl border border-sky-300 bg-white px-3 py-2 text-left text-xs font-bold flex items-center justify-between"
+                  >
+                    <span className={referrerPhone ? "text-slate-900 font-mono text-sm" : "text-slate-400"}>
+                      {referrerPhone || "แตะกดเบอร์ผู้แนะนำ 10 หลัก (ไม่บังคับ)"}
+                    </span>
+                    <span className="text-[10px] text-slate-400">{referrerPhone.length}/10</span>
+                  </button>
+                  {activeNumPadField === "referrer" && (
+                    <div className="mt-2 max-w-[250px] mx-auto">
+                      <CompactNumPad
+                        value={referrerPhone}
+                        onChange={(val) => setReferrerPhone(val)}
+                        maxLength={10}
+                        mask={false}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
               {isReferrerLocked && (
                 <p className="text-[11px] text-emerald-700 font-bold">
                   ฝังเบอร์ผู้แนะนำจากลิงก์เชิญแล้ว (ล็อกอัตโนมัติ แก้ไขไม่ได้)
@@ -1337,26 +1391,56 @@ export default function ShipperRegisterPage() {
                 <Layers size={14} /> {mapType === "m" ? "สลับเป็นดาวเทียม" : "สลับเป็นแผนที่ถนน"}
               </button>
             </div>
+
             <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="font-bold text-slate-600">ละติจูด (Lat) *</label>
-                <input
-                  value={form.base_lat}
-                  onChange={(e) => setForm((f) => ({ ...f, base_lat: e.target.value }))}
-                  placeholder="เช่น 16.418900"
-                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="font-bold text-slate-600">ลองจิจูด (Lng) *</label>
-                <input
-                  value={form.base_lng}
-                  onChange={(e) => setForm((f) => ({ ...f, base_lng: e.target.value }))}
-                  placeholder="เช่น 101.158800"
-                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2"
-                />
-              </div>
+              <button
+                type="button"
+                onClick={() => setActiveNumPadField((v) => (v === "base_lat" ? null : "base_lat"))}
+                className={`p-2 rounded-xl border text-left ${
+                  activeNumPadField === "base_lat" ? "bg-emerald-50 border-emerald-500" : "bg-slate-50 border-slate-300"
+                }`}
+              >
+                <div className="text-[10px] font-bold text-slate-600">ละติจูด (Lat) *</div>
+                <div className="text-xs font-black font-mono text-slate-900 mt-0.5 truncate">
+                  {form.base_lat || "แตะกดเลข..."}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveNumPadField((v) => (v === "base_lng" ? null : "base_lng"))}
+                className={`p-2 rounded-xl border text-left ${
+                  activeNumPadField === "base_lng" ? "bg-emerald-50 border-emerald-500" : "bg-slate-50 border-slate-300"
+                }`}
+              >
+                <div className="text-[10px] font-bold text-slate-600">ลองจิจูด (Lng) *</div>
+                <div className="text-xs font-black font-mono text-slate-900 mt-0.5 truncate">
+                  {form.base_lng || "แตะกดเลข..."}
+                </div>
+              </button>
             </div>
+
+            {(activeNumPadField === "base_lat" || activeNumPadField === "base_lng") && (
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 max-w-[250px] mx-auto">
+                <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
+                  <span>{activeNumPadField === "base_lat" ? "กรอกละติจูด (Lat)" : "กรอกลองจิจูด (Lng)"}</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveNumPadField(null)}
+                    className="text-emerald-700 underline text-[10px]"
+                  >
+                    เสร็จสิ้น
+                  </button>
+                </div>
+                <CompactNumPad
+                  allowDecimal={true}
+                  maxLength={12}
+                  value={String(form[activeNumPadField] || "")}
+                  onChange={(val) => setForm((f) => ({ ...f, [activeNumPadField]: val }))}
+                />
+              </div>
+            )}
+
             <div>
               <label className="font-bold text-slate-600">จุดสังเกต / พื้นที่วิ่งงานประจำ</label>
               <input
