@@ -57,22 +57,54 @@ export default function ShopDispatchRiderModal({
   const preferredRiders = riders.filter((r) => r.relation_type === "PREFERRED");
   const displayedRiders =
     filterMode === "PREFERRED" && preferredRiders.length > 0 ? preferredRiders : riders;
-
-  const handleDispatch = async (mode, targetAccountId = null) => {
+const handleDispatch = async (mode, targetAccountId = null) => {
     setSubmittingId(mode === "BOARD" ? "BOARD" : String(targetAccountId));
     try {
+      if (mode === "BOARD") {
+        // 1. เรียกเส้นเดิมของระบบเพื่อคำนวณระยะทางเป็นเมตร + ดึงข้อมูลร้านค้าครบถ้วนขึ้นกระดานกลาง
+        const boardRes = await fetch(`${API_BASE}/shipper/jobs/dispatch-from-order`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ order_id: order.order_id }),
+        });
+        const boardData = await boardRes.json();
+        if (!boardData.success) {
+          throw new Error(boardData.message || "ส่งงานขึ้นกระดานรับงานไม่สำเร็จ");
+        }
+
+        // 2. อัปเดตสถานะโหมดกระดานทั่วไปและรูปหลังแพ็คให้ตรงกัน
+        const syncRes = await fetch(`${API_BASE}/merchant/orders/${order.order_id}/dispatch`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            shop_id: shopId,
+            dispatch_mode: "BOARD",
+            target_shipper_account_id: null,
+            packed_photo_url: packedPhotoUrl,
+          }),
+        });
+        const syncData = await syncRes.json();
+
+        alert(syncData.message || boardData.message || "ส่งงานขึ้นกระดานรับงานเรียบร้อยแล้ว!");
+        onDispatched?.(syncData.job || boardData.job);
+        onClose?.();
+        return;
+      }
+
+      // กรณีเรียกตรงรถที่พึงพอใจ (PREFERRED_RIDER): ตรวจสถานะว่าง/ออนไลน์และล็อกสิทธิ์ 2 นาทีก่อนเสมอ
       const res = await fetch(`${API_BASE}/merchant/orders/${order.order_id}/dispatch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           shop_id: shopId,
-          dispatch_mode: mode,
+          dispatch_mode: "PREFERRED_RIDER",
           target_shipper_account_id: targetAccountId,
           packed_photo_url: packedPhotoUrl,
         }),
       });
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
+
       alert(data.message);
       onDispatched?.(data.job);
       onClose?.();
