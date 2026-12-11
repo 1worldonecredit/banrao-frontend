@@ -1692,59 +1692,141 @@ export default function Wallet() {
             </div>
 
             {/* ================= MODAL ตั้ง/เปลี่ยน PIN 6 หลัก ================= */}
+                {/* ================= MODAL ตั้ง/เปลี่ยน PIN 6 หลัก ================= */}
             {showPinModal && (
-                <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-                    <form onSubmit={handleSavePin} className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
+                <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-3">
+                    <form onSubmit={handleSavePin} className="bg-white rounded-2xl max-w-[265px] w-full p-3.5 space-y-2.5 shadow-2xl">
                         <div className="flex items-center justify-between">
-                            <div className="font-extrabold text-slate-900 flex items-center gap-2">
-                                <KeyRound size={18} className="text-amber-500" />
-                                {hasPin ? 'เปลี่ยนรหัส PIN 6 หลัก' : 'ตั้งรหัส PIN 6 หลัก'}
+                            <div className="font-extrabold text-xs text-slate-900 flex items-center gap-1.5">
+                                <KeyRound size={15} className="text-amber-500" />
+                                {hasPin
+                                    ? pinModalStep === 1
+                                        ? 'ขั้น 1/2: กรอก PIN เดิม'
+                                        : 'ขั้น 2/2: ตั้ง PIN ใหม่'
+                                    : 'ตั้งรหัส PIN 6 หลัก'}
                             </div>
-                            <button type="button" onClick={() => setShowPinModal(false)} className="p-1 text-slate-400 hover:text-slate-700">
-                                <X size={18} />
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setShowPinModal(false);
+                                    setOldPinInput('');
+                                    setNewPinInput('');
+                                    setPinModalStep(1);
+                                }}
+                                className="p-1 text-slate-400 hover:text-slate-700"
+                            >
+                                <X size={15} />
                             </button>
                         </div>
-                              {feedback?.type === 'error' && (
-                            <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">
+
+                        {feedback?.type === 'error' && (
+                            <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold">
                                 {feedback.text}
                             </div>
                         )}
-                        {hasPin && (
-                            <div>
-                                <label className="block text-xs font-bold text-slate-600 mb-1">รหัส PIN เดิม (6 หลัก)</label>
-                                <input
-                                    type="password"
-                                    maxLength={6}
-                                    inputMode="numeric"
-                                    required
+
+                        {hasPin && pinModalStep === 1 ? (
+                            <>
+                                <CompactNumPad
                                     value={oldPinInput}
-                                    onChange={(e) => setOldPinInput(e.target.value.replace(/\D/g, ''))}
-                                    className="w-full p-2.5 rounded-xl border border-slate-300 text-center font-mono text-lg tracking-[0.5em]"
+                                    onChange={setOldPinInput}
+                                    maxLength={6}
+                                    mask={true}
                                 />
-                            </div>
+                                <button
+                                    type="button"
+                                    disabled={oldPinInput.length < 6}
+                                    onClick={() => setPinModalStep(2)}
+                                    className="w-full py-2 rounded-xl bg-slate-900 disabled:opacity-50 text-amber-300 text-xs font-extrabold"
+                                >
+                                    ถัดไป
+                                </button>
+                            </>
+                        ) : (
+                            <>
+                                <CompactNumPad
+                                    value={newPinInput}
+                                    onChange={setNewPinInput}
+                                    maxLength={6}
+                                    mask={true}
+                                    disabled={savingPin}
+                                />
+                                <div className="flex items-center gap-1.5">
+                                    {hasPin && (
+                                        <button
+                                            type="button"
+                                            disabled={savingPin}
+                                            onClick={() => setPinModalStep(1)}
+                                            className="px-2.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold"
+                                        >
+                                            ย้อนกลับ
+                                        </button>
+                                    )}
+                                    <button
+                                        type="submit"
+                                        disabled={savingPin || newPinInput.length < 6}
+                                        className="flex-1 py-2 rounded-xl bg-slate-900 disabled:opacity-50 text-amber-300 text-xs font-extrabold"
+                                    >
+                                        {savingPin ? 'กำลังบันทึก...' : 'บันทึกรหัส PIN'}
+                                    </button>
+                                </div>
+                            </>
                         )}
-
-                        <div>
-                            <label className="block text-xs font-bold text-slate-600 mb-1">รหัส PIN ใหม่ (ตัวเลข 6 หลัก)</label>
-                            <input
-                                type="password"
-                                maxLength={6}
-                                inputMode="numeric"
-                                required
-                                value={newPinInput}
-                                onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ''))}
-                                className="w-full p-2.5 rounded-xl border border-slate-300 text-center font-mono text-lg tracking-[0.5em]"
-                            />
-                        </div>
-
-                        <button
-                            type="submit"
-                            disabled={savingPin}
-                            className="w-full py-3 rounded-xl bg-slate-900 text-amber-300 text-sm font-extrabold"
-                        >
-                            {savingPin ? 'กำลังบันทึก...' : 'บันทึกรหัส PIN'}
-                        </button>
                     </form>
+                </div>
+            )}
+
+            {/* Modal ยืนยัน PIN อนุมัติรายการกลุ่ม */}
+            {voteModal && (
+                <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-3">
+                    <div className="bg-white rounded-2xl max-w-[265px] w-full p-3.5 space-y-2.5 shadow-2xl">
+                        <div className="flex items-center justify-between">
+                            <div className="text-xs font-extrabold text-slate-900">
+                                {voteModal.decision === 'APPROVE' ? 'ยืนยัน PIN อนุมัติรายการ' : 'ยืนยัน PIN ปฏิเสธรายการ'}
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setVoteModal(null)}
+                                className="p-1 text-slate-400 hover:text-slate-700"
+                            >
+                                <X size={15} />
+                            </button>
+                        </div>
+                        <div className="text-[11px] bg-slate-50 p-2 rounded-lg border border-slate-200 text-slate-700">
+                            <div className="font-bold truncate">{voteModal.toWalletName}</div>
+                            <div className="font-black text-emerald-700">
+                                ฿{Number(voteModal.amount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                            </div>
+                        </div>
+                        <CompactNumPad
+                            value={votePinMap[voteModal.requestId] || ''}
+                            onChange={(val) =>
+                                setVotePinMap((prev) => ({ ...prev, [voteModal.requestId]: val }))
+                            }
+                            maxLength={6}
+                            mask={true}
+                            disabled={votingId === voteModal.requestId}
+                        />
+                        <button
+                            type="button"
+                            disabled={
+                                votingId === voteModal.requestId ||
+                                (votePinMap[voteModal.requestId] || '').length < 6
+                            }
+                            onClick={() =>
+                                handleVote(
+                                    voteModal.requestId,
+                                    voteModal.decision,
+                                    votePinMap[voteModal.requestId] || ''
+                                )
+                            }
+                            className={`w-full py-2 rounded-xl text-white text-xs font-extrabold disabled:opacity-50 ${
+                                voteModal.decision === 'APPROVE' ? 'bg-emerald-600' : 'bg-rose-600'
+                            }`}
+                        >
+                            {votingId === voteModal.requestId ? 'กำลังบันทึก...' : 'ยืนยันรายการ'}
+                        </button>
+                    </div>
                 </div>
             )}
 
@@ -1829,64 +1911,62 @@ export default function Wallet() {
                 </div>
             )}
 
-            {/* ================= MODAL คำขอเปิดบัญชีทางกฎหมาย (เด้งครั้งแรกครั้งเดียว) ================= */}
+          
+                {/* ================= MODAL คำขอเปิดบัญชีทางกฎหมาย (เด้งครั้งแรกครั้งเดียว) ================= */}
             {showOpeningModal && (
-                <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
-                    <form onSubmit={handleSubmitOpeningConsent} className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl my-auto">
-                        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                            <div className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
-                                <ShieldCheck size={20} className="text-emerald-600" />
-                                {openingDoc?.title_th || 'คำขอเปิดบัญชีกระเป๋าเงินอิเล็กทรอนิกส์'}
+                <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-2.5 overflow-y-auto">
+                    <form onSubmit={handleSubmitOpeningConsent} className="bg-white rounded-2xl max-w-[310px] w-full p-3.5 space-y-2.5 shadow-2xl my-auto">
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                            <div className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
+                                <ShieldCheck size={16} className="text-emerald-600 shrink-0" />
+                                <span className="truncate">{openingDoc?.title_th || 'คำขอเปิดบัญชีกระเป๋าเงิน'}</span>
                             </div>
                             <button type="button" onClick={() => setShowOpeningModal(false)} className="p-1 text-slate-400 hover:text-slate-700">
-                                <X size={18} />
+                                <X size={15} />
                             </button>
                         </div>
 
                         {feedback?.type === 'error' && (
-                            <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">
+                            <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold">
                                 {feedback.text}
                             </div>
                         )}
 
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 max-h-56 overflow-y-auto text-xs text-slate-700 whitespace-pre-line leading-relaxed">
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 max-h-32 overflow-y-auto text-[11px] text-slate-700 whitespace-pre-line leading-relaxed">
                             {openingDoc?.content_th || 'กำลังโหลดข้อตกลงทางกฎหมาย...'}
                         </div>
 
-                        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer">
+                        <label className="flex items-start gap-2 p-2 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer">
                             <input
                                 type="checkbox"
                                 checked={openingChecked}
                                 onChange={(e) => setOpeningChecked(e.target.checked)}
-                                className="mt-0.5 w-4 h-4 accent-emerald-600"
+                                className="mt-0.5 w-3.5 h-3.5 accent-emerald-600 shrink-0"
                             />
-                            <span className="text-xs font-bold text-emerald-950">
-                                ข้าพเจ้า ({payerName}) ได้อ่านและยอมรับข้อตกลงทั้งหมด และขอเปิดบัญชีด้วยความสมัครใจของตนเอง (อนุมัติอัตโนมัติโดยพนักงานดูแลลูกค้า แผนกการตลาด)
+                            <span className="text-[11px] font-bold text-emerald-950 leading-tight">
+                                ข้าพเจ้า ({payerName}) ยอมรับข้อตกลงและขอเปิดบัญชีด้วยความสมัครใจ
                             </span>
                         </label>
 
                         <div>
-                            <label className="block text-xs font-bold text-slate-600 mb-1">
-                                {hasPin ? 'กรอกรหัส PIN 6 หลักของคุณเพื่อยืนยันตัวตน *' : 'ตั้งรหัส PIN 6 หลักส่วนตัวเพื่อยืนยันการเปิดบัญชี *'}
-                            </label>
-                            <input
-                                type="password"
-                                maxLength={6}
-                                inputMode="numeric"
-                                required
+                            <div className="text-[11px] font-bold text-slate-600 mb-1 text-center">
+                                {hasPin ? 'กดรหัส PIN 6 หลักเพื่อยืนยันตัวตน *' : 'ตั้งรหัส PIN 6 หลักส่วนตัว *'}
+                            </div>
+                            <CompactNumPad
                                 value={openingPin}
-                                onChange={(e) => setOpeningPin(e.target.value.replace(/\D/g, ''))}
-                                placeholder="••••••"
-                                className="w-full p-3 rounded-xl border border-slate-300 text-center font-mono text-lg tracking-[0.5em]"
+                                onChange={setOpeningPin}
+                                maxLength={6}
+                                mask={true}
+                                disabled={submittingOpening}
                             />
                         </div>
 
                         <button
                             type="submit"
-                            disabled={submittingOpening || !openingChecked}
-                            className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold disabled:opacity-50"
+                            disabled={submittingOpening || !openingChecked || openingPin.length < 6}
+                            className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-50"
                         >
-                            {submittingOpening ? 'กำลังบันทึกและอนุมัติอัตโนมัติ...' : 'ยืนยันขอเปิดบัญชี (อนุมัติอัตโนมัติ)'}
+                            {submittingOpening ? 'กำลังบันทึก...' : 'ยืนยันขอเปิดบัญชี'}
                         </button>
                     </form>
                 </div>
