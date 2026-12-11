@@ -1862,7 +1862,8 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
         </div>
       )}
 
-      <div className="max-w-4xl mx-auto px-4 space-y-4">
+      <<div className="max-w-4xl mx-auto px-4 space-y-4">
+        {/* ส่วนหัวหน้ากระดาน */}
         <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white rounded-2xl p-4 shadow-lg flex items-center justify-between gap-2">
           <div>
             <h1 className="text-base font-black flex items-center gap-2">
@@ -1880,495 +1881,538 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                 <span>• ยกเลิกเดือนนี้ {shipper.monthly_cancel_count || 0}/3</span>
               </div>
             ) : (
-              <div className="text-[11px] text-amber-300 mt-0.5">ยังไม่ได้ลงทะเบียน Shipper</div>
+              <div className="text-[11px] text-amber-300 mt-0.5">
+                สำหรับผู้ให้บริการจัดส่งที่ลงทะเบียนและผ่านการอนุมัติแล้วเท่านั้น
+              </div>
             )}
           </div>
-          <button
-            type="button"
-            onClick={loadBoard}
-            className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"
-            title="รีเฟรชงานใหม่"
-          >
-            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-          </button>
-        </div>
-
-        <ShipperRiderHudBar
-          todayEarning={shipper?.today_earning || 0}
-          walletBalance={shipper?.wallet_balance ?? userData?.wallet_balance ?? 0}
-          isOnline={isOnline}
-          onToggleOnline={() => setIsOnline((v) => !v)}
-          maxCashFilter={maxCashFilter}
-          onChangeCashFilter={setMaxCashFilter}
-          radiusKm={adminAssignedRadiusKm}
-          openJobsCount={filteredOpenJobs.length}
-          hasOngoingJob={hasOngoingJob}
-          loading={loading}
-          onRefresh={loadBoard}
-        />
-
-        {hasOngoingJob && (
-          <div className="bg-amber-950 text-amber-100 border border-amber-500/60 rounded-2xl p-3.5 text-xs flex items-center justify-between gap-2 shadow">
-            <div className="flex items-center gap-2">
-              <ShieldAlert size={18} className="text-amber-400 shrink-0" />
-              <span>
-                <strong>ติดงานกำลังจัดส่ง ({activeJobs.length} งาน):</strong> ระบบล็อกปุ่มรับงานใหม่ชั่วคราว จนกว่าคุณจะส่งมอบงานปัจจุบันสำเร็จ
-              </span>
-            </div>
-          </div>
-        )}
-
-        {compliance.blockers?.length > 0 && (
-          <div className="bg-rose-50 border border-rose-300 rounded-2xl p-4 space-y-2">
-            <div className="text-xs font-black text-rose-700 flex items-center gap-1.5">
-              <ShieldAlert size={16} /> ไม่สามารถกดรับงานได้ในขณะนี้:
-            </div>
-            {compliance.blockers.map((b, i) => (
-              <div key={i} className="text-xs text-rose-800">
-                - {b}
-              </div>
-            ))}
+          {shipper && compliance.can_accept_jobs && (
             <button
               type="button"
-              onClick={() => navigate("/shipper-register")}
-              className="mt-1 px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-extrabold"
+              onClick={loadBoard}
+              className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"
+              title="รีเฟรชงานใหม่"
             >
-              ไปหน้าลงทะเบียน / ชำระค่าสมัคร / อัปเดตเอกสาร
+              <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
             </button>
-          </div>
-        )}
-
-        {compliance.warnings?.length > 0 && (
-          <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3 text-xs text-amber-900 space-y-1">
-            <div className="font-black flex items-center gap-1.5">
-              <AlertTriangle size={15} className="text-amber-600" /> แจ้งเตือนเอกสารใกล้หมดอายุ:
-            </div>
-            {compliance.warnings.map((w, i) => (
-              <div key={i}>• {w}</div>
-            ))}
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => setTab("BOARD")}
-            className={`py-2.5 rounded-xl text-xs font-extrabold ${
-              tab === "BOARD"
-                ? "bg-emerald-600 text-white shadow"
-                : "bg-white border text-slate-600"
-            }`}
-          >
-            กระดานรับงาน ({filteredOpenJobs.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("HISTORY")}
-            className={`py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
-              tab === "HISTORY"
-                ? "bg-emerald-600 text-white shadow"
-                : "bg-white border text-slate-600"
-            }`}
-          >
-            <History size={14} /> ประวัติรับงาน & คะแนน
-          </button>
+          )}
         </div>
 
-        {tab === "BOARD" ? (
+        {/* 1. กำลังโหลดข้อมูลสิทธิ์ */}
+        {loading && !shipper ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2 shadow-xs">
+            <Loader2 size={28} className="animate-spin text-emerald-600 mx-auto" />
+            <div className="text-xs font-bold text-slate-600">กำลังตรวจสอบสิทธิ์ผู้ให้บริการจัดส่ง...</div>
+          </div>
+        ) : !shipper || !compliance.can_accept_jobs || (compliance.blockers?.length || 0) > 0 ? (
+          /* 2. ยังไม่ได้ลงทะเบียน / รอตรวจเอกสาร / รอชำระค่าสมัคร -> ซ่อนกระดานงาน แผนที่ และรายได้ทั้งหมด */
+          <div className="bg-white border-2 border-rose-200 rounded-2xl p-6 text-center space-y-4 shadow-sm">
+            <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+              <ShieldAlert size={30} />
+            </div>
+
+            <div className="space-y-1">
+              <h2 className="text-base font-black text-slate-900">
+                {!shipper
+                  ? "บัญชีของคุณยังไม่ได้ลงทะเบียนเป็นผู้ให้บริการจัดส่ง (Shipper)"
+                  : "บัญชีของคุณยังไม่พร้อมเปิดใช้งานกระดานรับงาน"}
+              </h2>
+              <p className="text-xs text-slate-500">
+                สงวนสิทธิ์การเข้าถึงกระดานรับงาน แผนที่นำทาง และข้อมูลออเดอร์ เฉพาะผู้ให้บริการที่ลงทะเบียนและผ่านการอนุมัติแล้วเท่านั้น
+              </p>
+            </div>
+
+            {compliance.blockers?.length > 0 && (
+              <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 text-left space-y-1 max-w-md mx-auto">
+                <div className="text-xs font-black text-rose-700">เงื่อนไขที่ต้องดำเนินการ:</div>
+                {compliance.blockers.map((b, i) => (
+                  <div key={i} className="text-xs text-rose-800">
+                    • {b}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-1 flex flex-col sm:flex-row items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate("/shipper-register")}
+                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-md transition"
+              >
+                {!shipper
+                  ? "สมัครลงทะเบียนเป็นผู้ให้บริการจัดส่ง"
+                  : "ไปหน้าลงทะเบียน / ชำระค่าสมัคร / อัปเดตเอกสาร"}
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/")}
+                className="w-full sm:w-auto px-5 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
+              >
+                กลับหน้าหลัก
+              </button>
+            </div>
+          </div>
+        ) : (
+          /* 3. ลงทะเบียนและอนุมัติพร้อมรับงานแล้วเท่านั้น -> แสดงกระดานรับงาน แผนที่ และรายได้เต็มรูปแบบ */
           <>
-            {visibleCategories.length > 1 && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {visibleCategories.map((c) => {
-                  const Icon = c.icon;
+            <ShipperRiderHudBar
+              todayEarning={shipper?.today_earning || 0}
+              walletBalance={shipper?.wallet_balance ?? userData?.wallet_balance ?? 0}
+              isOnline={isOnline}
+              onToggleOnline={() => setIsOnline((v) => !v)}
+              maxCashFilter={maxCashFilter}
+              onChangeCashFilter={setMaxCashFilter}
+              radiusKm={adminAssignedRadiusKm}
+              openJobsCount={filteredOpenJobs.length}
+              hasOngoingJob={hasOngoingJob}
+              loading={loading}
+              onRefresh={loadBoard}
+            />
+
+            {hasOngoingJob && (
+              <div className="bg-amber-950 text-amber-100 border border-amber-500/60 rounded-2xl p-3.5 text-xs flex items-center justify-between gap-2 shadow">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert size={18} className="text-amber-400 shrink-0" />
+                  <span>
+                    <strong>ติดงานกำลังจัดส่ง ({activeJobs.length} งาน):</strong> ระบบล็อกปุ่มรับงานใหม่ชั่วคราว จนกว่าคุณจะส่งมอบงานปัจจุบันสำเร็จ
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {compliance.warnings?.length > 0 && (
+              <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3 text-xs text-amber-900 space-y-1">
+                <div className="font-black flex items-center gap-1.5">
+                  <AlertTriangle size={15} className="text-amber-600" /> แจ้งเตือนเอกสารใกล้หมดอายุ:
+                </div>
+                {compliance.warnings.map((w, i) => (
+                  <div key={i}>• {w}</div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTab("BOARD")}
+                className={`py-2.5 rounded-xl text-xs font-extrabold ${
+                  tab === "BOARD"
+                    ? "bg-emerald-600 text-white shadow"
+                    : "bg-white border text-slate-600"
+                }`}
+              >
+                กระดานรับงาน ({filteredOpenJobs.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("HISTORY")}
+                className={`py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
+                  tab === "HISTORY"
+                    ? "bg-emerald-600 text-white shadow"
+                    : "bg-white border text-slate-600"
+                }`}
+              >
+                <History size={14} /> ประวัติรับงาน & คะแนน
+              </button>
+            </div>
+
+            {tab === "BOARD" ? (
+              <>
+                {visibleCategories.length > 1 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {visibleCategories.map((c) => {
+                      const Icon = c.icon;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setCategory(c.id)}
+                          className={`p-2.5 rounded-xl border text-[11px] font-extrabold flex items-center justify-center gap-1.5 ${
+                            activeCategory === c.id
+                              ? "bg-slate-900 text-white border-slate-900 shadow"
+                              : "bg-white text-slate-600 border-slate-200"
+                          }`}
+                        >
+                          <Icon size={15} />
+                          {c.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {activeJobs.map((job) => {
+                  const qrExpanded = openQrJobId === String(job.job_id);
+                  const trackJob = activeOrderTrack?.job || {};
+                  const trackOrd = activeOrderTrack?.order || {};
+                  const buyerMode = trackJob.buyer_delivery_mode || job.buyer_delivery_mode;
+                  const buyerNote = trackJob.buyer_drop_note || job.buyer_drop_note;
+                  const buyerName =
+                    trackOrd.buyer_name || job.buyer_name || job.dropoff_name || "ลูกค้าผู้สั่ง";
+                  const buyerPhone = trackOrd.buyer_phone || job.buyer_phone || "";
+                  const buyerAvatar =
+                    trackOrd.buyer_avatar ||
+                    trackOrd.buyer_profile_image ||
+                    job.buyer_avatar ||
+                    "";
+
                   return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setCategory(c.id)}
-                      className={`p-2.5 rounded-xl border text-[11px] font-extrabold flex items-center justify-center gap-1.5 ${
-                        activeCategory === c.id
-                          ? "bg-slate-900 text-white border-slate-900 shadow"
-                          : "bg-white text-slate-600 border-slate-200"
-                      }`}
+                    <div
+                      key={job.job_id}
+                      className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-4 space-y-3 shadow"
                     >
-                      <Icon size={15} />
-                      {c.label}
-                    </button>
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <span className="text-xs font-black text-emerald-900">
+                          งานที่กำลังจัดส่ง #{job.job_no} ({job.status})
+                        </span>
+                        <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-amber-300 text-xs font-black tracking-widest">
+                          รหัสรับงาน: {job.pickup_verify_code}
+                        </span>
+                      </div>
+
+                      {/* การ์ดข้อมูลลูกค้าผู้สั่ง + วิธีรับสินค้า (รับเอง / ฝากวาง) */}
+                      <div className="rounded-xl bg-white border border-slate-200 p-3 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {buyerAvatar ? (
+                            <img
+                              src={buyerAvatar}
+                              alt={buyerName}
+                              className="w-11 h-11 rounded-full object-cover border-2 border-rose-400 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-11 h-11 rounded-full bg-rose-100 text-rose-700 font-black flex items-center justify-center shrink-0">
+                              <User size={18} />
+                            </div>
+                          )}
+                          <div className="min-w-0 text-xs">
+                            <div className="font-black text-slate-900 truncate">
+                              ลูกค้า: {buyerName}
+                            </div>
+                            <div className="text-[11px] text-slate-600 truncate">
+                              จุดส่ง: {job.dropoff_address || job.dropoff_name}
+                            </div>
+                            {buyerMode === "LEAVE_AT_DROP" ? (
+                              <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                                <Home size={11} /> ฝากวาง: {buyerNote || "ตามจุดที่ลูกค้าแจ้ง"}
+                              </div>
+                            ) : (
+                              <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                <Hand size={11} /> รับสินค้าด้วยตนเอง
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {buyerPhone && (
+                          <a
+                            href={`tel:${buyerPhone}`}
+                            className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold flex items-center gap-1 shrink-0"
+                          >
+                            <Phone size={13} /> โทร
+                          </a>
+                        )}
+                      </div>
+
+                      {extraSlots.shopQrComponent ? (
+                        extraSlots.shopQrComponent({ job, shipper })
+                      ) : (
+                        <ShopPickupQrPlugSlot
+                          job={job}
+                          shipper={shipper}
+                          isOpen={qrExpanded}
+                          onToggle={() =>
+                            setOpenQrJobId((prev) =>
+                              prev === String(job.job_id) ? "" : String(job.job_id)
+                            )
+                          }
+                        />
+                      )}
+
+                      <div className="rounded-xl bg-white border border-emerald-300 p-3 flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 text-xs text-slate-800">
+                          <ShieldCheck size={18} className="text-emerald-600 shrink-0" />
+                          <div>
+                            <div className="font-black text-emerald-900">
+                              ส่งโปรไฟล์ & ข้อมูลรถให้ร้าน {job.pickup_name} ตรวจสอบแล้ว
+                            </div>
+                            <div className="text-[11px] text-slate-600">
+                              เงินค้ำประกันสินค้า ฿
+                              {Number(job.item_collateral_amount || 0).toLocaleString()} ถูกกันไว้ในระบบ (คืนทันทีเมื่อส่งมอบสำเร็จ)
+                            </div>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                            job.shop_verified_shipper
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {job.shop_verified_shipper
+                            ? "ร้านค้า Checked ยืนยันตัวตนแล้ว"
+                            : "รอร้านค้า Checked หน้าร้าน"}
+                        </span>
+                      </div>
+
+                      <div className="text-xs space-y-1 text-slate-800">
+                        <div>
+                          <strong>จุดรับ:</strong> {job.pickup_name} ({job.pickup_address})
+                        </div>
+                        <div>
+                          <strong>จุดส่ง:</strong> {job.dropoff_name} ({job.dropoff_address})
+                        </div>
+                        <div className="text-emerald-800 font-bold">
+                          ระยะทาง: {(Number(job.distance_meters || 0) / 1000).toFixed(2)} กม. • รายได้ค่าส่งสุทธิ: ฿
+                          {Number(job.shipper_net_earning || 0).toLocaleString()}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {!job.shipper_pickup_photo_url ? (
+                          <label className="cursor-pointer py-2.5 px-3 rounded-xl bg-sky-600 text-white font-extrabold text-xs flex items-center justify-center gap-1.5">
+                            {uploadingKey === `pickup-${job.job_id}` ? (
+                              <Loader2 size={14} className="animate-spin" />
+                            ) : (
+                              <Camera size={14} />
+                            )}
+                            ถ่ายรูปรับสินค้าจากร้าน (ยืนยันการรับของ)
+                            <input
+                              type="file"
+                              accept="image/*"
+                              capture="environment"
+                              className="hidden"
+                              onChange={(e) => handleShipperPickupPhoto(job, e.target.files?.[0])}
+                            />
+                          </label>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openDeliveryDropoffModal(job)}
+                            className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-xs"
+                          >
+                            <KeyRound size={14} />
+                            ถึงจุดส่งแล้ว • ฝากวาง (PIN 6 หลัก + ถ่ายรูป)
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={busyJobId === job.job_id}
+                          onClick={() => handleCompleteJob(job)}
+                          className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1"
+                        >
+                          <CheckCircle2 size={14} /> ส่งมอบสำเร็จ (คืนเงินประกัน + รับค่าส่ง)
+                        </button>
+                      </div>
+
+                      {job.status === "ACCEPTED" && (
+                        <button
+                          type="button"
+                          disabled={busyJobId === job.job_id}
+                          onClick={() => handleCancelJob(job)}
+                          className="w-full py-2 rounded-xl bg-rose-100 text-rose-700 font-bold text-xs flex items-center justify-center gap-1"
+                        >
+                          <XCircle size={13} /> ยกเลิกงาน (มีผลต่อโควต้ายกเลิกรายเดือน)
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
-              </div>
-            )}
 
-            {activeJobs.map((job) => {
-              const qrExpanded = openQrJobId === String(job.job_id);
-              const trackJob = activeOrderTrack?.job || {};
-              const trackOrd = activeOrderTrack?.order || {};
-              const buyerMode = trackJob.buyer_delivery_mode || job.buyer_delivery_mode;
-              const buyerNote = trackJob.buyer_drop_note || job.buyer_drop_note;
-              const buyerName =
-                trackOrd.buyer_name || job.buyer_name || job.dropoff_name || "ลูกค้าผู้สั่ง";
-              const buyerPhone = trackOrd.buyer_phone || job.buyer_phone || "";
-              const buyerAvatar =
-                trackOrd.buyer_avatar ||
-                trackOrd.buyer_profile_image ||
-                job.buyer_avatar ||
-                "";
-
-              return (
-                <div
-                  key={job.job_id}
-                  className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-4 space-y-3 shadow"
-                >
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <span className="text-xs font-black text-emerald-900">
-                      งานที่กำลังจัดส่ง #{job.job_no} ({job.status})
-                    </span>
-                    <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-amber-300 text-xs font-black tracking-widest">
-                      รหัสรับงาน: {job.pickup_verify_code}
-                    </span>
-                  </div>
-
-                  {/* การ์ดข้อมูลลูกค้าผู้สั่ง + วิธีรับสินค้า (รับเอง / ฝากวาง) */}
-                  <div className="rounded-xl bg-white border border-slate-200 p-3 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {buyerAvatar ? (
-                        <img
-                          src={buyerAvatar}
-                          alt={buyerName}
-                          className="w-11 h-11 rounded-full object-cover border-2 border-rose-400 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-11 h-11 rounded-full bg-rose-100 text-rose-700 font-black flex items-center justify-center shrink-0">
-                          <User size={18} />
-                        </div>
-                      )}
-                      <div className="min-w-0 text-xs">
-                        <div className="font-black text-slate-900 truncate">
-                          ลูกค้า: {buyerName}
-                        </div>
-                        <div className="text-[11px] text-slate-600 truncate">
-                          จุดส่ง: {job.dropoff_address || job.dropoff_name}
-                        </div>
-                        {buyerMode === "LEAVE_AT_DROP" ? (
-                          <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">
-                            <Home size={11} /> ฝากวาง: {buyerNote || "ตามจุดที่ลูกค้าแจ้ง"}
-                          </div>
-                        ) : (
-                          <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                            <Hand size={11} /> รับสินค้าด้วยตนเอง
-                          </div>
-                        )}
-                      </div>
+                {/* รัศมีที่ Admin กำหนด + สลับมุมมองแผนที่ / รายการ */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-xs space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 text-xs font-black text-slate-800">
+                      <Navigation size={14} className="text-emerald-600 shrink-0" />
+                      <span>
+                        รัศมีรับงานพื้นที่ของคุณ:{" "}
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">
+                          ไม่เกิน {adminAssignedRadiusKm} กม.
+                        </span>
+                      </span>
                     </div>
 
-                    {buyerPhone && (
-                      <a
-                        href={`tel:${buyerPhone}`}
-                        className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold flex items-center gap-1 shrink-0"
-                      >
-                        <Phone size={13} /> โทร
-                      </a>
-                    )}
-                  </div>
-
-                  {extraSlots.shopQrComponent ? (
-                    extraSlots.shopQrComponent({ job, shipper })
-                  ) : (
-                    <ShopPickupQrPlugSlot
-                      job={job}
-                      shipper={shipper}
-                      isOpen={qrExpanded}
-                      onToggle={() =>
-                        setOpenQrJobId((prev) =>
-                          prev === String(job.job_id) ? "" : String(job.job_id)
-                        )
-                      }
-                    />
-                  )}
-
-                  <div className="rounded-xl bg-white border border-emerald-300 p-3 flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2 text-xs text-slate-800">
-                      <ShieldCheck size={18} className="text-emerald-600 shrink-0" />
-                      <div>
-                        <div className="font-black text-emerald-900">
-                          ส่งโปรไฟล์ & ข้อมูลรถให้ร้าน {job.pickup_name} ตรวจสอบแล้ว
-                        </div>
-                        <div className="text-[11px] text-slate-600">
-                          เงินค้ำประกันสินค้า ฿
-                          {Number(job.item_collateral_amount || 0).toLocaleString()} ถูกกันไว้ในระบบ (คืนทันทีเมื่อส่งมอบสำเร็จ)
-                        </div>
-                      </div>
-                    </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
-                        job.shop_verified_shipper
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
-                      {job.shop_verified_shipper
-                        ? "ร้านค้า Checked ยืนยันตัวตนแล้ว"
-                        : "รอร้านค้า Checked หน้าร้าน"}
-                    </span>
-                  </div>
-
-                  <div className="text-xs space-y-1 text-slate-800">
-                    <div>
-                      <strong>จุดรับ:</strong> {job.pickup_name} ({job.pickup_address})
-                    </div>
-                    <div>
-                      <strong>จุดส่ง:</strong> {job.dropoff_name} ({job.dropoff_address})
-                    </div>
-                    <div className="text-emerald-800 font-bold">
-                      ระยะทาง: {(Number(job.distance_meters || 0) / 1000).toFixed(2)} กม. • รายได้ค่าส่งสุทธิ: ฿
-                      {Number(job.shipper_net_earning || 0).toLocaleString()}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {!job.shipper_pickup_photo_url ? (
-                      <label className="cursor-pointer py-2.5 px-3 rounded-xl bg-sky-600 text-white font-extrabold text-xs flex items-center justify-center gap-1.5">
-                        {uploadingKey === `pickup-${job.job_id}` ? (
-                          <Loader2 size={14} className="animate-spin" />
-                        ) : (
-                          <Camera size={14} />
-                        )}
-                        ถ่ายรูปรับสินค้าจากร้าน (ยืนยันการรับของ)
-                        <input
-                          type="file"
-                          accept="image/*"
-                          capture="environment"
-                          className="hidden"
-                          onChange={(e) => handleShipperPickupPhoto(job, e.target.files?.[0])}
-                        />
-                      </label>
-                    ) : (
+                    <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
                       <button
                         type="button"
-                        onClick={() => openDeliveryDropoffModal(job)}
-                        className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-xs"
+                        onClick={() => setViewMode("MAP")}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 ${
+                          viewMode === "MAP" ? "bg-slate-900 text-white" : "text-slate-600"
+                        }`}
                       >
-                        <KeyRound size={14} />
-                        ถึงจุดส่งแล้ว • ฝากวาง (PIN 6 หลัก + ถ่ายรูป)
+                        <MapIcon size={12} /> แผนที่
                       </button>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={busyJobId === job.job_id}
-                      onClick={() => handleCompleteJob(job)}
-                      className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1"
-                    >
-                      <CheckCircle2 size={14} /> ส่งมอบสำเร็จ (คืนเงินประกัน + รับค่าส่ง)
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("LIST")}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 ${
+                          viewMode === "LIST" ? "bg-slate-900 text-white" : "text-slate-600"
+                        }`}
+                      >
+                        <ListIcon size={12} /> รายการ
+                      </button>
+                    </div>
                   </div>
 
-                  {job.status === "ACCEPTED" && (
-                    <button
-                      type="button"
-                      disabled={busyJobId === job.job_id}
-                      onClick={() => handleCancelJob(job)}
-                      className="w-full py-2 rounded-xl bg-rose-100 text-rose-700 font-bold text-xs flex items-center justify-center gap-1"
-                    >
-                      <XCircle size={13} /> ยกเลิกงาน (มีผลต่อโควต้ายกเลิกรายเดือน)
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-
-            {/* รัศมีที่ Admin กำหนด + สลับมุมมองแผนที่ / รายการ */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-xs space-y-2">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2 text-xs font-black text-slate-800">
-                  <Navigation size={14} className="text-emerald-600 shrink-0" />
-                  <span>
-                    รัศมีรับงานพื้นที่ของคุณ:{" "}
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">
-                      ไม่เกิน {adminAssignedRadiusKm} กม.
-                    </span>
-                  </span>
+                  <div className="text-[11px] text-slate-500">
+                    - รัศมีรับงานกำหนดโดยผู้ดูแลระบบตามความหนาแน่นของร้านค้าและจำนวนคนขับในพื้นที่ เพื่อรักษาคุณภาพและความสดใหม่ของอาหารและเครื่องดื่ม
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("MAP")}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 ${
-                      viewMode === "MAP" ? "bg-slate-900 text-white" : "text-slate-600"
-                    }`}
-                  >
-                    <MapIcon size={12} /> แผนที่
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("LIST")}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 ${
-                      viewMode === "LIST" ? "bg-slate-900 text-white" : "text-slate-600"
-                    }`}
-                  >
-                    <ListIcon size={12} /> รายการ
-                  </button>
-                </div>
-              </div>
-
-              <div className="text-[11px] text-slate-500">
-                - รัศมีรับงานกำหนดโดยผู้ดูแลระบบตามความหนาแน่นของร้านค้าและจำนวนคนขับในพื้นที่ เพื่อรักษาคุณภาพและความสดใหม่ของอาหารและเครื่องดื่ม
-              </div>
-            </div>
-
-            {viewMode === "MAP" && (
-              <InteractiveRouteMap
-                driverPos={effectiveDriverPos}
-                markers={mapMarkers}
-                selectedMarkerId={selectedMarkerId}
-                onSelectMarker={(m) => {
-                  setSelectedMarkerId(m.id);
-                  setNavTarget(m);
-                }}
-                navTarget={navTarget}
-                onStartNav={(m) => setNavTarget(m)}
-                onClearNav={() => setNavTarget(null)}
-                mapStyle={mapStyle}
-                onToggleMapStyle={() =>
-                  setMapStyle((s) => (s === "street" ? "satellite" : "street"))
-                }
-                radiusKm={adminAssignedRadiusKm}
-                jobsCount={filteredOpenJobs.length}
-                shopsCount={nearbyShops.length}
-                activeJob={activeJobs[0] || null}
-                activeOrderTrack={activeOrderTrack}
-                accountId={accountId}
-                onOpenDeliveryModal={() => openDeliveryDropoffModal(activeJobs[0])}
-                onJobUpdated={(updatedJob) => {
-                  if (!updatedJob) return;
-                  setActiveJobs((prev) =>
-                    prev.map((j) =>
-                      String(j.job_id) === String(updatedJob.job_id)
-                        ? { ...j, ...updatedJob }
-                        : j
-                    )
-                  );
-                }}
-              />
-            )}
-
-            {/* ร้านค้าใกล้ฉันในโซนรับงาน */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5 shadow-xs">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
-                  <Store size={15} className="text-emerald-600" />
-                  <span>
-                    ร้านค้าใกล้ฉันในรัศมี {adminAssignedRadiusKm} กม. ({nearbyShops.length} ร้าน)
-                  </span>
-                </div>
-                <span className="text-[11px] font-bold text-emerald-700">
-                  พิกัดที่ลงทะเบียน
-                </span>
-              </div>
-
-              {nearbyShops.length === 0 ? (
-                <div className="text-xs text-slate-400 py-2">
-                  ไม่พบร้านค้าที่อนุมัติแล้วในรัศมี {adminAssignedRadiusKm} กม.
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                  {nearbyShops.map((shop) => (
-                    <button
-                      key={shop.shop_id}
-                      type="button"
-                      onClick={() => handleFocusShopRoute(shop)}
-                      className="px-3 py-2 rounded-xl border border-slate-200 hover:border-emerald-400 bg-slate-50 text-left shrink-0 min-w-[180px]"
-                    >
-                      <div className="text-xs font-black text-slate-900 truncate">
-                        {shop.shop_name}
-                      </div>
-                      <div className="text-[10px] text-slate-600 mt-0.5">
-                        {shop.shop_type_name || "ร้านค้า"}
-                        {shop.distance_km != null ? ` • ห่าง ${shop.distance_km} กม.` : ""}
-                      </div>
-                      <div className="text-[10px] font-bold text-emerald-700 mt-0.5">
-                        คลิกดูเส้นทางบนแผนที่
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* รายการงานว่าง */}
-            <div className="space-y-3">
-              {filteredOpenJobs.length === 0 ? (
-                <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-400">
-                  ยังไม่มีงานใหม่ในรัศมี {adminAssignedRadiusKm} กม. ที่ผู้ดูแลระบบกำหนด ลองกดรีเฟรชด้านบน
-                </div>
-              ) : (
-                filteredOpenJobs.map((job) => (
-                  <ShipperOrderCard
-                    key={job.job_id}
-                    job={job}
-                    timeAgoText={formatMinutesAgo(job.created_at, nowTs)}
-                    disabledAccept={
-                      hasOngoingJob || !compliance.can_accept_jobs || busyJobId === job.job_id
+                {viewMode === "MAP" && (
+                  <InteractiveRouteMap
+                    driverPos={effectiveDriverPos}
+                    markers={mapMarkers}
+                    selectedMarkerId={selectedMarkerId}
+                    onSelectMarker={(m) => {
+                      setSelectedMarkerId(m.id);
+                      setNavTarget(m);
+                    }}
+                    navTarget={navTarget}
+                    onStartNav={(m) => setNavTarget(m)}
+                    onClearNav={() => setNavTarget(null)}
+                    mapStyle={mapStyle}
+                    onToggleMapStyle={() =>
+                      setMapStyle((s) => (s === "street" ? "satellite" : "street"))
                     }
-                    hasOngoingJob={hasOngoingJob}
-                    isBusy={busyJobId === job.job_id}
-                    onFocusRoute={handleFocusJobRoute}
-                    onAccept={handleAcceptJob}
-                    onSpeak={(j) =>
-                      speakFromSystem(
-                        "SHIPPER_NEW_JOB_ALERT",
-                        {
-                          shop_name: j.pickup_name || "",
-                          distance_km: j.routeKm,
-                          total_price:
-                            Number(j.item_collateral_amount || 0) +
-                            Number(j.shipper_net_earning || 0),
-                          net_earning: Number(j.shipper_net_earning || 0),
-                        },
-                        `งานจากร้าน ${j.pickup_name} ระยะทาง ${j.routeKm} กิโลเมตร รายได้ของคุณ ${Number(
-                          j.shipper_net_earning || 0
-                        )} บาทครับ`
-                      )
-                    }
+                    radiusKm={adminAssignedRadiusKm}
+                    jobsCount={filteredOpenJobs.length}
+                    shopsCount={nearbyShops.length}
+                    activeJob={activeJobs[0] || null}
+                    activeOrderTrack={activeOrderTrack}
+                    accountId={accountId}
+                    onOpenDeliveryModal={() => openDeliveryDropoffModal(activeJobs[0])}
+                    onJobUpdated={(updatedJob) => {
+                      if (!updatedJob) return;
+                      setActiveJobs((prev) =>
+                        prev.map((j) =>
+                          String(j.job_id) === String(updatedJob.job_id)
+                            ? { ...j, ...updatedJob }
+                            : j
+                        )
+                      );
+                    }}
                   />
-                ))
-              )}
-            </div>
-          </>
-        ) : (
-          <div className="space-y-2.5">
-            {history.length === 0 ? (
-              <div className="bg-white border rounded-2xl p-8 text-center text-xs text-slate-400">
-                ยังไม่มีประวัติการรับงาน
-              </div>
-            ) : (
-              history.map((h) => (
-                <div
-                  key={h.job_id}
-                  className="bg-white border border-slate-200 rounded-2xl p-3.5 text-xs space-y-1"
-                >
-                  <div className="flex justify-between font-black text-slate-900">
-                    <span>
-                      #{h.job_no} ({h.status})
-                    </span>
-                    <span className="text-emerald-700">
-                      +฿{Number(h.shipper_net_earning || 0).toLocaleString()}
+                )}
+
+                {/* ร้านค้าใกล้ฉันในโซนรับงาน */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5 shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
+                      <Store size={15} className="text-emerald-600" />
+                      <span>
+                        ร้านค้าใกล้ฉันในรัศมี {adminAssignedRadiusKm} กม. ({nearbyShops.length} ร้าน)
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-bold text-emerald-700">
+                      พิกัดที่ลงทะเบียน
                     </span>
                   </div>
-                  <div className="text-slate-600">
-                    {h.pickup_name} → {h.dropoff_name}
-                  </div>
-                  {h.rating && (
-                    <div className="text-amber-600 font-bold">
-                      คะแนนจากลูกค้า: {"⭐".repeat(h.rating)}{" "}
-                      {h.review_comment ? `• "${h.review_comment}"` : ""}
+
+                  {nearbyShops.length === 0 ? (
+                    <div className="text-xs text-slate-400 py-2">
+                      ไม่พบร้านค้าที่อนุมัติแล้วในรัศมี {adminAssignedRadiusKm} กม.
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      {nearbyShops.map((shop) => (
+                        <button
+                          key={shop.shop_id}
+                          type="button"
+                          onClick={() => handleFocusShopRoute(shop)}
+                          className="px-3 py-2 rounded-xl border border-slate-200 hover:border-emerald-400 bg-slate-50 text-left shrink-0 min-w-[180px]"
+                        >
+                          <div className="text-xs font-black text-slate-900 truncate">
+                            {shop.shop_name}
+                          </div>
+                          <div className="text-[10px] text-slate-600 mt-0.5">
+                            {shop.shop_type_name || "ร้านค้า"}
+                            {shop.distance_km != null ? ` • ห่าง ${shop.distance_km} กม.` : ""}
+                          </div>
+                          <div className="text-[10px] font-bold text-emerald-700 mt-0.5">
+                            คลิกดูเส้นทางบนแผนที่
+                          </div>
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
-              ))
+
+                {/* รายการงานว่าง */}
+                <div className="space-y-3">
+                  {filteredOpenJobs.length === 0 ? (
+                    <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-400">
+                      ยังไม่มีงานใหม่ในรัศมี {adminAssignedRadiusKm} กม. ที่ผู้ดูแลระบบกำหนด ลองกดรีเฟรชด้านบน
+                    </div>
+                  ) : (
+                    filteredOpenJobs.map((job) => (
+                      <ShipperOrderCard
+                        key={job.job_id}
+                        job={job}
+                        timeAgoText={formatMinutesAgo(job.created_at, nowTs)}
+                        disabledAccept={
+                          hasOngoingJob || !compliance.can_accept_jobs || busyJobId === job.job_id
+                        }
+                        hasOngoingJob={hasOngoingJob}
+                        isBusy={busyJobId === job.job_id}
+                        onFocusRoute={handleFocusJobRoute}
+                        onAccept={handleAcceptJob}
+                        onSpeak={(j) =>
+                          speakFromSystem(
+                            "SHIPPER_NEW_JOB_ALERT",
+                            {
+                              shop_name: j.pickup_name || "",
+                              distance_km: j.routeKm,
+                              total_price:
+                                Number(j.item_collateral_amount || 0) +
+                                Number(j.shipper_net_earning || 0),
+                              net_earning: Number(j.shipper_net_earning || 0),
+                            },
+                            `งานจากร้าน ${j.pickup_name} ระยะทาง ${j.routeKm} กิโลเมตร รายได้ของคุณ ${Number(
+                              j.shipper_net_earning || 0
+                            )} บาทครับ`
+                          )
+                        }
+                      />
+                    ))
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="space-y-2.5">
+                {history.length === 0 ? (
+                  <div className="bg-white border rounded-2xl p-8 text-center text-xs text-slate-400">
+                    ยังไม่มีประวัติการรับงาน
+                  </div>
+                ) : (
+                  history.map((h) => (
+                    <div
+                      key={h.job_id}
+                      className="bg-white border border-slate-200 rounded-2xl p-3.5 text-xs space-y-1"
+                    >
+                      <div className="flex justify-between font-black text-slate-900">
+                        <span>
+                          #{h.job_no} ({h.status})
+                        </span>
+                        <span className="text-emerald-700">
+                          +฿{Number(h.shipper_net_earning || 0).toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="text-slate-600">
+                        {h.pickup_name} → {h.dropoff_name}
+                      </div>
+                      {h.rating && (
+                        <div className="text-amber-600 font-bold">
+                          คะแนนจากลูกค้า: {"⭐".repeat(h.rating)}{" "}
+                          {h.review_comment ? `• "${h.review_comment}"` : ""}
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
             )}
-          </div>
+          </>
         )}
       </div>
 
