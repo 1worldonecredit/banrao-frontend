@@ -13,6 +13,7 @@ import {
   Maximize2,
   Minimize2,
   Layers,
+  Crosshair,
 } from "lucide-react";
 
 const API_BASE = `${import.meta.env.VITE_API_URL || "https://api.banrao.life"}/api`;
@@ -42,6 +43,8 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
   const tileLayerRef = useRef(null);
   const markersLayerRef = useRef(null);
   const pointsRef = useRef([]);
+  const hasFittedInitialRef = useRef(false);
+  const hasEditedPreferenceRef = useRef(false);
 
   const fetchTracking = async () => {
     if (!orderId) return;
@@ -50,11 +53,14 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
       const data = await res.json();
       if (data.success) {
         setTrackData(data);
-        if (data.job?.buyer_delivery_mode) {
-          setDeliveryMode(data.job.buyer_delivery_mode);
-        }
-        if (data.job?.buyer_drop_note && !dropNote) {
-          setDropNote(data.job.buyer_drop_note);
+        // อัปเดตวิธีรับสินค้าจากเซิร์ฟเวอร์เฉพาะตอนที่ผู้ใช้ยังไม่ได้กดแก้ไขเอง
+        if (!hasEditedPreferenceRef.current) {
+          if (data.job?.buyer_delivery_mode) {
+            setDeliveryMode(data.job.buyer_delivery_mode);
+          }
+          if (data.job?.buyer_drop_note !== undefined && data.job?.buyer_drop_note !== null) {
+            setDropNote(data.job.buyer_drop_note);
+          }
         }
       }
     } catch {
@@ -63,6 +69,8 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
   };
 
   useEffect(() => {
+    hasEditedPreferenceRef.current = false;
+    hasFittedInitialRef.current = false;
     fetchTracking();
     const iv = setInterval(fetchTracking, 5000);
     return () => clearInterval(iv);
@@ -80,33 +88,36 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
     };
   }, [orderId]);
 
-  // ตรวจจับการเปลี่ยนขนาดกล่องแผนที่จริง (ทั้งตอนเปิดครั้งแรกและตอนกดย่อ/ขยาย)
+  const recenterAndRedrawMap = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.invalidateSize({ animate: false, pan: false });
+    tileLayerRef.current?.redraw();
+    const pts = pointsRef.current;
+    if (pts.length > 1) {
+      map.fitBounds(pts, { padding: [26, 26], maxZoom: 16, animate: false });
+    } else if (pts.length === 1) {
+      map.setView(pts[0], 15, { animate: false });
+    }
+  };
+
+  // บังคับคำนวณขนาดและวาดแผ่นแผนที่ใหม่ทันทีเมื่อกดปุ่ม "ขยาย / ย่อแผนที่"
   useEffect(() => {
     const el = mapBoxRef.current;
     if (!el) return;
 
-    const refreshMapSize = () => {
-      const map = mapRef.current;
-      if (!map) return;
-      map.invalidateSize({ animate: false });
-      const pts = pointsRef.current;
-      if (pts.length > 1) {
-        map.fitBounds(pts, { padding: [24, 24], maxZoom: 16, animate: false });
-      } else if (pts.length === 1) {
-        map.setView(pts[0], 15, { animate: false });
-      }
-    };
-
     const observer = new ResizeObserver(() => {
-      refreshMapSize();
+      recenterAndRedrawMap();
     });
     observer.observe(el);
 
-    const t1 = setTimeout(refreshMapSize, 50);
-    const t2 = setTimeout(refreshMapSize, 250);
+    const raf = requestAnimationFrame(() => recenterAndRedrawMap());
+    const t1 = setTimeout(recenterAndRedrawMap, 80);
+    const t2 = setTimeout(recenterAndRedrawMap, 300);
 
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(raf);
       clearTimeout(t1);
       clearTimeout(t2);
     };
@@ -151,6 +162,10 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
 
     layer.addTo(map);
     tileLayerRef.current = layer;
+    setTimeout(() => {
+      mapRef.current?.invalidateSize({ animate: false });
+      layer.redraw();
+    }, 60);
   }, [mapLayerType, Boolean(trackData?.job)]);
 
   // นับถอยหลัง 5 นาทีให้ลูกค้ากดรับสินค้า (เวลาไทย Asia/Bangkok)
@@ -238,12 +253,16 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
     }
 
     pointsRef.current = pts;
-    mapRef.current.invalidateSize({ animate: false });
 
-    if (pts.length > 1) {
-      mapRef.current.fitBounds(pts, { padding: [24, 24], maxZoom: 16 });
-    } else if (pts.length === 1) {
-      mapRef.current.setView(pts[0], 15);
+    // จัดกรอบแผนที่อัตโนมัติเฉพาะตอนเปิดครั้งแรก ไม่แย่งซูมระหว่างกำลังดูแผนที่ขยาย
+    if (!hasFittedInitialRef.current && pts.length > 0) {
+      hasFittedInitialRef.current = true;
+      mapRef.current.invalidateSize({ animate: false });
+      if (pts.length > 1) {
+        mapRef.current.fitBounds(pts, { padding: [24, 24], maxZoom: 16 });
+      } else {
+        mapRef.current.setView(pts[0], 15);
+      }
     }
   }, [trackData]);
 
@@ -266,6 +285,7 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
       });
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
+      hasEditedPreferenceRef.current = false;
       alert(data.message);
       fetchTracking();
     } catch (err) {
@@ -338,6 +358,16 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
           <span className="truncate">{job.shipper_name || "ไรเดอร์บ้านเรา"} ({job.vehicle_plate || "-"})</span>
         </span>
         <div className="flex items-center gap-1 shrink-0">
+          {isMapExpanded && (
+            <button
+              type="button"
+              onClick={recenterAndRedrawMap}
+              title="จัดกึ่งกลางหมุดทั้งหมด"
+              className="px-1.5 py-0.5 rounded bg-white border border-slate-300 text-[10px] font-bold text-emerald-700 flex items-center gap-0.5"
+            >
+              <Crosshair size={10} />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMapLayerType((t) => (t === "m" ? "y" : "m"))}
@@ -357,12 +387,15 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
         </div>
       </div>
 
-      {/* แผนที่เรียลไทม์ขนาดกะทัดรัด */}
+      {/* แผนที่เรียลไทม์ (กำหนดความสูงชัดเจนด้วย inline style ป้องกันการไม่ขยายบนมือถือ) */}
       <div
         ref={mapBoxRef}
-        className={`w-full rounded-lg overflow-hidden border border-slate-300 bg-slate-200 z-0 ${
-          isMapExpanded ? "h-56" : "h-28"
-        }`}
+        style={{
+          height: isMapExpanded ? "260px" : "116px",
+          minHeight: isMapExpanded ? "260px" : "116px",
+          width: "100%",
+        }}
+        className="rounded-lg overflow-hidden border border-slate-300 bg-slate-200 z-0"
       />
 
       {/* รูปเซลฟี่ผู้ส่งคู่กับสินค้า */}
@@ -384,13 +417,16 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
         </div>
       )}
 
-      {/* ตัวเลือกวิธีรับสินค้าแบบกะทัดรัด */}
+      {/* ตัวเลือกวิธีรับสินค้าแบบกะทัดรัด (ล็อกสถานะขณะพิมพ์ ไม่เด้งปิด) */}
       {["ACCEPTED", "MERCHANT_HANDED_OVER", "PICKED_UP"].includes(job.status) && (
         <div className="p-2 rounded-lg bg-white border border-slate-200 space-y-1.5">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setDeliveryMode("HAND_TO_ME")}
+              onClick={() => {
+                hasEditedPreferenceRef.current = true;
+                setDeliveryMode("HAND_TO_ME");
+              }}
               className={`flex-1 py-1.5 px-2 rounded-lg border text-[11px] font-black flex items-center justify-center gap-1 ${
                 deliveryMode === "HAND_TO_ME"
                   ? "bg-emerald-600 text-white border-emerald-600"
@@ -401,7 +437,10 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
             </button>
             <button
               type="button"
-              onClick={() => setDeliveryMode("LEAVE_AT_DROP")}
+              onClick={() => {
+                hasEditedPreferenceRef.current = true;
+                setDeliveryMode("LEAVE_AT_DROP");
+              }}
               className={`flex-1 py-1.5 px-2 rounded-lg border text-[11px] font-black flex items-center justify-center gap-1 ${
                 deliveryMode === "LEAVE_AT_DROP"
                   ? "bg-amber-500 text-slate-950 border-amber-500"
@@ -414,9 +453,9 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
               type="button"
               disabled={submitting}
               onClick={handleSavePreference}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-black flex items-center gap-1 shrink-0"
+              className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[11px] font-black flex items-center gap-1 shrink-0"
             >
-              <Send size={11} /> แจ้ง
+              <Send size={11} /> {submitting ? "กำลังส่ง..." : "แจ้ง"}
             </button>
           </div>
 
@@ -424,10 +463,19 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
             <input
               type="text"
               value={dropNote}
-              onChange={(e) => setDropNote(e.target.value)}
+              onChange={(e) => {
+                hasEditedPreferenceRef.current = true;
+                setDropNote(e.target.value);
+              }}
               placeholder="ระบุจุดวาง เช่น โต๊ะหน้าบ้าน / ป้อมยาม..."
-              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-[11px] font-bold"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-amber-400 bg-amber-50/40 text-[11px] font-bold focus:outline-none focus:ring-2 focus:ring-amber-400"
             />
+          )}
+
+          {!hasEditedPreferenceRef.current && job.buyer_delivery_mode === "LEAVE_AT_DROP" && (
+            <div className="text-[10px] font-bold text-emerald-700">
+              แจ้งไรเดอร์แล้ว: ฝากวาง{job.buyer_drop_note ? ` (${job.buyer_drop_note})` : ""}
+            </div>
           )}
         </div>
       )}
