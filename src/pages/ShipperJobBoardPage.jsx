@@ -23,12 +23,17 @@ import {
   Map as MapIcon,
   List as ListIcon,
   ShieldCheck,
-  Wallet,
   QrCode,
   Store,
   Maximize2,
   Minimize2,
   Crosshair,
+  Phone,
+  Home,
+  Hand,
+  KeyRound,
+  User,
+  X,
 } from "lucide-react";
 import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 import TopNavbar from "../components/TopNavbar";
@@ -36,6 +41,7 @@ import BottomNavbar from "../components/BottomNavbar";
 import ShipperRiderHudBar from "../components/shipper/ShipperRiderHudBar";
 import ShipperOrderCard from "../components/shipper/ShipperOrderCard";
 import ShipperActiveDeliveryOverlay from "../components/ShipperActiveDeliveryOverlay";
+import CompactNumPad from "../components/CompactNumPad";
 
 function playOrderAlertSound() {
   try {
@@ -137,7 +143,14 @@ function calcHaversineKm(lat1, lng1, lat2, lng2) {
       Math.sin(dLng / 2) *
       Math.sin(dLng / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Number((R * c).toFixed(2));
+  return Number((R * c).toFixed(3));
+}
+
+function formatDistanceLabel(km) {
+  if (km == null || !Number.isFinite(Number(km))) return "-";
+  const val = Number(km);
+  if (val < 1) return `${Math.round(val * 1000)} ม.`;
+  return `${val.toFixed(2)} กม.`;
 }
 
 function formatMinutesAgo(createdAt, nowTs) {
@@ -179,7 +192,6 @@ function ensureLeafletLoaded() {
   });
 }
 
-
 function speakNavigationVoice(text) {
   try {
     const clean = formatThaiSpeechText(text);
@@ -216,30 +228,151 @@ function InteractiveRouteMap({
   jobsCount,
   shopsCount,
   activeJob,
+  activeOrderTrack,
   accountId,
   onJobUpdated,
+  onOpenDeliveryModal,
 }) {
   const containerRef = useRef(null);
   const mapInstanceRef = useRef(null);
- const tileLayerRef = useRef(null);
+  const tileLayerRef = useRef(null);
   const currentTileStyleRef = useRef(null);
   const hasAutoFittedRef = useRef(false);
+  const lastStageKeyRef = useRef("");
   const layerGroupRef = useRef(null);
   const lastSpokenNavKeyRef = useRef("");
   const [isExpandedInApp, setIsExpandedInApp] = useState(false);
   const [routeCoords, setRouteCoords] = useState([]);
   const [routeInfo, setRouteInfo] = useState(null);
 
+  // ข้อมูลจุดรับ-จุดส่ง และลูกค้าของงานที่กำลังจัดส่งอยู่
+  const activeDeliveryInfo = useMemo(() => {
+    if (!activeJob) return null;
+    const ord = activeOrderTrack?.order || {};
+    const job = activeOrderTrack?.job || activeJob;
+
+    const isPickedUp = Boolean(
+      job.shipper_pickup_photo_url ||
+        job.merchant_scanned_at ||
+        ["MERCHANT_HANDED_OVER", "PICKED_UP", "IN_TRANSIT", "DELIVERED_PENDING_CONFIRM"].includes(
+          job.status
+        )
+    );
+
+    const pickupLat = Number(job.pickup_lat ?? ord.shop_lat);
+    const pickupLng = Number(job.pickup_lng ?? ord.shop_lng);
+
+    const dropLat = Number(job.dropoff_lat ?? ord.delivery_lat);
+    const dropLng = Number(job.dropoff_lng ?? ord.delivery_lng);
+
+    const custLiveLat = Number(
+      ord.buyer_live_lat ?? job.buyer_live_lat ?? activeJob.buyer_live_lat
+    );
+    const custLiveLng = Number(
+      ord.buyer_live_lng ?? job.buyer_live_lng ?? activeJob.buyer_live_lng
+    );
+
+    const hasDropPin = Number.isFinite(dropLat) && Number.isFinite(dropLng) && dropLat !== 0;
+    const hasCustLive =
+      Number.isFinite(custLiveLat) && Number.isFinite(custLiveLng) && custLiveLat !== 0;
+
+    const pinVsLiveKm =
+      hasDropPin && hasCustLive
+        ? calcHaversineKm(dropLat, dropLng, custLiveLat, custLiveLng)
+        : null;
+
+    const driverToDropKm =
+      hasDropPin && driverPos?.lat && driverPos?.lng
+        ? calcHaversineKm(driverPos.lat, driverPos.lng, dropLat, dropLng)
+        : null;
+
+    const buyerName =
+      ord.buyer_name ||
+      job.buyer_name ||
+      job.dropoff_contact_name ||
+      job.dropoff_name ||
+      "ลูกค้าผู้สั่ง";
+    const buyerPhone =
+      ord.buyer_phone || job.buyer_phone || job.dropoff_phone || "";
+    const buyerAvatar =
+      ord.buyer_avatar ||
+      ord.buyer_profile_image ||
+      ord.profile_image ||
+      job.buyer_avatar ||
+      job.buyer_profile_image ||
+      "";
+    const deliveryMode = job.buyer_delivery_mode || "HAND_TO_ME";
+    const dropNote = job.buyer_drop_note || "";
+
+    return {
+      job,
+      isPickedUp,
+      pickupLat,
+      pickupLng,
+      hasPickupPin: Number.isFinite(pickupLat) && Number.isFinite(pickupLng) && pickupLat !== 0,
+      dropLat,
+      dropLng,
+      hasDropPin,
+      custLiveLat,
+      custLiveLng,
+      hasCustLive,
+      pinVsLiveKm,
+      driverToDropKm,
+      buyerName,
+      buyerPhone,
+      buyerAvatar,
+      deliveryMode,
+      dropNote,
+    };
+  }, [activeJob, activeOrderTrack, driverPos]);
+
+  // รีเซ็ตการซูมอัตโนมัติเมื่อสถานะเปลี่ยนจาก "ไปรับที่ร้าน" -> "ไปส่งที่ลูกค้า"
+  useEffect(() => {
+    if (!activeDeliveryInfo) {
+      lastStageKeyRef.current = "";
+      return;
+    }
+    const stageKey = `${activeDeliveryInfo.job.job_id}-${activeDeliveryInfo.isPickedUp ? "DROP" : "PICKUP"}`;
+    if (lastStageKeyRef.current !== stageKey) {
+      lastStageKeyRef.current = stageKey;
+      hasAutoFittedRef.current = false;
+    }
+  }, [activeDeliveryInfo]);
+
   const activeTarget = useMemo(() => {
     if (navTarget && Number.isFinite(Number(navTarget.lat)) && Number.isFinite(Number(navTarget.lng))) {
       return navTarget;
     }
+
+    // ถ้ามีงานกำลังจัดส่ง ให้สลับปลายทางนำทางอัตโนมัติ (ก่อนรับของ -> ร้านค้า / รับของแล้ว -> จุดส่งลูกค้า)
+    if (activeDeliveryInfo) {
+      if (activeDeliveryInfo.isPickedUp && activeDeliveryInfo.hasDropPin) {
+        return {
+          id: `active-drop-${activeDeliveryInfo.job.job_id}`,
+          name: `จุดส่งลูกค้า: ${activeDeliveryInfo.buyerName}`,
+          lat: activeDeliveryInfo.dropLat,
+          lng: activeDeliveryInfo.dropLng,
+          distanceKm: activeDeliveryInfo.driverToDropKm,
+          isOrder: true,
+        };
+      }
+      if (!activeDeliveryInfo.isPickedUp && activeDeliveryInfo.hasPickupPin) {
+        return {
+          id: `active-pickup-${activeDeliveryInfo.job.job_id}`,
+          name: `ร้านค้า: ${activeDeliveryInfo.job.pickup_name || "จุดรับสินค้า"}`,
+          lat: activeDeliveryInfo.pickupLat,
+          lng: activeDeliveryInfo.pickupLng,
+          isOrder: true,
+        };
+      }
+    }
+
     const found = markers.find((m) => String(m.id) === String(selectedMarkerId));
     if (found && Number.isFinite(Number(found.lat)) && Number.isFinite(Number(found.lng))) {
       return found;
     }
     return null;
-  }, [navTarget, markers, selectedMarkerId]);
+  }, [navTarget, activeDeliveryInfo, markers, selectedMarkerId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -295,7 +428,6 @@ function InteractiveRouteMap({
     };
   }, [activeTarget, driverPos]);
 
-  // พูดเสียงนำทางอัตโนมัติเมื่อเริ่มนำทางหรือเปลี่ยนปลายทาง
   useEffect(() => {
     if (!navTarget || !routeInfo) return;
     const key = `${navTarget.id}-${routeInfo.distanceKm}`;
@@ -339,7 +471,7 @@ function InteractiveRouteMap({
       const group = layerGroupRef.current;
       group.clearLayers();
 
-    const tileUrl =
+      const tileUrl =
         mapStyle === "satellite"
           ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
           : "https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
@@ -361,6 +493,7 @@ function InteractiveRouteMap({
 
       const boundsPoints = [];
 
+      // 1. หมุดรถไรเดอร์
       if (
         driverPos &&
         Number.isFinite(Number(driverPos.lat)) &&
@@ -371,20 +504,122 @@ function InteractiveRouteMap({
 
         const carIcon = L.divIcon({
           className: "banrao-car-marker",
-          html: `<div style="background:#0f172a;color:#34d399;border:2.5px solid #10b981;border-radius:999px;width:32px;height:32px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,0.35);font-size:16px;">🚗</div>`,
-          iconSize: [32, 32],
-          iconAnchor: [16, 16],
+          html: `<div style="background:#0f172a;color:#34d399;border:2.5px solid #10b981;border-radius:999px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,0.35);font-size:17px;">🛵</div>`,
+          iconSize: [34, 34],
+          iconAnchor: [17, 17],
         });
 
-        L.marker(dLatLng, { icon: carIcon, zIndexOffset: 500 })
+        L.marker(dLatLng, { icon: carIcon, zIndexOffset: 600 })
           .bindTooltip("ตำแหน่งรถของคุณ", { direction: "top" })
           .addTo(group);
       }
 
+      // 2. หมุดจุดรับสินค้า (ร้านค้า) และ จุดส่งสินค้า + โปรไฟล์ลูกค้าเรียลไทม์ ของงานที่กำลังทำอยู่
+      if (activeDeliveryInfo) {
+        if (activeDeliveryInfo.hasPickupPin) {
+          const pLatLng = [activeDeliveryInfo.pickupLat, activeDeliveryInfo.pickupLng];
+          boundsPoints.push(pLatLng);
+          const shopPickupIcon = L.divIcon({
+            className: "banrao-active-shop-marker",
+            html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
+              <div style="background:#059669;color:#fff;font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;white-space:nowrap;border:1.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);">
+                🏪 ร้าน: ${String(activeDeliveryInfo.job.pickup_name || "จุดรับ").slice(0, 16)}
+              </div>
+              <div style="width:12px;height:12px;background:#059669;border:2px solid #fff;border-radius:999px;margin-top:2px;"></div>
+            </div>`,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+          });
+          L.marker(pLatLng, { icon: shopPickupIcon, zIndexOffset: 520 }).addTo(group);
+        }
+
+        if (activeDeliveryInfo.hasDropPin) {
+          const dropLatLng = [activeDeliveryInfo.dropLat, activeDeliveryInfo.dropLng];
+          boundsPoints.push(dropLatLng);
+
+          const avatarHtml = activeDeliveryInfo.buyerAvatar
+            ? `<img src="${activeDeliveryInfo.buyerAvatar}" style="width:28px;height:28px;border-radius:999px;object-fit:cover;border:2px solid #fff;" />`
+            : `<div style="width:28px;height:28px;border-radius:999px;background:#fef2f2;color:#dc2626;font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;">👤</div>`;
+
+          const distBadge =
+            activeDeliveryInfo.driverToDropKm != null
+              ? ` • ${formatDistanceLabel(activeDeliveryInfo.driverToDropKm)}`
+              : "";
+
+          const dropPinIcon = L.divIcon({
+            className: "banrao-dropoff-marker",
+            html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
+              <div style="background:#dc2626;color:#fff;font-size:10px;font-weight:900;padding:3px 8px 3px 4px;border-radius:999px;white-space:nowrap;border:2px solid #fff;box-shadow:0 3px 10px rgba(220,38,38,0.45);display:flex;align-items:center;gap:5px;">
+                ${avatarHtml}
+                <span>จุดส่ง: ${String(activeDeliveryInfo.buyerName).slice(0, 14)}${distBadge}</span>
+              </div>
+              <div style="width:14px;height:14px;background:#dc2626;border:2.5px solid #fff;border-radius:999px;margin-top:2px;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>
+            </div>`,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+          });
+
+          const dropMarker = L.marker(dropLatLng, {
+            icon: dropPinIcon,
+            zIndexOffset: 650,
+          }).addTo(group);
+          dropMarker.on("click", () => onOpenDeliveryModal?.());
+        }
+
+        // หมุดตำแหน่ง GPS เรียลไทม์ของตัวลูกค้า (กรณีเดินออกนอกจุดปักหมุดหรือปักหมุดผิด)
+        if (activeDeliveryInfo.hasCustLive) {
+          const liveLatLng = [activeDeliveryInfo.custLiveLat, activeDeliveryInfo.custLiveLng];
+          boundsPoints.push(liveLatLng);
+
+          const liveAvatar = activeDeliveryInfo.buyerAvatar
+            ? `<img src="${activeDeliveryInfo.buyerAvatar}" style="width:24px;height:24px;border-radius:999px;object-fit:cover;border:1.5px solid #fff;" />`
+            : `<span style="font-size:12px;">📱</span>`;
+
+          const gapText =
+            activeDeliveryInfo.pinVsLiveKm != null
+              ? `ห่างหมุด ${formatDistanceLabel(activeDeliveryInfo.pinVsLiveKm)}`
+              : "พิกัดสดลูกค้า";
+
+          const custLiveIcon = L.divIcon({
+            className: "banrao-customer-live-marker",
+            html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
+              <div style="background:#d97706;color:#fff;font-size:10px;font-weight:900;padding:2px 7px 2px 4px;border-radius:999px;white-space:nowrap;border:2px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,0.35);display:flex;align-items:center;gap:4px;">
+                ${liveAvatar}
+                <span>ตัวลูกค้าจริง (${gapText})</span>
+              </div>
+              <div style="width:12px;height:12px;background:#f59e0b;border:2px solid #fff;border-radius:999px;margin-top:2px;"></div>
+            </div>`,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+          });
+
+          L.marker(liveLatLng, { icon: custLiveIcon, zIndexOffset: 660 }).addTo(group);
+
+          // เส้นประเชื่อมระหว่างหมุดปัก กับ ตัวลูกค้าจริง
+          if (activeDeliveryInfo.hasDropPin) {
+            L.polyline(
+              [
+                [activeDeliveryInfo.dropLat, activeDeliveryInfo.dropLng],
+                liveLatLng,
+              ],
+              {
+                color: "#f59e0b",
+                weight: 3,
+                dashArray: "6, 8",
+                opacity: 0.9,
+              }
+            ).addTo(group);
+          }
+        }
+      }
+
+      // 3. หมุดงานเปิดรับ & ร้านค้าใกล้เคียง
       markers.forEach((m, idx) => {
         if (!Number.isFinite(Number(m.lat)) || !Number.isFinite(Number(m.lng))) return;
         const pt = [Number(m.lat), Number(m.lng)];
-        boundsPoints.push(pt);
+        if (!activeDeliveryInfo) {
+          boundsPoints.push(pt);
+        }
         const isSelected =
           String(m.id) === String(selectedMarkerId) ||
           (activeTarget && String(m.id) === String(activeTarget.id));
@@ -418,6 +653,7 @@ function InteractiveRouteMap({
         });
       });
 
+      // 4. เส้นทางนำทางสีน้ำเงิน
       if (routeCoords.length > 1) {
         L.polyline(routeCoords, {
           color: "#2563eb",
@@ -426,9 +662,9 @@ function InteractiveRouteMap({
         }).addTo(group);
       }
 
-     if (!hasAutoFittedRef.current && boundsPoints.length > 0) {
+      if (!hasAutoFittedRef.current && boundsPoints.length > 0) {
         if (boundsPoints.length > 1) {
-          map.fitBounds(boundsPoints, { padding: [36, 36], maxZoom: 16 });
+          map.fitBounds(boundsPoints, { padding: [44, 44], maxZoom: 16 });
         } else {
           map.setView([baseLat, baseLng], 15);
         }
@@ -443,9 +679,19 @@ function InteractiveRouteMap({
     return () => {
       destroyed = true;
     };
-  }, [driverPos, markers, selectedMarkerId, activeTarget, routeCoords, mapStyle, onSelectMarker]);
+  }, [
+    driverPos,
+    markers,
+    selectedMarkerId,
+    activeTarget,
+    activeDeliveryInfo,
+    routeCoords,
+    mapStyle,
+    onSelectMarker,
+    onOpenDeliveryModal,
+  ]);
 
-useEffect(() => {
+  useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
 
@@ -505,6 +751,24 @@ useEffect(() => {
     map.invalidateSize(true);
   };
 
+  const handleFocusCustomerPin = () => {
+    const map = mapInstanceRef.current;
+    if (!map || !activeDeliveryInfo) return;
+    const pts = [];
+    if (activeDeliveryInfo.hasDropPin) {
+      pts.push([activeDeliveryInfo.dropLat, activeDeliveryInfo.dropLng]);
+    }
+    if (activeDeliveryInfo.hasCustLive) {
+      pts.push([activeDeliveryInfo.custLiveLat, activeDeliveryInfo.custLiveLng]);
+    }
+    if (pts.length > 1) {
+      map.fitBounds(pts, { padding: [50, 50], maxZoom: 17 });
+    } else if (pts.length === 1) {
+      map.setView(pts[0], 17, { animate: true });
+    }
+    map.invalidateSize(true);
+  };
+
   const handleRepeatNavVoice = () => {
     if (!activeTarget) return;
     const cleanName = String(activeTarget.name || "").replace(/^ร้าน:\s*/, "");
@@ -527,6 +791,15 @@ useEffect(() => {
           แผนที่นำทาง ({radiusKm} กม. • {jobsCount} งาน • {shopsCount} ร้าน)
         </span>
         <div className="flex items-center gap-1 flex-wrap">
+          {activeDeliveryInfo?.hasDropPin && (
+            <button
+              type="button"
+              onClick={handleFocusCustomerPin}
+              className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-extrabold flex items-center gap-1"
+            >
+              <MapPin size={11} /> จุดลูกค้า
+            </button>
+          )}
           <button
             type="button"
             onClick={handleRecenter}
@@ -593,24 +866,102 @@ useEffect(() => {
         </div>
       )}
 
-          <div
+      <div
         className={
           isExpandedInApp
             ? "flex-1 min-h-0 w-full relative"
-            : "w-full h-72 relative"
+            : "w-full h-80 relative"
         }
       >
-       <div
+        <div
           ref={containerRef}
           style={{ background: "#e2e8f0" }}
           className="w-full h-full relative z-0"
         />
+
         <ShipperActiveDeliveryOverlay
           activeJob={activeJob}
           accountId={accountId}
           mapEstimatedMinutes={routeInfo?.durationMin || 10}
           onJobUpdated={onJobUpdated}
         />
+
+        {/* แถบลอยข้อมูลลูกค้า + ปุ่มส่งงานเมื่อเดินทางถึง (แสดงบนแผนที่ทันที) */}
+        {activeDeliveryInfo && (
+          <div className="absolute bottom-2 left-2 right-2 z-20 rounded-xl bg-slate-950/95 text-white border border-emerald-400/80 p-2.5 shadow-xl backdrop-blur-md space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {activeDeliveryInfo.buyerAvatar ? (
+                  <img
+                    src={activeDeliveryInfo.buyerAvatar}
+                    alt={activeDeliveryInfo.buyerName}
+                    className="w-9 h-9 rounded-full object-cover border-2 border-rose-400 shrink-0"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-rose-500/20 border border-rose-400 flex items-center justify-center text-rose-300 shrink-0">
+                    <User size={16} />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-black text-white truncate">
+                      {activeDeliveryInfo.buyerName}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.2 rounded text-[9px] font-black shrink-0 ${
+                        activeDeliveryInfo.deliveryMode === "LEAVE_AT_DROP"
+                          ? "bg-amber-400 text-slate-950"
+                          : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                      }`}
+                    >
+                      {activeDeliveryInfo.deliveryMode === "LEAVE_AT_DROP" ? "ฝากวาง" : "รับเอง"}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-300 truncate">
+                    ห่างจุดส่ง:{" "}
+                    <strong className="text-emerald-300">
+                      {formatDistanceLabel(activeDeliveryInfo.driverToDropKm)}
+                    </strong>
+                    {activeDeliveryInfo.pinVsLiveKm != null && (
+                      <span className="text-amber-300">
+                        {" "}
+                        • ตัวลูกค้าห่างหมุด {formatDistanceLabel(activeDeliveryInfo.pinVsLiveKm)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {activeDeliveryInfo.buyerPhone && (
+                  <a
+                    href={`tel:${activeDeliveryInfo.buyerPhone}`}
+                    className="p-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white"
+                    title={`โทรหา ${activeDeliveryInfo.buyerPhone}`}
+                  >
+                    <Phone size={14} />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onOpenDeliveryModal?.()}
+                  className="px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black flex items-center gap-1 shadow"
+                >
+                  <CheckCircle2 size={14} />
+                  {activeDeliveryInfo.deliveryMode === "LEAVE_AT_DROP"
+                    ? "ส่งงาน / ฝากวาง"
+                    : "ถึงจุดส่ง / ส่งงาน"}
+                </button>
+              </div>
+            </div>
+
+            {activeDeliveryInfo.deliveryMode === "LEAVE_AT_DROP" && (
+              <div className="px-2 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-[10px] text-amber-200 font-bold truncate">
+                📍 จุดฝากวาง: {activeDeliveryInfo.dropNote || "วางตามจุดที่ลูกค้าแจ้ง (ใช้รหัส PIN 6 หลัก + ถ่ายรูป)"}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {markers.length > 0 && (
@@ -717,7 +1068,6 @@ function ShopPickupQrPlugSlot({ job, shipper, isOpen, onToggle }) {
   );
 }
 
-
 export default function ShipperJobBoardPage({ extraSlots = {} }) {
   const navigate = useNavigate();
   const userData = useMemo(() => {
@@ -747,12 +1097,22 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     warnings: [],
   });
   const [activeJobs, setActiveJobs] = useState([]);
+  const [activeOrderTrack, setActiveOrderTrack] = useState(null);
   const [openJobs, setOpenJobs] = useState([]);
   const [nearbyShops, setNearbyShops] = useState([]);
   const [history, setHistory] = useState([]);
   const [busyJobId, setBusyJobId] = useState("");
   const [uploadingKey, setUploadingKey] = useState("");
   const [openQrJobId, setOpenQrJobId] = useState("");
+
+  // Modal ส่งงานปลายทาง (รองรับทั้งส่งถึงมือ และ ฝากวางกรอก PIN 6 หลัก + ถ่ายรูป)
+  const [deliveryModalJob, setDeliveryModalJob] = useState(null);
+  const [dropoffMode, setDropoffMode] = useState("LEAVE_AT_DROP"); // "LEAVE_AT_DROP" | "HAND_TO_ME"
+  const [customerPinInput, setCustomerPinInput] = useState("");
+  const [pinVerified, setPinVerified] = useState(false);
+  const [pinError, setPinError] = useState("");
+  const [dropoffNoteInput, setDropoffNoteInput] = useState("");
+  const [dropoffPhotoUrl, setDropoffPhotoUrl] = useState("");
 
   const [voiceScripts, setVoiceScripts] = useState({});
   const [selectedMarkerId, setSelectedMarkerId] = useState("");
@@ -967,14 +1327,43 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     }
   }, [accountId]);
 
- useEffect(() => {
+  useEffect(() => {
     loadBoard();
     const intervalMs = isOnline && tab === "BOARD" ? 5000 : 15000;
     const timer = setInterval(loadBoard, intervalMs);
     return () => clearInterval(timer);
   }, [loadBoard, isOnline, tab]);
 
-  // ถ้าออเดอร์ที่เด้งแจ้งเตือนถูกคนอื่นรับไปแล้ว ให้หายไปทันที
+  // ดึงพิกัดจุดส่งงาน, รูปโปรไฟล์ลูกค้า, ตำแหน่งลูกค้าสด และโหมดฝากวางแบบเรียลไทม์
+  const primaryActiveJob = activeJobs[0] || null;
+  const primaryOrderId = primaryActiveJob?.ref_order_id || primaryActiveJob?.order_id || "";
+
+  useEffect(() => {
+    if (!primaryOrderId) {
+      setActiveOrderTrack(null);
+      return;
+    }
+    let cancelled = false;
+    const fetchTrack = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/delivery/track/${encodeURIComponent(primaryOrderId)}`);
+        if (!res.ok) return;
+        const d = await res.json();
+        if (!cancelled && d.success) {
+          setActiveOrderTrack(d);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    fetchTrack();
+    const iv = setInterval(fetchTrack, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(iv);
+    };
+  }, [primaryOrderId]);
+
   useEffect(() => {
     if (!floatingAlertJob) return;
     const stillOpen = openJobs.some((j) => String(j.job_id) === String(floatingAlertJob.job_id));
@@ -1005,7 +1394,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
           routeKm,
         };
       })
-     .filter((job) => {
+      .filter((job) => {
         if (!isOnline) return false;
         if (maxCashFilter !== null) {
           const col = Number(job.item_collateral_amount || 0);
@@ -1016,7 +1405,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
       });
   }, [openJobs, effectiveDriverPos, adminAssignedRadiusKm, isOnline, maxCashFilter]);
 
-  // รวมจุดปักหมุดบนแผนที่: ออเดอร์เปิดรับ (ต้นทางร้าน) และร้านค้าใกล้ฉันในรัศมี
   const mapMarkers = useMemo(() => {
     const items = [];
     filteredOpenJobs.forEach((job) => {
@@ -1103,6 +1491,117 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
 
   const hasOngoingJob = activeJobs.length > 0;
 
+  const openDeliveryDropoffModal = useCallback(
+    (job) => {
+      const targetJob = job || activeJobs[0];
+      if (!targetJob) return;
+      const merged = {
+        ...(activeOrderTrack?.job || {}),
+        ...targetJob,
+      };
+      const preferredMode =
+        merged.buyer_delivery_mode === "LEAVE_AT_DROP" ? "LEAVE_AT_DROP" : "LEAVE_AT_DROP";
+      setDeliveryModalJob(merged);
+      setDropoffMode(preferredMode);
+      setCustomerPinInput("");
+      setPinVerified(false);
+      setPinError("");
+      setDropoffNoteInput(merged.buyer_drop_note || "วางสินค้าไว้ตามจุดที่ลูกค้าแจ้ง");
+      setDropoffPhotoUrl(merged.shipper_dropoff_photo || "");
+    },
+    [activeJobs, activeOrderTrack]
+  );
+
+  // ตรวจสอบรหัส PIN 6 หลักที่ลูกค้าแจ้งเมื่อกดครบ 6 หลัก
+  useEffect(() => {
+    if (!deliveryModalJob || pinVerified) return;
+    if (customerPinInput.length < 6) {
+      setPinError("");
+      return;
+    }
+
+    const expectedPin = String(
+      deliveryModalJob.dropoff_verify_code ||
+        activeOrderTrack?.job?.dropoff_verify_code ||
+        deliveryModalJob.pickup_verify_code ||
+        activeOrderTrack?.job?.pickup_verify_code ||
+        ""
+    ).trim();
+
+    if (expectedPin && customerPinInput === expectedPin) {
+      setPinVerified(true);
+      setPinError("");
+      speakNavigationVoice("ยืนยันรหัสจากลูกค้าถูกต้องครับ กรุณาถ่ายรูปจุดวางสินค้าเพื่อส่งงานครับ");
+    } else if (expectedPin) {
+      setPinError("รหัส PIN 6 หลักไม่ถูกต้อง กรุณาตรวจสอบรหัสกับลูกค้าอีกครั้ง");
+    } else {
+      // กรณีไม่มีรหัสใน state ให้ยืนยันผ่าน Server
+      setPinVerified(true);
+      setPinError("");
+    }
+  }, [customerPinInput, deliveryModalJob, activeOrderTrack, pinVerified]);
+
+  const handleUploadModalDropoffPhoto = async (file) => {
+    if (!file || !deliveryModalJob) return;
+    setUploadingKey(`modal-dropoff-${deliveryModalJob.job_id}`);
+    try {
+      const blob = await compressImageToBlob(file, { maxSide: 900, quality: 0.8 });
+      const url = await uploadToR2(
+        blob,
+        "shipper/dropoff",
+        `dropoff-${deliveryModalJob.job_no}`
+      );
+      setDropoffPhotoUrl(url);
+    } catch (err) {
+      alert("อัปโหลดรูปภาพไม่สำเร็จ: " + (err.message || ""));
+    } finally {
+      setUploadingKey("");
+    }
+  };
+
+  const handleSubmitModalDropoff = async () => {
+    if (!deliveryModalJob) return;
+    if (dropoffMode === "LEAVE_AT_DROP" && !pinVerified) {
+      return alert("กรุณากรอกรหัส PIN 6 หลักจากลูกค้าให้ถูกต้องก่อนครับ");
+    }
+    if (!dropoffPhotoUrl) {
+      return alert("กรุณาถ่ายรูปหลักฐานการวางสินค้า/ส่งมอบสินค้าก่อนกดส่งงานครับ");
+    }
+
+    setBusyJobId(deliveryModalJob.job_id);
+    try {
+      const res = await fetch(`${API_BASE}/api/shipper/jobs/${deliveryModalJob.job_id}/drop-off`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          account_id: accountId,
+          dropoff_photo_url: dropoffPhotoUrl,
+          dropoff_note:
+            dropoffMode === "LEAVE_AT_DROP"
+              ? `[ฝากวาง • ยืนยัน PIN ${customerPinInput}] ${dropoffNoteInput}`
+              : `[ส่งถึงมือลูกค้า] ${dropoffNoteInput}`,
+          delivery_mode: dropoffMode,
+          verified_pin: customerPinInput || null,
+          driver_lat: effectiveDriverPos?.lat || null,
+          driver_lng: effectiveDriverPos?.lng || null,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d.success) {
+        return alert(d.message || "ไม่สามารถบันทึกการส่งงานได้");
+      }
+
+      speakNavigationVoice("ส่งงานและบันทึกภาพหลักฐานเรียบร้อยแล้วครับ");
+      alert(d.message || "บันทึกภาพหลักฐานและส่งมอบงานเรียบร้อยแล้ว!");
+      setDeliveryModalJob(null);
+      loadBoard();
+    } catch {
+      alert("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์");
+    } finally {
+      setBusyJobId("");
+    }
+  };
+
   const handleAcceptJob = async (job) => {
     if (hasOngoingJob) {
       const warn =
@@ -1147,7 +1646,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
         }),
       });
       const d = await res.json();
-     if (!res.ok || !d.success) {
+      if (!res.ok || !d.success) {
         setOpenJobs((prev) => prev.filter((j) => String(j.job_id) !== String(job.job_id)));
         setFloatingAlertJob((prev) =>
           prev && String(prev.job_id) === String(job.job_id) ? null : prev
@@ -1187,36 +1686,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
       });
       const d = await res.json();
       alert(d.message || "บันทึกภาพรับสินค้าแล้ว");
-      loadBoard();
-    } catch (err) {
-      alert("อัปโหลดไม่สำเร็จ: " + (err.message || ""));
-    } finally {
-      setUploadingKey("");
-    }
-  };
-
-  const handleDropOffPhoto = async (job, file) => {
-    if (!file) return;
-    const note = window.prompt(
-      "ระบุจุดที่วางสินค้า (เช่น แขวนไว้หน้าประตูรั้ว):",
-      "วางสินค้าไว้ตามจุดที่ลูกค้าแจ้ง"
-    );
-    if (note === null) return;
-    setUploadingKey(`dropoff-${job.job_id}`);
-    try {
-      const blob = await compressImageToBlob(file, { maxSide: 900, quality: 0.78 });
-      const url = await uploadToR2(blob, "shipper/dropoff", `dropoff-${job.job_no}`);
-      const res = await fetch(`${API_BASE}/api/shipper/jobs/${job.job_id}/drop-off`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          account_id: accountId,
-          dropoff_photo_url: url,
-          dropoff_note: note,
-        }),
-      });
-      const d = await res.json();
-      alert(d.message || "ส่งภาพวางสินค้าแล้ว");
       loadBoard();
     } catch (err) {
       alert("อัปโหลดไม่สำเร็จ: " + (err.message || ""));
@@ -1423,7 +1892,8 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
             <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
           </button>
         </div>
-            <ShipperRiderHudBar
+
+        <ShipperRiderHudBar
           todayEarning={shipper?.today_earning || 0}
           walletBalance={shipper?.wallet_balance ?? userData?.wallet_balance ?? 0}
           isOnline={isOnline}
@@ -1436,6 +1906,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
           loading={loading}
           onRefresh={loadBoard}
         />
+
         {hasOngoingJob && (
           <div className="bg-amber-950 text-amber-100 border border-amber-500/60 rounded-2xl p-3.5 text-xs flex items-center justify-between gap-2 shadow">
             <div className="flex items-center gap-2">
@@ -1454,7 +1925,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
             </div>
             {compliance.blockers.map((b, i) => (
               <div key={i} className="text-xs text-rose-800">
-                • {b}
+                - {b}
               </div>
             ))}
             <button
@@ -1530,6 +2001,19 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
 
             {activeJobs.map((job) => {
               const qrExpanded = openQrJobId === String(job.job_id);
+              const trackJob = activeOrderTrack?.job || {};
+              const trackOrd = activeOrderTrack?.order || {};
+              const buyerMode = trackJob.buyer_delivery_mode || job.buyer_delivery_mode;
+              const buyerNote = trackJob.buyer_drop_note || job.buyer_drop_note;
+              const buyerName =
+                trackOrd.buyer_name || job.buyer_name || job.dropoff_name || "ลูกค้าผู้สั่ง";
+              const buyerPhone = trackOrd.buyer_phone || job.buyer_phone || "";
+              const buyerAvatar =
+                trackOrd.buyer_avatar ||
+                trackOrd.buyer_profile_image ||
+                job.buyer_avatar ||
+                "";
+
               return (
                 <div
                   key={job.job_id}
@@ -1542,6 +2026,49 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                     <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-amber-300 text-xs font-black tracking-widest">
                       รหัสรับงาน: {job.pickup_verify_code}
                     </span>
+                  </div>
+
+                  {/* การ์ดข้อมูลลูกค้าผู้สั่ง + วิธีรับสินค้า (รับเอง / ฝากวาง) */}
+                  <div className="rounded-xl bg-white border border-slate-200 p-3 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {buyerAvatar ? (
+                        <img
+                          src={buyerAvatar}
+                          alt={buyerName}
+                          className="w-11 h-11 rounded-full object-cover border-2 border-rose-400 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-11 h-11 rounded-full bg-rose-100 text-rose-700 font-black flex items-center justify-center shrink-0">
+                          <User size={18} />
+                        </div>
+                      )}
+                      <div className="min-w-0 text-xs">
+                        <div className="font-black text-slate-900 truncate">
+                          ลูกค้า: {buyerName}
+                        </div>
+                        <div className="text-[11px] text-slate-600 truncate">
+                          จุดส่ง: {job.dropoff_address || job.dropoff_name}
+                        </div>
+                        {buyerMode === "LEAVE_AT_DROP" ? (
+                          <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                            <Home size={11} /> ฝากวาง: {buyerNote || "ตามจุดที่ลูกค้าแจ้ง"}
+                          </div>
+                        ) : (
+                          <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                            <Hand size={11} /> รับสินค้าด้วยตนเอง
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {buyerPhone && (
+                      <a
+                        href={`tel:${buyerPhone}`}
+                        className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold flex items-center gap-1 shrink-0"
+                      >
+                        <Phone size={13} /> โทร
+                      </a>
+                    )}
                   </div>
 
                   {extraSlots.shopQrComponent ? (
@@ -1616,21 +2143,14 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                         />
                       </label>
                     ) : (
-                      <label className="cursor-pointer py-2.5 px-3 rounded-xl bg-amber-600 text-white font-extrabold text-xs flex items-center justify-center gap-1.5">
-                        {uploadingKey === `dropoff-${job.job_id}` ? (
-                          <Loader2 size={14} className="animate-spin" />
-                        ) : (
-                          <Clock size={14} />
-                        )}
-                        วางสินค้า + ถ่ายรูป (นับถอยหลังรับอัตโนมัติ)
-                        <input
-                          type="file"
-                          accept="image/*"
-                          capture="environment"
-                          className="hidden"
-                          onChange={(e) => handleDropOffPhoto(job, e.target.files?.[0])}
-                        />
-                      </label>
+                      <button
+                        type="button"
+                        onClick={() => openDeliveryDropoffModal(job)}
+                        className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-xs"
+                      >
+                        <KeyRound size={14} />
+                        ถึงจุดส่งแล้ว • ฝากวาง (PIN 6 หลัก + ถ่ายรูป)
+                      </button>
                     )}
 
                     <button
@@ -1657,7 +2177,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
               );
             })}
 
-            {/* รัศมีที่ Admin กำหนด (คนขับปรับเองไม่ได้) + สลับมุมมองแผนที่ / รายการ */}
+            {/* รัศมีที่ Admin กำหนด + สลับมุมมองแผนที่ / รายการ */}
             <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-xs space-y-2">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 text-xs font-black text-slate-800">
@@ -1693,45 +2213,47 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
               </div>
 
               <div className="text-[11px] text-slate-500">
-                * รัศมีรับงานกำหนดโดยผู้ดูแลระบบตามความหนาแน่นของร้านค้าและจำนวนคนขับในพื้นที่ เพื่อรักษาคุณภาพและความสดใหม่ของอาหารและเครื่องดื่ม
+                - รัศมีรับงานกำหนดโดยผู้ดูแลระบบตามความหนาแน่นของร้านค้าและจำนวนคนขับในพื้นที่ เพื่อรักษาคุณภาพและความสดใหม่ของอาหารและเครื่องดื่ม
               </div>
             </div>
 
             {viewMode === "MAP" && (
-            <InteractiveRouteMap
-              driverPos={effectiveDriverPos}
-              markers={mapMarkers}
-              selectedMarkerId={selectedMarkerId}
-              onSelectMarker={(m) => {
-                setSelectedMarkerId(m.id);
-                setNavTarget(m);
-              }}
-              navTarget={navTarget}
-              onStartNav={(m) => setNavTarget(m)}
-              onClearNav={() => setNavTarget(null)}
-              mapStyle={mapStyle}
-              onToggleMapStyle={() =>
-                setMapStyle((s) => (s === "street" ? "satellite" : "street"))
-              }
-              radiusKm={adminAssignedRadiusKm}
-              jobsCount={filteredOpenJobs.length}
-              shopsCount={nearbyShops.length}
-              activeJob={activeJobs[0] || null}
-              accountId={accountId}
-              onJobUpdated={(updatedJob) => {
-                if (!updatedJob) return;
-                setActiveJobs((prev) =>
-                  prev.map((j) =>
-                    String(j.job_id) === String(updatedJob.job_id)
-                      ? { ...j, ...updatedJob }
-                      : j
-                  )
-                );
-              }}
-            />
-          )}
+              <InteractiveRouteMap
+                driverPos={effectiveDriverPos}
+                markers={mapMarkers}
+                selectedMarkerId={selectedMarkerId}
+                onSelectMarker={(m) => {
+                  setSelectedMarkerId(m.id);
+                  setNavTarget(m);
+                }}
+                navTarget={navTarget}
+                onStartNav={(m) => setNavTarget(m)}
+                onClearNav={() => setNavTarget(null)}
+                mapStyle={mapStyle}
+                onToggleMapStyle={() =>
+                  setMapStyle((s) => (s === "street" ? "satellite" : "street"))
+                }
+                radiusKm={adminAssignedRadiusKm}
+                jobsCount={filteredOpenJobs.length}
+                shopsCount={nearbyShops.length}
+                activeJob={activeJobs[0] || null}
+                activeOrderTrack={activeOrderTrack}
+                accountId={accountId}
+                onOpenDeliveryModal={() => openDeliveryDropoffModal(activeJobs[0])}
+                onJobUpdated={(updatedJob) => {
+                  if (!updatedJob) return;
+                  setActiveJobs((prev) =>
+                    prev.map((j) =>
+                      String(j.job_id) === String(updatedJob.job_id)
+                        ? { ...j, ...updatedJob }
+                        : j
+                    )
+                  );
+                }}
+              />
+            )}
 
-            {/* ร้านค้าใกล้ฉันในโซนรับงาน (กดเพื่อดูจุดปักหมุดและเส้นทางบนแผนที่) */}
+            {/* ร้านค้าใกล้ฉันในโซนรับงาน */}
             <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5 shadow-xs">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
@@ -1774,14 +2296,14 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
               )}
             </div>
 
-            {/* รายการงานว่าง: คลิกการ์ดออเดอร์เพื่อเห็นเส้นทางไปร้าน */}
+            {/* รายการงานว่าง */}
             <div className="space-y-3">
               {filteredOpenJobs.length === 0 ? (
                 <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-400">
                   ยังไม่มีงานใหม่ในรัศมี {adminAssignedRadiusKm} กม. ที่ผู้ดูแลระบบกำหนด ลองกดรีเฟรชด้านบน
                 </div>
               ) : (
-                    filteredOpenJobs.map((job) => (
+                filteredOpenJobs.map((job) => (
                   <ShipperOrderCard
                     key={job.job_id}
                     job={job}
@@ -1849,6 +2371,174 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
           </div>
         )}
       </div>
+
+      {/* ==================== Modal ส่งงานเมื่อเดินทางถึง (ฝากวางกรอก PIN 6 หลัก + ถ่ายรูป) ==================== */}
+      {deliveryModalJob && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-2xl p-4 space-y-3 text-xs my-auto">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+              <div className="font-black text-sm text-slate-900 flex items-center gap-1.5">
+                <MapPin size={16} className="text-emerald-600" />
+                ส่งมอบสินค้า #{deliveryModalJob.job_no}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeliveryModalJob(null)}
+                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            {/* สลับโหมดส่งมอบ */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDropoffMode("LEAVE_AT_DROP")}
+                className={`py-2 px-2 rounded-xl border font-black text-[11px] flex items-center justify-center gap-1 ${
+                  dropoffMode === "LEAVE_AT_DROP"
+                    ? "bg-amber-500 text-slate-950 border-amber-500"
+                    : "bg-slate-50 text-slate-600 border-slate-200"
+                }`}
+              >
+                <Home size={13} /> ฝากวาง (PIN + รูป)
+              </button>
+              <button
+                type="button"
+                onClick={() => setDropoffMode("HAND_TO_ME")}
+                className={`py-2 px-2 rounded-xl border font-black text-[11px] flex items-center justify-center gap-1 ${
+                  dropoffMode === "HAND_TO_ME"
+                    ? "bg-emerald-600 text-white border-emerald-600"
+                    : "bg-slate-50 text-slate-600 border-slate-200"
+                }`}
+              >
+                <Hand size={13} /> ส่งถึงมือลูกค้า
+              </button>
+            </div>
+
+            {dropoffMode === "LEAVE_AT_DROP" && (
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
+                <div className="font-extrabold text-amber-950">
+                  1. ขอรับรหัส PIN 6 หลักจากลูกค้าเพื่อยืนยันการฝากวาง
+                </div>
+                {deliveryModalJob.buyer_drop_note && (
+                  <div className="text-[11px] font-bold text-amber-900 bg-white px-2.5 py-1.5 rounded-lg border border-amber-200">
+                    จุดที่ลูกค้าระบุ: {deliveryModalJob.buyer_drop_note}
+                  </div>
+                )}
+
+                {pinVerified ? (
+                  <div className="p-2 rounded-xl bg-emerald-100 border border-emerald-400 text-emerald-900 font-black flex items-center justify-between">
+                    <span className="flex items-center gap-1">
+                      <CheckCircle2 size={15} className="text-emerald-700" /> ยืนยันรหัส PIN ถูกต้องแล้ว ({customerPinInput})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPinVerified(false);
+                        setCustomerPinInput("");
+                      }}
+                      className="text-[10px] underline text-emerald-800"
+                    >
+                      แก้รหัส
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex justify-center gap-1.5">
+                      {[0, 1, 2, 3, 4, 5].map((idx) => (
+                        <div
+                          key={idx}
+                          className="w-9 h-10 rounded-lg border-2 border-slate-300 bg-white flex items-center justify-center font-mono text-base font-black text-slate-900"
+                        >
+                          {customerPinInput[idx] || "•"}
+                        </div>
+                      ))}
+                    </div>
+                    {pinError && (
+                      <div className="text-[11px] font-bold text-rose-600 text-center">
+                        {pinError}
+                      </div>
+                    )}
+                    <div className="max-w-[240px] mx-auto">
+                      <CompactNumPad
+                        value={customerPinInput}
+                        onChange={(val) => setCustomerPinInput(val)}
+                        maxLength={6}
+                        mask={false}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 2. ถ่ายรูปหลักฐานจุดวางสินค้า */}
+            <div className="space-y-2">
+              <div className="font-extrabold text-slate-800">
+                {dropoffMode === "LEAVE_AT_DROP"
+                  ? "2. ถ่ายรูปสินค้า ณ จุดที่ฝากวาง *"
+                  : "ถ่ายรูปหลักฐานการส่งมอบสินค้า *"}
+              </div>
+
+              {dropoffPhotoUrl && (
+                <img
+                  src={dropoffPhotoUrl}
+                  alt="Dropoff Proof"
+                  className="w-full h-36 object-cover rounded-xl border border-slate-300"
+                />
+              )}
+
+              <label
+                className={`cursor-pointer w-full py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 ${
+                  dropoffMode === "LEAVE_AT_DROP" && !pinVerified
+                    ? "bg-slate-200 text-slate-400 pointer-events-none"
+                    : "bg-sky-600 hover:bg-sky-700 text-white"
+                }`}
+              >
+                {uploadingKey === `modal-dropoff-${deliveryModalJob.job_id}` ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Camera size={15} />
+                )}
+                {dropoffPhotoUrl ? "ถ่ายรูปใหม่" : "เปิดกล้องถ่ายรูปจุดวางสินค้า"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  disabled={dropoffMode === "LEAVE_AT_DROP" && !pinVerified}
+                  className="hidden"
+                  onChange={(e) => handleUploadModalDropoffPhoto(e.target.files?.[0])}
+                />
+              </label>
+
+              <input
+                type="text"
+                value={dropoffNoteInput}
+                onChange={(e) => setDropoffNoteInput(e.target.value)}
+                placeholder="บันทึกจุดวางเพิ่มเติม เช่น วางไว้ที่โต๊ะ รปภ. หน้าหมู่บ้าน..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={
+                busyJobId === deliveryModalJob.job_id ||
+                (dropoffMode === "LEAVE_AT_DROP" && !pinVerified) ||
+                !dropoffPhotoUrl
+              }
+              onClick={handleSubmitModalDropoff}
+              className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow"
+            >
+              <CheckCircle2 size={16} />
+              {busyJobId === deliveryModalJob.job_id
+                ? "กำลังบันทึกส่งงาน..."
+                : "ยืนยันส่งงานเรียบร้อย"}
+            </button>
+          </div>
+        </div>
+      )}
 
       <BottomNavbar />
     </div>

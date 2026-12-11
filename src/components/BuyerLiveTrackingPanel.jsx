@@ -14,7 +14,10 @@ import {
   Minimize2,
   Layers,
   Crosshair,
+  ShieldCheck,
+  KeyRound,
 } from "lucide-react";
+import CompactNumPad from "./CompactNumPad";
 
 const API_BASE = `${import.meta.env.VITE_API_URL || "https://api.banrao.life"}/api`;
 
@@ -31,12 +34,17 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
   const [trackData, setTrackData] = useState(null);
   const [deliveryMode, setDeliveryMode] = useState("HAND_TO_ME");
   const [dropNote, setDropNote] = useState("");
+  const [accountPin, setAccountPin] = useState("");
+  const [showPinPad, setShowPinPad] = useState(false);
+  const [preRating, setPreRating] = useState(5);
+  const [preReviewNote, setPreReviewNote] = useState("");
+
   const [rating, setRating] = useState(5);
   const [reviewNote, setReviewNote] = useState("");
   const [confirmCountdownSec, setConfirmCountdownSec] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [isMapExpanded, setIsMapExpanded] = useState(false);
-  const [mapLayerType, setMapLayerType] = useState("m"); // "m" = ถนน, "y" = ดาวเทียม
+  const [mapLayerType, setMapLayerType] = useState("m");
 
   const mapBoxRef = useRef(null);
   const mapRef = useRef(null);
@@ -53,7 +61,6 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
       const data = await res.json();
       if (data.success) {
         setTrackData(data);
-        // อัปเดตวิธีรับสินค้าจากเซิร์ฟเวอร์เฉพาะตอนที่ผู้ใช้ยังไม่ได้กดแก้ไขเอง
         if (!hasEditedPreferenceRef.current) {
           if (data.job?.buyer_delivery_mode) {
             setDeliveryMode(data.job.buyer_delivery_mode);
@@ -76,7 +83,6 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
     return () => clearInterval(iv);
   }, [orderId]);
 
-  // ล้าง instance แผนที่เมื่อปิดหรือเปลี่ยนออเดอร์
   useEffect(() => {
     return () => {
       if (mapRef.current) {
@@ -101,7 +107,6 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
     }
   };
 
-  // บังคับคำนวณขนาดและวาดแผ่นแผนที่ใหม่ทันทีเมื่อกดปุ่ม "ขยาย / ย่อแผนที่"
   useEffect(() => {
     const el = mapBoxRef.current;
     if (!el) return;
@@ -123,7 +128,6 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
     };
   }, [isMapExpanded, Boolean(trackData?.job)]);
 
-  // สลับชั้นภาพแผนที่ (ถนน / ดาวเทียม) พร้อมระบบสำรองอัตโนมัติหากภาพโหลดไม่ขึ้น
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -168,7 +172,6 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
     }, 60);
   }, [mapLayerType, Boolean(trackData?.job)]);
 
-  // นับถอยหลัง 5 นาทีให้ลูกค้ากดรับสินค้า (เวลาไทย Asia/Bangkok)
   useEffect(() => {
     const deadline = trackData?.job?.buyer_confirm_deadline_at;
     if (!deadline || trackData?.job?.status !== "DELIVERED_PENDING_CONFIRM") {
@@ -185,7 +188,6 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
     return () => clearInterval(iv);
   }, [trackData?.job?.buyer_confirm_deadline_at, trackData?.job?.status]);
 
-  // แผนที่ติดตามพิกัดรถไรเดอร์แบบเรียลไทม์ฝั่งลูกค้า
   useEffect(() => {
     const order = trackData?.order;
     const gps = trackData?.latest_gps;
@@ -254,7 +256,6 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
 
     pointsRef.current = pts;
 
-    // จัดกรอบแผนที่อัตโนมัติเฉพาะตอนเปิดครั้งแรก ไม่แย่งซูมระหว่างกำลังดูแผนที่ขยาย
     if (!hasFittedInitialRef.current && pts.length > 0) {
       hasFittedInitialRef.current = true;
       mapRef.current.invalidateSize({ animate: false });
@@ -267,9 +268,34 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
   }, [trackData]);
 
   const job = trackData?.job;
+  const order = trackData?.order;
   if (!job) return null;
 
+  // ดึงรหัสรับสินค้า 6 หลักของออเดอร์เพื่อฝังลงในโน้ตให้ไรเดอร์อัตโนมัติ
+  const orderDeliveryPin = String(
+    job.dropoff_verify_code || job.pickup_verify_code || order?.verify_code || ""
+  ).trim();
+
   const handleSavePreference = async () => {
+    if (deliveryMode === "LEAVE_AT_DROP") {
+      if (!dropNote.trim()) {
+        return alert("กรุณาระบุจุดวางสินค้า เช่น โต๊ะหน้าบ้าน / ป้อม รปภ.");
+      }
+      if (accountPin.length !== 6) {
+        setShowPinPad(true);
+        return alert("กรุณากดรหัส PIN บัญชีของคุณ 6 หลัก เพื่อยืนยันตัวตนและยอมรับการฝากวาง");
+      }
+    }
+
+    // ฝังรหัสรับสินค้า 6 หลักลงในโน้ตอัตโนมัติ (ป้องกันกรณีโทรหาลูกค้าไม่รับสาย)
+    const cleanBaseNote = dropNote.replace(/\[รหัสรับสินค้า:\s*\d{6}\]\s*/g, "").trim();
+    const embeddedDropNote =
+      deliveryMode === "LEAVE_AT_DROP"
+        ? orderDeliveryPin
+          ? `[รหัสรับสินค้า: ${orderDeliveryPin}] ${cleanBaseNote}`
+          : cleanBaseNote
+        : cleanBaseNote;
+
     setSubmitting(true);
     try {
       const res = await fetch(`${API_BASE}/delivery/buyer/preference`, {
@@ -280,13 +306,22 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
           order_id: orderId,
           buyer_account_id: buyerAccountId,
           delivery_mode: deliveryMode,
-          drop_note: dropNote,
+          drop_note: embeddedDropNote,
+          account_pin: deliveryMode === "LEAVE_AT_DROP" ? accountPin : null,
+          pre_rating: deliveryMode === "LEAVE_AT_DROP" ? preRating : null,
+          pre_review_note: deliveryMode === "LEAVE_AT_DROP" ? preReviewNote : null,
+          auto_accept_on_photo: deliveryMode === "LEAVE_AT_DROP",
         }),
       });
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
       hasEditedPreferenceRef.current = false;
-      alert(data.message);
+      setDropNote(embeddedDropNote);
+      setShowPinPad(false);
+      alert(
+        data.message ||
+          "ยืนยันตัวตนด้วย PIN และฝังรหัสรับสินค้าลงในโน้ตให้ไรเดอร์เรียบร้อยแล้ว!"
+      );
       fetchTracking();
     } catch (err) {
       alert(err.message);
@@ -387,7 +422,7 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
         </div>
       </div>
 
-      {/* แผนที่เรียลไทม์ (กำหนดความสูงชัดเจนด้วย inline style ป้องกันการไม่ขยายบนมือถือ) */}
+      {/* แผนที่เรียลไทม์ */}
       <div
         ref={mapBoxRef}
         style={{
@@ -417,15 +452,16 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
         </div>
       )}
 
-      {/* ตัวเลือกวิธีรับสินค้าแบบกะทัดรัด (ล็อกสถานะขณะพิมพ์ ไม่เด้งปิด) */}
+      {/* ตัวเลือกวิธีรับสินค้า (รับเอง / ฝากวางยืนยัน PIN บัญชี + ประเมินดาวล่วงหน้า + ฝังรหัสในโน้ต) */}
       {["ACCEPTED", "MERCHANT_HANDED_OVER", "PICKED_UP"].includes(job.status) && (
-        <div className="p-2 rounded-lg bg-white border border-slate-200 space-y-1.5">
+        <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-2">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
                 hasEditedPreferenceRef.current = true;
                 setDeliveryMode("HAND_TO_ME");
+                setShowPinPad(false);
               }}
               className={`flex-1 py-1.5 px-2 rounded-lg border text-[11px] font-black flex items-center justify-center gap-1 ${
                 deliveryMode === "HAND_TO_ME"
@@ -440,6 +476,7 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
               onClick={() => {
                 hasEditedPreferenceRef.current = true;
                 setDeliveryMode("LEAVE_AT_DROP");
+                setShowPinPad(true);
               }}
               className={`flex-1 py-1.5 px-2 rounded-lg border text-[11px] font-black flex items-center justify-center gap-1 ${
                 deliveryMode === "LEAVE_AT_DROP"
@@ -447,40 +484,152 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
                   : "bg-slate-50 text-slate-700 border-slate-200"
               }`}
             >
-              <Home size={12} /> ฝากวาง
+              <Home size={12} /> ฝากวาง (ยืนยัน PIN)
             </button>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={handleSavePreference}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[11px] font-black flex items-center gap-1 shrink-0"
-            >
-              <Send size={11} /> {submitting ? "กำลังส่ง..." : "แจ้ง"}
-            </button>
+            {deliveryMode === "HAND_TO_ME" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleSavePreference}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[11px] font-black flex items-center gap-1 shrink-0"
+              >
+                <Send size={11} /> แจ้ง
+              </button>
+            )}
           </div>
 
           {deliveryMode === "LEAVE_AT_DROP" && (
-            <input
-              type="text"
-              value={dropNote}
-              onChange={(e) => {
-                hasEditedPreferenceRef.current = true;
-                setDropNote(e.target.value);
-              }}
-              placeholder="ระบุจุดวาง เช่น โต๊ะหน้าบ้าน / ป้อมยาม..."
-              className="w-full px-2.5 py-1.5 rounded-lg border border-amber-400 bg-amber-50/40 text-[11px] font-bold focus:outline-none focus:ring-2 focus:ring-amber-400"
-            />
+            <div className="p-2.5 rounded-xl bg-amber-50/90 border border-amber-300 space-y-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-black text-amber-950 flex items-center gap-1">
+                  <ShieldCheck size={13} className="text-amber-700" />
+                  ยืนยันฝากวาง & ยอมรับออเดอร์ล่วงหน้า
+                </span>
+                {orderDeliveryPin && (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 font-mono text-[10px] font-black">
+                    รหัสฝังโน้ต: {orderDeliveryPin}
+                  </span>
+                )}
+              </div>
+
+              <input
+                type="text"
+                value={dropNote}
+                onChange={(e) => {
+                  hasEditedPreferenceRef.current = true;
+                  setDropNote(e.target.value);
+                }}
+                placeholder="ระบุจุดวาง เช่น โต๊ะหน้าบ้าน / ป้อม รปภ..."
+                className="w-full px-2.5 py-1.5 rounded-lg border border-amber-400 bg-white text-[11px] font-bold focus:outline-none focus:ring-2 focus:ring-amber-400"
+              />
+
+              {/* ประเมินดาวล่วงหน้า (ปิดงานสมบูรณ์ทันทีที่ไรเดอร์ถ่ายรูปวางของ) */}
+              <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-amber-200">
+                <span className="text-[10px] font-black text-slate-700">
+                  ประเมินดาวล่วงหน้า:
+                </span>
+                <div className="flex items-center gap-0.5">
+                  {[1, 2, 3, 4, 5].map((starVal) => (
+                    <button
+                      key={starVal}
+                      type="button"
+                      onClick={() => setPreRating(starVal)}
+                      className="p-0.5"
+                    >
+                      <Star
+                        size={15}
+                        className={
+                          starVal <= preRating
+                            ? "fill-amber-400 text-amber-400"
+                            : "text-slate-300"
+                        }
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <input
+                type="text"
+                value={preReviewNote}
+                onChange={(e) => setPreReviewNote(e.target.value)}
+                placeholder="ข้อความรีวิวถึงไรเดอร์/ร้านค้า (ไม่บังคับ)..."
+                className="w-full px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white text-[11px]"
+              />
+
+              {/* ช่องป้อน PIN บัญชี 6 หลักของลูกค้า (ป้องกันข้ออ้างไม่ได้กด/ไม่รู้เรื่อง) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black text-slate-800 flex items-center gap-1">
+                    <KeyRound size={11} className="text-rose-600" />
+                    ป้อนรหัส PIN บัญชีของคุณ (6 หลัก) *
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowPinPad((v) => !v)}
+                    className="text-[10px] font-bold text-amber-800 underline"
+                  >
+                    {showPinPad ? "ซ่อนแป้นกด" : "กดแป้นตัวเลข"}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowPinPad((v) => !v)}
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 flex items-center justify-between text-xs font-mono font-black"
+                >
+                  <span className="tracking-[0.35em] text-slate-900">
+                    {accountPin ? "•".repeat(accountPin.length) : "แตะเพื่อกด PIN 6 หลัก"}
+                  </span>
+                  <span className="text-[10px] font-sans text-slate-400">
+                    {accountPin.length}/6
+                  </span>
+                </button>
+
+                {showPinPad && (
+                  <div className="max-w-[235px] mx-auto pt-1">
+                    <CompactNumPad
+                      value={accountPin}
+                      onChange={(val) => {
+                        setAccountPin(val);
+                        if (val.length === 6) setShowPinPad(false);
+                      }}
+                      maxLength={6}
+                      mask={true}
+                      disabled={submitting}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="text-[10px] text-slate-600 leading-snug bg-white/80 p-2 rounded-lg border border-amber-200">
+                * การยืนยันด้วย PIN บัญชี ถือว่าท่านยอมรับการรับสินค้า ณ จุดที่ระบุทันทีที่ไรเดอร์ถ่ายรูปหลักฐานวางสินค้าครบถ้วน
+              </div>
+
+              <button
+                type="button"
+                disabled={submitting || accountPin.length !== 6}
+                onClick={handleSavePreference}
+                className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-45 text-white text-[11px] font-black flex items-center justify-center gap-1.5 shadow-xs"
+              >
+                <CheckCircle2 size={13} className="text-emerald-400" />
+                {submitting
+                  ? "กำลังยืนยันตัวตน..."
+                  : "ยืนยัน PIN & ส่งรหัสฝังโน้ตให้ไรเดอร์"}
+              </button>
+            </div>
           )}
 
           {!hasEditedPreferenceRef.current && job.buyer_delivery_mode === "LEAVE_AT_DROP" && (
-            <div className="text-[10px] font-bold text-emerald-700">
-              แจ้งไรเดอร์แล้ว: ฝากวาง{job.buyer_drop_note ? ` (${job.buyer_drop_note})` : ""}
+            <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-300 text-[10px] font-bold text-emerald-900 space-y-0.5">
+              <div>✅ ยืนยันตัวตนด้วย PIN บัญชี & แจ้งฝากวางเรียบร้อยแล้ว</div>
+              <div className="text-emerald-700">โน้ตที่ส่งให้ไรเดอร์: {job.buyer_drop_note}</div>
             </div>
           )}
         </div>
       )}
 
-      {/* เมื่อไรเดอร์ส่งถึงที่หมายแล้ว */}
+      {/* เมื่อไรเดอร์ส่งถึงที่หมายแล้ว (กรณีรับเอง หรือยังไม่ปิดอัตโนมัติ) */}
       {job.status === "DELIVERED_PENDING_CONFIRM" && (
         <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-500 space-y-2">
           <div className="flex items-center justify-between gap-1">
@@ -516,7 +665,6 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
             </div>
           )}
 
-          {/* รีวิวดาวขนาดกะทัดรัด */}
           <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
             <span className="text-[11px] font-black text-slate-700">ให้คะแนน:</span>
             <div className="flex items-center gap-0.5">
