@@ -1862,7 +1862,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
         </div>
       )}
 
-      <<div className="max-w-4xl mx-auto px-4 space-y-4">
+      <div className="max-w-4xl mx-auto px-4 space-y-4">
         {/* ส่วนหัวหน้ากระดาน */}
         <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white rounded-2xl p-4 shadow-lg flex items-center justify-between gap-2">
           <div>
