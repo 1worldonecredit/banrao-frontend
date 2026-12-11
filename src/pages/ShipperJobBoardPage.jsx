@@ -1310,35 +1310,24 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
       <TopNavbar />
 
       {floatingAlertJob && !hasOngoingJob && (
-        <div className="fixed top-20 left-3 right-3 z-40 max-w-2xl mx-auto">
-          <div className="rounded-2xl bg-slate-950/95 text-white border-2 border-emerald-400 shadow-2xl p-3.5 backdrop-blur-md">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="p-2 rounded-xl bg-emerald-500/20 text-emerald-300">
-                  <BellRing size={18} />
+        <div className="fixed top-14 left-2 right-2 z-40 max-w-lg mx-auto">
+          <div className="rounded-xl bg-slate-950/95 text-white border border-emerald-400/90 shadow-lg px-2.5 py-2 backdrop-blur-md">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 shrink-0">
+                  <BellRing size={14} />
                 </span>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-black text-emerald-400">
-                      งานใหม่เข้าใกล้คุณ! #{floatingAlertJob.job_no}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] leading-tight">
+                    <span className="font-black text-emerald-400 truncate">
+                      งานใหม่ #{floatingAlertJob.job_no}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-extrabold">
+                    <span className="px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 text-[9px] font-bold shrink-0">
                       {formatMinutesAgo(floatingAlertJob.created_at, nowTs)}
                     </span>
                   </div>
-                  <div className="text-sm font-black text-white mt-0.5">
-                    ร้าน: {floatingAlertJob.pickup_name}
-                  </div>
-                  <div className="text-[11px] text-slate-300 mt-0.5">
-                    ระยะทาง {floatingAlertJob.routeKm} กม. • ราคางาน ฿
-                    {(
-                      Number(floatingAlertJob.item_collateral_amount || 0) +
-                      Number(floatingAlertJob.shipper_net_earning || 0)
-                    ).toLocaleString()}{" "}
-                    •{" "}
-                    <strong className="text-emerald-400">
-                      รายได้ของคุณ ฿{Number(floatingAlertJob.shipper_net_earning || 0).toLocaleString()}
-                    </strong>
+                  <div className="text-xs font-bold text-white truncate mt-0.5">
+                    {floatingAlertJob.pickup_name} • {floatingAlertJob.routeKm} กม.
                   </div>
                 </div>
               </div>
@@ -1346,45 +1335,59 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
               <button
                 type="button"
                 onClick={() => setFloatingAlertJob(null)}
-                className="text-xs text-slate-400 hover:text-white px-2 py-1"
+                className="text-[11px] text-slate-400 hover:text-white px-1.5 py-0.5 shrink-0"
               >
-                ปิด
+                ✕
               </button>
             </div>
 
-            <div className="flex items-center justify-end gap-2 mt-3 pt-2.5 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={() =>
-                  speakFromSystem(
-                    "SHIPPER_NEW_JOB_ALERT",
-                    {
-                      shop_name: floatingAlertJob.pickup_name || "",
-                      distance_km: floatingAlertJob.routeKm,
-                      total_price:
-                        Number(floatingAlertJob.item_collateral_amount || 0) +
-                        Number(floatingAlertJob.shipper_net_earning || 0),
-                      net_earning: Number(floatingAlertJob.shipper_net_earning || 0),
-                    },
-                    `งานจากร้าน ${floatingAlertJob.pickup_name} ระยะทาง ${
-                      floatingAlertJob.routeKm
-                    } กิโลเมตร รายได้สุทธิ ${Number(
-                      floatingAlertJob.shipper_net_earning || 0
-                    )} บาทครับ`
-                  )
-                }
-                className="px-3 py-1.5 rounded-xl bg-slate-800 text-emerald-300 border border-emerald-500/40 text-xs font-extrabold flex items-center gap-1"
-              >
-                <Volume2 size={14} /> ฟังเสียง AI
-              </button>
-              <button
-                type="button"
-                disabled={busyJobId === floatingAlertJob.job_id}
-                onClick={() => handleAcceptJob(floatingAlertJob)}
-                className="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black"
-              >
-                {busyJobId === floatingAlertJob.job_id ? "กำลังรับงาน..." : "กดรับงานทันที"}
-              </button>
+            <div className="flex items-center justify-between gap-1.5 mt-1.5 pt-1.5 border-t border-slate-800/80">
+              <div className="text-[11px] text-slate-300 truncate">
+                ยอด ฿
+                {(
+                  Number(floatingAlertJob.item_collateral_amount || 0) +
+                  Number(floatingAlertJob.shipper_net_earning || 0)
+                ).toLocaleString()}{" "}
+                •{" "}
+                <strong className="text-emerald-400">
+                  รับสุทธิ ฿{Number(floatingAlertJob.shipper_net_earning || 0).toLocaleString()}
+                </strong>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    speakFromSystem(
+                      "SHIPPER_NEW_JOB_ALERT",
+                      {
+                        shop_name: floatingAlertJob.pickup_name || "",
+                        distance_km: floatingAlertJob.routeKm,
+                        total_price:
+                          Number(floatingAlertJob.item_collateral_amount || 0) +
+                          Number(floatingAlertJob.shipper_net_earning || 0),
+                        net_earning: Number(floatingAlertJob.shipper_net_earning || 0),
+                      },
+                      `งานจากร้าน ${floatingAlertJob.pickup_name} ระยะทาง ${
+                        floatingAlertJob.routeKm
+                      } กิโลเมตร รายได้สุทธิ ${Number(
+                        floatingAlertJob.shipper_net_earning || 0
+                      )} บาทครับ`
+                    )
+                  }
+                  className="px-2 py-1 rounded-lg bg-slate-800 text-emerald-300 border border-emerald-500/40 text-[11px] font-bold flex items-center gap-1"
+                >
+                  <Volume2 size={12} /> ฟัง
+                </button>
+                <button
+                  type="button"
+                  disabled={busyJobId === floatingAlertJob.job_id}
+                  onClick={() => handleAcceptJob(floatingAlertJob)}
+                  className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black"
+                >
+                  {busyJobId === floatingAlertJob.job_id ? "กำลังรับ..." : "รับงาน"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
