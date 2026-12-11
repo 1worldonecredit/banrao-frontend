@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
@@ -28,15 +28,29 @@ import CompactNumPad from "../CompactNumPad";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
+function isValidCoord(lat, lng) {
+  const nLat = Number(lat);
+  const nLng = Number(lng);
+  return (
+    Number.isFinite(nLat) &&
+    Number.isFinite(nLng) &&
+    Math.abs(nLat) <= 90 &&
+    Math.abs(nLng) <= 180 &&
+    !(nLat === 0 && nLng === 0)
+  );
+}
+
 function calcDistanceKm(lat1, lng1, lat2, lng2) {
-  if (!lat1 || !lng1 || !lat2 || !lng2) return 0;
+  if (!isValidCoord(lat1, lng1) || !isValidCoord(lat2, lng2)) return 0;
   const R = 6371;
   const toRad = (d) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
+  const dLat = toRad(Number(lat2) - Number(lat1));
+  const dLng = toRad(Number(lng2) - Number(lng1));
   const a =
     Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    Math.cos(toRad(Number(lat1))) *
+      Math.cos(toRad(Number(lat2))) *
+      Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
@@ -51,7 +65,19 @@ export default function ShopCheckoutModal({
   const accountId = userData.account_id || userData.id || "";
   const cachedCoords = JSON.parse(localStorage.getItem("lastUserCoords") || "null");
 
+  const initialLat = isValidCoord(cachedCoords?.lat, cachedCoords?.lng)
+    ? Number(cachedCoords.lat)
+    : isValidCoord(shop?.lat, shop?.lng)
+    ? Number(shop.lat)
+    : 16.4189;
+  const initialLng = isValidCoord(cachedCoords?.lat, cachedCoords?.lng)
+    ? Number(cachedCoords.lng)
+    : isValidCoord(shop?.lat, shop?.lng)
+    ? Number(shop.lng)
+    : 101.1551;
+
   const [loadingCtx, setLoadingCtx] = useState(true);
+  const [locatingPin, setLocatingPin] = useState(false);
   const [feeSettings, setFeeSettings] = useState({
     buyer_service_fee: 0,
     delivery_base_fee: 10,
@@ -68,6 +94,9 @@ export default function ShopCheckoutModal({
     phone: userData.username_phone || userData.phone || "",
     avatar_url: userData.profile_image_url || userData.avatar_url || null,
     wallet_balance: Number(userData.wallet_balance || 0),
+    home_address: userData.address || "",
+    home_lat: userData.lat ?? userData.address_lat ?? null,
+    home_lng: userData.lng ?? userData.address_lng ?? null,
   });
 
   const canDelivery = cartEntries.every((c) => c.item.allow_delivery !== false);
@@ -82,13 +111,11 @@ export default function ShopCheckoutModal({
 
   const [fulfillmentType, setFulfillmentType] = useState(defaultFulfillment);
   const [addressMode, setAddressMode] = useState("CURRENT_GPS"); // HOME | CURRENT_GPS
-  const [deliveryAddress, setDeliveryAddress] = useState(
-    userData.address || shop?.address || ""
-  );
+  const [deliveryAddress, setDeliveryAddress] = useState("");
   const [pinAddressText, setPinAddressText] = useState("");
   const [deliveryPin, setDeliveryPin] = useState({
-    lat: Number(cachedCoords?.lat || shop?.lat || 16.4189),
-    lng: Number(cachedCoords?.lng || shop?.lng || 101.1551),
+    lat: Number(initialLat.toFixed(6)),
+    lng: Number(initialLng.toFixed(6)),
   });
   const [buyerNote, setBuyerNote] = useState("");
 
@@ -104,7 +131,19 @@ export default function ShopCheckoutModal({
   const mapRef = useRef(null);
   const markerRef = useRef(null);
 
-  // ดึงข้อมูลผู้ซื้อจริง (ชื่อ-นามสกุล, รูปโปรไฟล์, ยอด Wallet) + ค่าบริการกลาง
+  const moveMapAndPin = useCallback((lat, lng, zoomLevel = 17) => {
+    const nLat = Number(Number(lat).toFixed(6));
+    const nLng = Number(Number(lng).toFixed(6));
+    setDeliveryPin({ lat: nLat, lng: nLng });
+    if (markerRef.current) {
+      markerRef.current.setLatLng([nLat, nLng]);
+    }
+    if (mapRef.current) {
+      mapRef.current.setView([nLat, nLng], zoomLevel);
+    }
+  }, []);
+
+  // ดึงข้อมูลผู้ซื้อจริง (ชื่อ-นามสกุล, รูปโปรไฟล์, ยอด Wallet, ที่อยู่บ้าน) + ค่าบริการกลาง
   useEffect(() => {
     if (!accountId) return setLoadingCtx(false);
     setLoadingCtx(true);
@@ -115,15 +154,24 @@ export default function ShopCheckoutModal({
       .then((d) => {
         if (d.success) {
           if (d.fee_settings) setFeeSettings(d.fee_settings);
-          if (d.buyer) setBuyerInfo((prev) => ({ ...prev, ...d.buyer }));
+          if (d.buyer) {
+            setBuyerInfo((prev) => ({
+              ...prev,
+              ...d.buyer,
+              home_address: d.buyer.address || d.buyer.home_address || prev.home_address || userData.address || "",
+              home_lat: d.buyer.lat ?? d.buyer.address_lat ?? prev.home_lat,
+              home_lng: d.buyer.lng ?? d.buyer.address_lng ?? prev.home_lng,
+            }));
+          }
         }
       })
       .catch(() => {})
       .finally(() => setLoadingCtx(false));
   }, [accountId]);
 
-  // แปลงพิกัดหมุดเป็นที่อยู่ละเอียดภาษาไทย (ป้องกันปักหมุดผิด)
-  const fetchPinAddress = async (lat, lng) => {
+  // แปลงพิกัดหมุดเป็นที่อยู่ละเอียดภาษาไทย (Reverse Geocoding)
+  const fetchPinAddress = useCallback(async (lat, lng) => {
+    if (!isValidCoord(lat, lng)) return;
     try {
       const r = await fetch(
         `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=th`
@@ -135,16 +183,49 @@ export default function ShopCheckoutModal({
     } catch {
       // ignore
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (fulfillmentType === "DELIVERY" && deliveryPin.lat && deliveryPin.lng) {
+    if (fulfillmentType === "DELIVERY" && isValidCoord(deliveryPin.lat, deliveryPin.lng)) {
       fetchPinAddress(deliveryPin.lat, deliveryPin.lng);
     }
-  }, [deliveryPin.lat, deliveryPin.lng, fulfillmentType]);
+  }, [deliveryPin.lat, deliveryPin.lng, fulfillmentType, fetchPinAddress]);
+
+  // แปลงที่อยู่ข้อความเป็นพิกัด (Forward Geocoding) เมื่อเลือก "ส่งที่บ้าน (ตามระบบ)"
+  const geocodeAddressToPin = useCallback(
+    async (addrText, fallbackLat, fallbackLng) => {
+      const cleaned = String(addrText || "").trim();
+      if (isValidCoord(fallbackLat, fallbackLng)) {
+        moveMapAndPin(fallbackLat, fallbackLng, 17);
+        return;
+      }
+      if (!cleaned) return;
+
+      setLocatingPin(true);
+      try {
+        const query = cleaned.includes("ประเทศไทย") || cleaned.includes("Thailand")
+          ? cleaned
+          : `${cleaned} ประเทศไทย`;
+        const r = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=th&q=${encodeURIComponent(
+            query
+          )}`
+        );
+        const list = await r.json();
+        if (Array.isArray(list) && list[0]?.lat && list[0]?.lon) {
+          moveMapAndPin(list[0].lat, list[0].lon, 17);
+        }
+      } catch {
+        // ignore
+      } finally {
+        setLocatingPin(false);
+      }
+    },
+    [moveMapAndPin]
+  );
 
   // สร้างหมุดรูปโปรไฟล์ผู้ซื้อบนแผนที่ดาวเทียม
-  const buildBuyerAvatarIcon = () => {
+  const buildBuyerAvatarIcon = useCallback(() => {
     const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(
       buyerInfo.full_name || "U"
     )}&background=e11d48&color=fff&size=64`;
@@ -164,7 +245,7 @@ export default function ShopCheckoutModal({
       iconSize: [42, 58],
       iconAnchor: [0, 0],
     });
-  };
+  }, [buyerInfo.avatar_url, buyerInfo.full_name]);
 
   useEffect(() => {
     if (fulfillmentType !== "DELIVERY" || !mapElRef.current || createdOrder) {
@@ -188,7 +269,7 @@ export default function ShopCheckoutModal({
         attribution: "Google Satellite",
       }).addTo(map);
 
-      if (shop?.lat && shop?.lng) {
+      if (isValidCoord(shop?.lat, shop?.lng)) {
         L.circleMarker([Number(shop.lat), Number(shop.lng)], {
           radius: 8,
           color: "#ffffff",
@@ -207,6 +288,7 @@ export default function ShopCheckoutModal({
 
       marker.on("dragend", () => {
         const pos = marker.getLatLng();
+        setAddressMode("CURRENT_GPS");
         setDeliveryPin({
           lat: Number(pos.lat.toFixed(6)),
           lng: Number(pos.lng.toFixed(6)),
@@ -214,11 +296,11 @@ export default function ShopCheckoutModal({
       });
 
       map.on("click", (e) => {
-        marker.setLatLng([e.latlng.lat, e.latlng.lng]);
-        setDeliveryPin({
-          lat: Number(e.latlng.lat.toFixed(6)),
-          lng: Number(e.latlng.lng.toFixed(6)),
-        });
+        const nLat = Number(e.latlng.lat.toFixed(6));
+        const nLng = Number(e.latlng.lng.toFixed(6));
+        marker.setLatLng([nLat, nLng]);
+        setAddressMode("CURRENT_GPS");
+        setDeliveryPin({ lat: nLat, lng: nLng });
       });
 
       mapRef.current = map;
@@ -235,7 +317,7 @@ export default function ShopCheckoutModal({
         markerRef.current = null;
       }
     };
-  }, [fulfillmentType, buyerInfo.avatar_url, buyerInfo.full_name, createdOrder]);
+  }, [fulfillmentType, buildBuyerAvatarIcon, createdOrder, shop?.lat, shop?.lng]);
 
   const {
     totalQty,
@@ -253,7 +335,7 @@ export default function ShopCheckoutModal({
       0
     );
     const dist =
-      fulfillmentType === "DELIVERY" && shop?.lat && shop?.lng
+      fulfillmentType === "DELIVERY" && isValidCoord(shop?.lat, shop?.lng)
         ? calcDistanceKm(
             Number(shop.lat),
             Number(shop.lng),
@@ -290,35 +372,48 @@ export default function ShopCheckoutModal({
 
   const insufficientBalance = !loadingCtx && buyerInfo.wallet_balance < grandTotal;
 
+  const handleUseCurrentGPS = useCallback(() => {
+    if (!navigator.geolocation) return alert("อุปกรณ์นี้ไม่รองรับ GPS");
+    setLocatingPin(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        localStorage.setItem("lastUserCoords", JSON.stringify({ lat, lng }));
+        moveMapAndPin(lat, lng, 17);
+        setLocatingPin(false);
+      },
+      () => {
+        setLocatingPin(false);
+        alert("ไม่สามารถดึงพิกัด GPS ปัจจุบันได้ กรุณาขยับหมุดบนแผนที่ด้วยตนเองครับ");
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  }, [moveMapAndPin]);
+
   const handleSelectAddressMode = (mode) => {
     setAddressMode(mode);
     if (mode === "HOME") {
-      setDeliveryAddress(userData.address || shop?.address || "");
+      const homeAddr = buyerInfo.home_address || userData.address || "";
+      setDeliveryAddress(homeAddr);
+      if (homeAddr || isValidCoord(buyerInfo.home_lat, buyerInfo.home_lng)) {
+        geocodeAddressToPin(homeAddr, buyerInfo.home_lat, buyerInfo.home_lng);
+      }
     } else {
       handleUseCurrentGPS();
     }
   };
 
-  const handleUseCurrentGPS = () => {
-    if (!navigator.geolocation) return alert("อุปกรณ์นี้ไม่รองรับ GPS");
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        setDeliveryPin({ lat, lng });
-        markerRef.current?.setLatLng([lat, lng]);
-        mapRef.current?.setView([lat, lng], 17);
-      },
-      () => alert("ไม่สามารถดึงพิกัด GPS ปัจจุบันได้"),
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
-  };
-
   // กดปุ่มสั่งซื้อ → เปิดหน้าต่างยืนยัน PIN 6 หลักก่อนตัดเงิน
   const handleOpenPinConfirm = () => {
     if (cartEntries.length === 0) return;
-    if (fulfillmentType === "DELIVERY" && !deliveryAddress.trim() && !pinAddressText) {
-      return alert("กรุณาระบุที่อยู่สำหรับจัดส่ง");
+    if (
+      fulfillmentType === "DELIVERY" &&
+      !deliveryAddress.trim() &&
+      !pinAddressText &&
+      !isValidCoord(deliveryPin.lat, deliveryPin.lng)
+    ) {
+      return alert("กรุณาระบุที่อยู่หรือปักหมุดจุดจัดส่งบนแผนที่ก่อนครับ");
     }
     if (insufficientBalance) {
       return alert("ยอดเงินในกระเป๋าไม่เพียงพอ กรุณาเติมเงินก่อนสั่งซื้อ");
@@ -328,7 +423,7 @@ export default function ShopCheckoutModal({
     setShowPinModal(true);
   };
 
-  // ยืนยัน PIN แล้วส่งคำสั่งซื้อ + หักเงินพักกลาง (Escrow)
+  // ยืนยัน PIN แล้วส่งคำสั่งซื้อ + หักเงินพักกลาง (Escrow) โดยส่งพิกัดและที่อยู่จริงตามหมุดล่าสุด
   const handleSubmitOrderWithPin = async (e) => {
     e.preventDefault();
     if (pinInput.length < 6) {
@@ -338,8 +433,12 @@ export default function ShopCheckoutModal({
     setSubmitting(true);
     setPinError("");
     try {
-      const finalAddress =
-        deliveryAddress.trim() || pinAddressText || "จัดส่งตามพิกัดหมุด GPS";
+      const exactPinLabel = `พิกัด ${deliveryPin.lat}, ${deliveryPin.lng}`;
+      const resolvedAddress = deliveryAddress.trim()
+        ? pinAddressText && !deliveryAddress.includes(pinAddressText.slice(0, 12))
+          ? `${deliveryAddress.trim()} (${pinAddressText})`
+          : deliveryAddress.trim()
+        : pinAddressText || exactPinLabel;
 
       const res = await fetch(`${API_BASE}/api/shops/orders/checkout`, {
         method: "POST",
@@ -349,9 +448,9 @@ export default function ShopCheckoutModal({
           buyer_account_id: accountId,
           pin: pinInput,
           fulfillment_type: fulfillmentType,
-          delivery_address: fulfillmentType === "DELIVERY" ? finalAddress : null,
-          delivery_lat: fulfillmentType === "DELIVERY" ? deliveryPin.lat : null,
-          delivery_lng: fulfillmentType === "DELIVERY" ? deliveryPin.lng : null,
+          delivery_address: fulfillmentType === "DELIVERY" ? resolvedAddress : null,
+          delivery_lat: fulfillmentType === "DELIVERY" ? Number(deliveryPin.lat) : null,
+          delivery_lng: fulfillmentType === "DELIVERY" ? Number(deliveryPin.lng) : null,
           buyer_note: buyerNote.trim(),
           items: cartEntries.map((c) => ({
             item_id: c.item.item_id,
@@ -376,6 +475,12 @@ export default function ShopCheckoutModal({
       setShowPinModal(false);
       setCreatedOrder({
         ...data.order,
+        delivery_address:
+          fulfillmentType === "DELIVERY"
+            ? data.order?.delivery_address || resolvedAddress
+            : null,
+        delivery_lat: Number(deliveryPin.lat),
+        delivery_lng: Number(deliveryPin.lng),
         items_snapshot: cartEntries,
         pin_address: pinAddressText,
       });
@@ -424,7 +529,6 @@ export default function ShopCheckoutModal({
 
   if (cartEntries.length === 0 && !createdOrder) return null;
 
-
   // =========================================================================
   // สลิปหลักฐานคำสั่งซื้อเต็มรูปแบบ (แสดงทันทีหลังยืนยัน PIN และพักเงินสำเร็จ)
   // =========================================================================
@@ -440,7 +544,6 @@ export default function ShopCheckoutModal({
     return (
       <div className="fixed inset-0 z-[150] bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-3">
         <div className="bg-white rounded-3xl max-w-md w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200">
-          {/* หัวสลิปสีเขียว */}
           <div className="bg-gradient-to-r from-emerald-600 to-teal-700 text-white p-5 text-center space-y-1">
             <CheckCircle2 size={40} className="mx-auto text-emerald-200" />
             <div className="font-black text-lg">สลิปยืนยันคำสั่งซื้อ (Escrow)</div>
@@ -453,7 +556,6 @@ export default function ShopCheckoutModal({
           </div>
 
           <div className="p-4 space-y-3 text-xs">
-            {/* เลขที่ออเดอร์ + เวลา */}
             <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200 space-y-1.5">
               <div className="flex justify-between">
                 <span className="text-slate-500">เลขที่ออเดอร์</span>
@@ -477,7 +579,6 @@ export default function ShopCheckoutModal({
               </div>
             </div>
 
-            {/* ที่อยู่จัดส่งละเอียด */}
             {createdOrder.fulfillment_type === "DELIVERY" && (
               <div className="bg-rose-50/60 rounded-2xl p-3 border border-rose-200 space-y-1">
                 <div className="font-extrabold text-rose-700 flex items-center gap-1">
@@ -486,15 +587,17 @@ export default function ShopCheckoutModal({
                 <div className="text-slate-900 font-bold text-xs leading-relaxed">
                   {createdOrder.delivery_address}
                 </div>
+                <div className="text-[11px] text-slate-700 font-bold">
+                  พิกัด GPS ที่บันทึก: {createdOrder.delivery_lat}, {createdOrder.delivery_lng}
+                </div>
                 {createdOrder.pin_address && (
                   <div className="text-[11px] text-slate-600 leading-snug">
-                    พิกัดแผนที่: {createdOrder.pin_address}
+                    ที่อยู่จากหมุด: {createdOrder.pin_address}
                   </div>
                 )}
               </div>
             )}
 
-            {/* รายการสินค้าและยอดเงิน */}
             <div className="border-y border-dashed border-slate-300 py-3 space-y-1.5">
               {createdOrder.items_snapshot?.map(({ item, qty }) => (
                 <div key={item.item_id} className="flex justify-between">
@@ -516,7 +619,6 @@ export default function ShopCheckoutModal({
               </div>
             </div>
 
-            {/* QR Code ยืนยันรับสินค้า */}
             <div className="text-center bg-slate-50 rounded-2xl p-3 border border-slate-200 space-y-1.5">
               <div className="font-extrabold text-slate-800 flex items-center justify-center gap-1">
                 <QrCode size={15} className="text-emerald-600" /> QR Code ยืนยันรับสินค้า (ใช้คู่กับ PIN)
@@ -531,7 +633,6 @@ export default function ShopCheckoutModal({
               </div>
             </div>
 
-            {/* ปุ่มยกเลิกออเดอร์ + ปุ่มปิดสลิป */}
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button
                 type="button"
@@ -565,7 +666,6 @@ export default function ShopCheckoutModal({
   // =========================================================================
   return (
     <div className="fixed inset-0 z-[140] bg-slate-100 flex flex-col max-w-md mx-auto shadow-2xl">
-      {/* 1. Header */}
       <div className="bg-white px-3 py-3 border-b border-slate-200 flex items-center gap-2 shrink-0">
         <button
           type="button"
@@ -582,9 +682,7 @@ export default function ShopCheckoutModal({
         </div>
       </div>
 
-      {/* เนื้อหาเลื่อนได้ */}
       <div className="flex-1 overflow-y-auto space-y-2.5 pb-28">
-        {/* 2. เลือกรูปแบบการรับสินค้า + ข้อมูลผู้ซื้อ + แผนที่ปักหมุด */}
         <div className="bg-white p-3.5 space-y-3">
           <div className="text-xs font-extrabold text-slate-800">
             เลือกรูปแบบการรับสินค้า
@@ -631,7 +729,6 @@ export default function ShopCheckoutModal({
             )}
           </div>
 
-          {/* ข้อมูลผู้สั่งซื้อจริงพร้อมรูปโปรไฟล์ */}
           <div className="pt-2 border-t border-slate-100 space-y-2.5">
             <div className="flex items-center gap-2.5">
               <img
@@ -656,7 +753,6 @@ export default function ShopCheckoutModal({
 
             {fulfillmentType === "DELIVERY" && (
               <>
-                {/* ปุ่มเลือก: ส่งที่บ้าน หรือ พิกัดปัจจุบัน */}
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -682,21 +778,35 @@ export default function ShopCheckoutModal({
                   </button>
                 </div>
 
-                {/* แผนที่ดาวเทียมพร้อมหมุดรูปโปรไฟล์ผู้ซื้อ */}
                 <div className="space-y-1.5">
-                  <div
-                    ref={mapElRef}
-                    className="w-full h-48 rounded-2xl overflow-hidden border-2 border-slate-200 z-0"
-                  />
-                  {/* กล่องแสดงที่อยู่ละเอียดจากหมุด (ตัวอักษรใหญ่ ชัด ป้องกันปักหมุดผิด) */}
+                  <div className="relative">
+                    <div
+                      ref={mapElRef}
+                      className="w-full h-48 rounded-2xl overflow-hidden border-2 border-slate-200 z-0"
+                    />
+                    {locatingPin && (
+                      <div className="absolute inset-0 bg-slate-900/40 rounded-2xl flex items-center justify-center text-white text-xs font-extrabold gap-1.5">
+                        <Loader2 size={15} className="animate-spin" /> กำลังค้นหาพิกัดบนแผนที่...
+                      </div>
+                    )}
+                  </div>
+
                   <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 space-y-1">
-                    <div className="text-[11px] font-black text-amber-800 flex items-center gap-1">
-                      <MapPin size={13} className="text-rose-600" />
-                      ตำแหน่งหมุดจัดส่งปัจจุบัน (ระยะทาง {distanceKm} กม. • ~{estTravelMin} นาที)
+                    <div className="text-[11px] font-black text-amber-800 flex items-center justify-between gap-1">
+                      <span className="flex items-center gap-1">
+                        <MapPin size={13} className="text-rose-600" />
+                        ตำแหน่งหมุดจัดส่ง (ระยะทาง {distanceKm} กม. • ~{estTravelMin} นาที)
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-600">
+                        {deliveryPin.lat}, {deliveryPin.lng}
+                      </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 leading-snug">
                       {pinAddressText ||
                         `พิกัด ${deliveryPin.lat}, ${deliveryPin.lng}`}
+                    </div>
+                    <div className="text-[10px] text-amber-800">
+                      แตะหรือลากหมุดรูปโปรไฟล์บนแผนที่เพื่อปรับจุดส่งให้ตรงหน้าบ้าน/จุดวางจริง
                     </div>
                   </div>
 
@@ -704,7 +814,7 @@ export default function ShopCheckoutModal({
                     rows={2}
                     value={deliveryAddress}
                     onChange={(e) => setDeliveryAddress(e.target.value)}
-                    placeholder="เพิ่มรายละเอียดบ้านเลขที่ สีรั้ว หรือจุดสังเกตให้ชัดเจน..."
+                    placeholder="ระบุบ้านเลขที่ หมู่ ตำบล/อำเภอ หรือจุดสังเกตให้ชัดเจน..."
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
@@ -715,7 +825,6 @@ export default function ShopCheckoutModal({
           <div className="h-1 w-full rounded-full bg-[repeating-linear-gradient(90deg,#10b981_0_16px,transparent_16px_22px,#f43f5e_22px_38px,transparent_38px_44px)] opacity-70" />
         </div>
 
-        {/* แถบเวลาประมาณการ */}
         <div className="bg-amber-50 border-y border-amber-200 px-3.5 py-2 flex items-center gap-2 text-[11px] text-amber-900 font-bold">
           <Clock size={14} className="shrink-0 text-amber-600" />
           <span>
@@ -724,7 +833,6 @@ export default function ShopCheckoutModal({
           </span>
         </div>
 
-        {/* 3. รายการสินค้า */}
         <div className="bg-white p-3.5 space-y-3">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
             <div className="flex items-center gap-1.5 font-black text-slate-900 text-xs">
@@ -790,7 +898,6 @@ export default function ShopCheckoutModal({
           </div>
         </div>
 
-        {/* 4. สรุปคำสั่งซื้อ */}
         <div className="bg-white p-3.5 space-y-2 text-xs">
           <div className="font-black text-slate-900 text-sm mb-1">สรุปคำสั่งซื้อ</div>
           <div className="flex justify-between text-slate-600">
@@ -826,7 +933,6 @@ export default function ShopCheckoutModal({
           </div>
         </div>
 
-        {/* 5. กระเป๋าเงิน Wallet */}
         <div className="bg-white p-3.5 space-y-2 text-xs">
           <div className="font-black text-slate-900 text-sm">วิธีการชำระเงิน</div>
           <div className="p-3 rounded-xl border-2 border-emerald-500 bg-emerald-50/40 flex items-center justify-between">
@@ -850,7 +956,6 @@ export default function ShopCheckoutModal({
         </div>
       </div>
 
-      {/* 6. แถบปุ่มสั่งซื้อติดขอบล่าง */}
       <div className="bg-white border-t border-slate-200 px-4 py-3 space-y-2 shrink-0">
         <div className="flex items-center justify-between text-xs">
           <span className="font-bold text-slate-700">ทั้งหมด ({totalQty} รายการ)</span>
@@ -869,8 +974,7 @@ export default function ShopCheckoutModal({
         </button>
       </div>
 
-      {/* Modal ยืนยันรหัส PIN 6 หลักก่อนตัดเงิน */}
-     {showPinModal && (
+      {showPinModal && (
         <div className="fixed inset-0 z-[160] bg-black/70 backdrop-blur-xs flex items-center justify-center p-3">
           <form
             onSubmit={handleSubmitOrderWithPin}
