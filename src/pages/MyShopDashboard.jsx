@@ -20,6 +20,7 @@ import {
   Sparkles,
   Calculator,
   TrendingUp,
+  Truck,
 } from "lucide-react";
 import Layout from "../components/Layout";
 import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
@@ -27,6 +28,7 @@ import MerchantOrdersTab from "../components/shop/MerchantOrdersTab";
 import ThaiPromoCountdown from "../components/shop/ThaiPromoCountdown";
 import FinancialSummaryPanel from "../components/shop/FinancialSummaryPanel";
 import ThaiDateTimePicker from "../components/shop/ThaiDateTimePicker";
+import ShopRidersPerformanceTab from "../components/shop/ShopRidersPerformanceTab";
 
 const API_BASE = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
@@ -540,6 +542,18 @@ export default function MyShopDashboard() {
               >
                 <TrendingUp size={15} /> สรุปรายได้
               </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab("RIDERS")}
+                className={`flex-1 py-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+                  activeTab === "RIDERS"
+                    ? "bg-white text-emerald-700 shadow-sm"
+                    : "text-slate-500"
+                }`}
+              >
+                <Truck size={15} /> รถ / ไรเดอร์
+              </button>
             </div>
 
                
@@ -969,6 +983,10 @@ export default function MyShopDashboard() {
                 shopId={shop.shop_id}
                 accountId={accountId}
               />
+            )}
+
+            {activeTab === "RIDERS" && (
+              <ShopRidersPerformanceTab shopId={shop.shop_id} />
             )}
 
             {activeTab === "PRODUCTS" && (
