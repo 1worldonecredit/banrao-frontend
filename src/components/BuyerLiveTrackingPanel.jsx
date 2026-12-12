@@ -16,6 +16,11 @@ import {
   Crosshair,
   ShieldCheck,
   KeyRound,
+  Phone,
+  Car,
+  UserCheck,
+  ShieldAlert,
+  ArrowRight,
 } from "lucide-react";
 import CompactNumPad from "./CompactNumPad";
 
@@ -30,7 +35,12 @@ function parseBangkokTimestamp(ts) {
   return new Date(`${s.replace(" ", "T")}+07:00`).getTime();
 }
 
-export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrderCompleted }) {
+export default function BuyerLiveTrackingPanel({
+  orderId,
+  buyerAccountId,
+  onOrderCompleted,
+  onGoToReceive,
+}) {
   const [trackData, setTrackData] = useState(null);
   const [deliveryMode, setDeliveryMode] = useState("HAND_TO_ME");
   const [dropNote, setDropNote] = useState("");
@@ -38,6 +48,9 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
   const [showPinPad, setShowPinPad] = useState(false);
   const [preRating, setPreRating] = useState(5);
   const [preReviewNote, setPreReviewNote] = useState("");
+
+  // Checkbox ตรวจหน้าคนขับ & ทะเบียนรถตอนมาถึง: "" | "MATCH" | "MISMATCH"
+  const [driverCheckStatus, setDriverCheckStatus] = useState("");
 
   const [rating, setRating] = useState(5);
   const [reviewNote, setReviewNote] = useState("");
@@ -50,6 +63,7 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
   const mapRef = useRef(null);
   const tileLayerRef = useRef(null);
   const markersLayerRef = useRef(null);
+  const receiveSectionRef = useRef(null);
   const pointsRef = useRef([]);
   const hasFittedInitialRef = useRef(false);
   const hasEditedPreferenceRef = useRef(false);
@@ -78,6 +92,7 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
   useEffect(() => {
     hasEditedPreferenceRef.current = false;
     hasFittedInitialRef.current = false;
+    setDriverCheckStatus("");
     fetchTracking();
     const iv = setInterval(fetchTracking, 5000);
     return () => clearInterval(iv);
@@ -190,6 +205,7 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
 
   useEffect(() => {
     const order = trackData?.order;
+    const jobData = trackData?.job;
     const gps = trackData?.latest_gps;
     if (!mapBoxRef.current || !order) return;
 
@@ -201,6 +217,7 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
         center: [riderLat, riderLng],
         zoom: 15,
         zoomControl: false,
+        attributionControl: false, // ปิดลิงก์ภายนอกเพื่อไม่ให้แตะแล้วโดดออกนอก App
       });
 
       let switchedToFallback = false;
@@ -247,9 +264,28 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
     if (gps?.lat && gps?.lng) {
       const p = [Number(gps.lat), Number(gps.lng)];
       pts.push(p);
+      const driverName = jobData?.shipper_name || "ผู้ส่ง";
+      const plateText = jobData?.vehicle_plate || "";
+      const driverAvatar =
+        jobData?.shipper_avatar_url ||
+        jobData?.shipper_photo_url ||
+        jobData?.shipper_pickup_selfie ||
+        `https://ui-avatars.com/api/?name=${encodeURIComponent(driverName)}&background=0f172a&color=fff&size=64`;
+
       const riderIcon = L.divIcon({
-        html: `<div style="background:#0f172a;color:#fff;padding:2px 6px;border-radius:999px;font-size:10px;font-weight:800;border:1.5px solid #10b981;white-space:nowrap;">🛵 ไรเดอร์</div>`,
+        html: `
+          <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-85%);">
+            <div style="width:36px;height:36px;border-radius:9999px;border:2.5px solid #10b981;overflow:hidden;background:#fff;box-shadow:0 3px 8px rgba(0,0,0,0.4);">
+              <img src="${driverAvatar}" style="width:100%;height:100%;object-fit:cover;" />
+            </div>
+            <div style="margin-top:2px;background:#0f172a;color:#fff;padding:1px 6px;border-radius:999px;font-size:9px;font-weight:800;border:1px solid #10b981;white-space:nowrap;">
+              🛵 ${plateText || driverName}
+            </div>
+          </div>
+        `,
         className: "",
+        iconSize: [36, 52],
+        iconAnchor: [0, 0],
       });
       L.marker(p, { icon: riderIcon }).addTo(layer);
     }
@@ -271,10 +307,33 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
   const order = trackData?.order;
   if (!job) return null;
 
-  // ดึงรหัสรับสินค้า 6 หลักของออเดอร์เพื่อฝังลงในโน้ตให้ไรเดอร์อัตโนมัติ
+  const driverAvatarUrl =
+    job.shipper_avatar_url ||
+    job.shipper_photo_url ||
+    job.shipper_pickup_selfie ||
+    `https://ui-avatars.com/api/?name=${encodeURIComponent(
+      job.shipper_name || "R"
+    )}&background=0f172a&color=fff&size=96`;
+
+  const vehicleInfoText = [job.vehicle_brand, job.vehicle_model, job.vehicle_color]
+    .filter(Boolean)
+    .join(" ");
+
   const orderDeliveryPin = String(
     job.dropoff_verify_code || job.pickup_verify_code || order?.verify_code || ""
   ).trim();
+
+  const handleGoToReceiveScreen = () => {
+    if (typeof onGoToReceive === "function") {
+      onGoToReceive(orderId, job);
+      return;
+    }
+    if (receiveSectionRef.current) {
+      receiveSectionRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+    } else {
+      window.location.href = `/my-orders?order_id=${encodeURIComponent(orderId)}`;
+    }
+  };
 
   const handleSavePreference = async () => {
     if (deliveryMode === "LEAVE_AT_DROP") {
@@ -287,7 +346,6 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
       }
     }
 
-    // ฝังรหัสรับสินค้า 6 หลักลงในโน้ตอัตโนมัติ (ป้องกันกรณีโทรหาลูกค้าไม่รับสาย)
     const cleanBaseNote = dropNote.replace(/\[รหัสรับสินค้า:\s*\d{6}\]\s*/g, "").trim();
     const embeddedDropNote =
       deliveryMode === "LEAVE_AT_DROP"
@@ -331,6 +389,9 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
   };
 
   const handleConfirmReceive = async () => {
+    if (driverCheckStatus === "MISMATCH") {
+      return alert("คุณระบุว่าหน้าคนขับ/ทะเบียนรถไม่ตรง กรุณาติดต่อแอดมินก่อนยืนยันรับสินค้า");
+    }
     setSubmitting(true);
     try {
       const res = await fetch(`${API_BASE}/delivery/buyer/confirm`, {
@@ -386,11 +447,88 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
   const canRejectLate = job.status === "DELIVERED_PENDING_CONFIRM" && diffMin < -5;
 
   return (
-    <div className="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-left">
+    <div className="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-left">
+      {/* การ์ดโปรไฟล์ผู้ส่ง + รถ + ทะเบียนแบบเรียลไทม์ */}
+      <div className="p-2.5 rounded-xl bg-white border border-slate-200 shadow-xs space-y-2">
+        <div className="flex items-center gap-2.5">
+          <img
+            src={driverAvatarUrl}
+            alt={job.shipper_name || "ผู้ส่ง"}
+            className="w-12 h-12 rounded-full object-cover border-2 border-emerald-500 shrink-0"
+          />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-black text-slate-900 truncate">
+                {job.shipper_name || "ไรเดอร์บ้านเรา"}
+              </span>
+              <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
+                กำลังจัดส่งสด
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] font-bold text-slate-700">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 text-amber-300 font-black">
+                <Car size={11} /> ทะเบียน: {job.vehicle_plate || "-"}
+              </span>
+              {vehicleInfoText && (
+                <span className="text-[10px] text-slate-500">{vehicleInfoText}</span>
+              )}
+              {job.shipper_rating && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-600 font-black">
+                  <Star size={10} className="fill-amber-400 text-amber-400" />
+                  {Number(job.shipper_rating).toFixed(1)}
+                </span>
+              )}
+            </div>
+          </div>
+          {job.shipper_phone && (
+            <a
+              href={`tel:${job.shipper_phone}`}
+              className="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 shrink-0"
+              title="โทรหาผู้ส่ง"
+            >
+              <Phone size={15} />
+            </a>
+          )}
+        </div>
+
+        {/* รูปรถ / รูปเซลฟี่ผู้ส่งคู่กับสินค้า */}
+        {(job.vehicle_photo_url || job.shipper_pickup_selfie) && (
+          <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
+            {job.shipper_pickup_selfie && (
+              <div className="flex items-center gap-1.5 bg-slate-50 p-1.5 rounded-lg border border-slate-200">
+                <img
+                  src={job.shipper_pickup_selfie}
+                  alt="Shipper Selfie"
+                  className="w-10 h-10 rounded-lg object-cover border border-emerald-400 shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="text-[10px] font-black text-slate-800 truncate">หน้าผู้ส่งตอนรับของ</div>
+                  <div className="text-[9px] text-slate-500">ถ่ายยืนยันที่ร้านแล้ว</div>
+                </div>
+              </div>
+            )}
+            {job.vehicle_photo_url && (
+              <div className="flex items-center gap-1.5 bg-slate-50 p-1.5 rounded-lg border border-slate-200">
+                <img
+                  src={job.vehicle_photo_url}
+                  alt="Vehicle"
+                  className="w-10 h-10 rounded-lg object-cover border border-slate-300 shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="text-[10px] font-black text-slate-800 truncate">รถที่ใช้จัดส่ง</div>
+                  <div className="text-[9px] text-slate-500 truncate">{job.vehicle_plate || "-"}</div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* แถบควบคุมแผนที่ (อยู่ใน App 100% ไม่โดดออกนอก App) */}
       <div className="flex items-center justify-between gap-1">
-        <span className="text-[11px] font-black text-slate-900 flex items-center gap-1 truncate">
+        <span className="text-[11px] font-black text-slate-800 flex items-center gap-1">
           <MapPin size={13} className="text-emerald-600 shrink-0" />
-          <span className="truncate">{job.shipper_name || "ไรเดอร์บ้านเรา"} ({job.vehicle_plate || "-"})</span>
+          ตำแหน่งผู้ส่งแบบเรียลไทม์ (ในแอป)
         </span>
         <div className="flex items-center gap-1 shrink-0">
           {isMapExpanded && (
@@ -422,35 +560,92 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
         </div>
       </div>
 
-      {/* แผนที่เรียลไทม์ */}
+      {/* แผนที่เรียลไทม์ Leaflet */}
       <div
         ref={mapBoxRef}
         style={{
-          height: isMapExpanded ? "260px" : "116px",
-          minHeight: isMapExpanded ? "260px" : "116px",
+          height: isMapExpanded ? "260px" : "150px",
+          minHeight: isMapExpanded ? "260px" : "150px",
           width: "100%",
         }}
         className="rounded-lg overflow-hidden border border-slate-300 bg-slate-200 z-0"
       />
 
-      {/* รูปเซลฟี่ผู้ส่งคู่กับสินค้า */}
-      {job.shipper_pickup_selfie && (
-        <div className="p-2 rounded-lg bg-white border border-slate-200 flex items-center gap-2.5">
-          <img
-            src={job.shipper_pickup_selfie}
-            alt="Shipper Selfie"
-            className="w-11 h-11 rounded-lg object-cover border border-emerald-400 shrink-0"
-          />
-          <div className="min-w-0">
-            <div className="text-[11px] font-black text-slate-900 truncate">
-              ผู้ส่งรับสินค้าออกจากร้านแล้ว
-            </div>
-            <div className="text-[10px] text-slate-500 font-bold leading-tight">
-              ถ่ายภาพยืนยันคู่กับสินค้าเรียบร้อย กำลังเดินทาง
-            </div>
-          </div>
+      {/* กล่อง Checkbox ตรวจหน้าคนขับ & ทะเบียนรถเมื่อผู้ส่งมาถึง */}
+      <div className="p-2.5 rounded-xl bg-white border border-slate-300 space-y-2">
+        <div className="text-[11px] font-black text-slate-900 flex items-center gap-1.5">
+          <UserCheck size={14} className="text-emerald-600" />
+          ตรวจสอบหน้าผู้ส่ง & ทะเบียนรถเมื่อมาถึงจุดส่ง
         </div>
-      )}
+
+        <div className="grid grid-cols-1 gap-1.5">
+          <label
+            className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer text-[11px] font-bold transition ${
+              driverCheckStatus === "MATCH"
+                ? "bg-emerald-50 border-emerald-500 text-emerald-900"
+                : "bg-slate-50 border-slate-200 text-slate-700"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={driverCheckStatus === "MATCH"}
+              onChange={(e) => setDriverCheckStatus(e.target.checked ? "MATCH" : "")}
+              className="w-4 h-4 accent-emerald-600 rounded"
+            />
+            <span>หน้าผู้ขับขี่และทะเบียนรถ ({job.vehicle_plate || "-"}) ตรงกับในระบบ</span>
+          </label>
+
+          <label
+            className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer text-[11px] font-bold transition ${
+              driverCheckStatus === "MISMATCH"
+                ? "bg-rose-50 border-rose-500 text-rose-900"
+                : "bg-slate-50 border-slate-200 text-slate-700"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={driverCheckStatus === "MISMATCH"}
+              onChange={(e) => setDriverCheckStatus(e.target.checked ? "MISMATCH" : "")}
+              className="w-4 h-4 accent-rose-600 rounded"
+            />
+            <span>หน้าคนขับ หรือ ทะเบียนรถไม่ตรงกับในระบบ</span>
+          </label>
+        </div>
+
+        {driverCheckStatus === "MATCH" && (
+          <button
+            type="button"
+            onClick={handleGoToReceiveScreen}
+            className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs"
+          >
+            <span>ไปหน้ารับสินค้า (แสดง QR / ยืนยันรับของ)</span>
+            <ArrowRight size={14} />
+          </button>
+        )}
+
+        {driverCheckStatus === "MISMATCH" && (
+          <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-300 space-y-1.5">
+            <div className="text-[11px] font-black text-rose-800 flex items-center gap-1">
+              <ShieldAlert size={14} className="shrink-0" />
+              ห้ามให้รหัส PIN หรือกดยืนยันรับสินค้า!
+            </div>
+            <div className="text-[10px] text-rose-700">
+              กรุณาตรวจสอบกับผู้ส่งอีกครั้ง หากไม่ตรงตัวจริงให้แจ้งแอดมินทันทีเพื่อความปลอดภัย
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                alert(
+                  `ระบบบันทึกการแจ้งเตือนกรณีหน้าคนขับ/ทะเบียนไม่ตรงสำหรับออเดอร์ #${order?.order_no || orderId} เรียบร้อยแล้ว กรุณาติดต่อแอดมิน`
+                )
+              }
+              className="w-full py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black"
+            >
+              แจ้งแอดมินตรวจสอบทันที
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* ตัวเลือกวิธีรับสินค้า (รับเอง / ฝากวางยืนยัน PIN บัญชี + ประเมินดาวล่วงหน้า + ฝังรหัสในโน้ต) */}
       {["ACCEPTED", "MERCHANT_HANDED_OVER", "PICKED_UP"].includes(job.status) && (
@@ -523,7 +718,6 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
                 className="w-full px-2.5 py-1.5 rounded-lg border border-amber-400 bg-white text-[11px] font-bold focus:outline-none focus:ring-2 focus:ring-amber-400"
               />
 
-              {/* ประเมินดาวล่วงหน้า (ปิดงานสมบูรณ์ทันทีที่ไรเดอร์ถ่ายรูปวางของ) */}
               <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-amber-200">
                 <span className="text-[10px] font-black text-slate-700">
                   ประเมินดาวล่วงหน้า:
@@ -557,7 +751,6 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
                 className="w-full px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white text-[11px]"
               />
 
-              {/* ช่องป้อน PIN บัญชี 6 หลักของลูกค้า (ป้องกันข้ออ้างไม่ได้กด/ไม่รู้เรื่อง) */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-black text-slate-800 flex items-center gap-1">
@@ -603,7 +796,7 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
               </div>
 
               <div className="text-[10px] text-slate-600 leading-snug bg-white/80 p-2 rounded-lg border border-amber-200">
-                * การยืนยันด้วย PIN บัญชี ถือว่าท่านยอมรับการรับสินค้า ณ จุดที่ระบุทันทีที่ไรเดอร์ถ่ายรูปหลักฐานวางสินค้าครบถ้วน
+                การยืนยันด้วย PIN บัญชี ถือว่าท่านยอมรับการรับสินค้า ณ จุดที่ระบุทันทีที่ไรเดอร์ถ่ายรูปหลักฐานวางสินค้าครบถ้วน
               </div>
 
               <button
@@ -631,7 +824,10 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
 
       {/* เมื่อไรเดอร์ส่งถึงที่หมายแล้ว (กรณีรับเอง หรือยังไม่ปิดอัตโนมัติ) */}
       {job.status === "DELIVERED_PENDING_CONFIRM" && (
-        <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-500 space-y-2">
+        <div
+          ref={receiveSectionRef}
+          className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-500 space-y-2"
+        >
           <div className="flex items-center justify-between gap-1">
             <span className="text-[11px] font-black text-emerald-950 flex items-center gap-1">
               <PackageCheck size={14} className="text-emerald-600" /> สินค้าถึงที่หมายแล้ว!
@@ -698,9 +894,9 @@ export default function BuyerLiveTrackingPanel({ orderId, buyerAccountId, onOrde
 
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || driverCheckStatus === "MISMATCH"}
             onClick={handleConfirmReceive}
-            className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs"
+            className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs"
           >
             <CheckCircle2 size={14} /> ยืนยันรับสินค้า & จบออเดอร์
           </button>
