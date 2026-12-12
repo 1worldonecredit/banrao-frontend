@@ -78,6 +78,7 @@ export default function ShopCheckoutModal({
 
   const [loadingCtx, setLoadingCtx] = useState(true);
   const [locatingPin, setLocatingPin] = useState(false);
+  const [isMapUnlocked, setIsMapUnlocked] = useState(false);
   const [feeSettings, setFeeSettings] = useState({
     buyer_service_fee: 0,
     delivery_base_fee: 10,
@@ -158,7 +159,12 @@ export default function ShopCheckoutModal({
             setBuyerInfo((prev) => ({
               ...prev,
               ...d.buyer,
-              home_address: d.buyer.address || d.buyer.home_address || prev.home_address || userData.address || "",
+              home_address:
+                d.buyer.address ||
+                d.buyer.home_address ||
+                prev.home_address ||
+                userData.address ||
+                "",
               home_lat: d.buyer.lat ?? d.buyer.address_lat ?? prev.home_lat,
               home_lng: d.buyer.lng ?? d.buyer.address_lng ?? prev.home_lng,
             }));
@@ -203,9 +209,10 @@ export default function ShopCheckoutModal({
 
       setLocatingPin(true);
       try {
-        const query = cleaned.includes("ประเทศไทย") || cleaned.includes("Thailand")
-          ? cleaned
-          : `${cleaned} ประเทศไทย`;
+        const query =
+          cleaned.includes("ประเทศไทย") || cleaned.includes("Thailand")
+            ? cleaned
+            : `${cleaned} ประเทศไทย`;
         const r = await fetch(
           `https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=th&q=${encodeURIComponent(
             query
@@ -262,6 +269,10 @@ export default function ShopCheckoutModal({
         center: [deliveryPin.lat, deliveryPin.lng],
         zoom: 17,
         zoomControl: true,
+        attributionControl: false, // ตัดลิงก์ Leaflet | Google Satellite ออกถาวร ไม่ให้แตะแล้วหลุดหน้าสั่งซื้อ
+        dragging: false,
+        scrollWheelZoom: false,
+        tap: false,
       });
 
       L.tileLayer("https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", {
@@ -282,7 +293,7 @@ export default function ShopCheckoutModal({
       }
 
       const marker = L.marker([deliveryPin.lat, deliveryPin.lng], {
-        draggable: true,
+        draggable: false,
         icon: buildBuyerAvatarIcon(),
       }).addTo(map);
 
@@ -296,6 +307,7 @@ export default function ShopCheckoutModal({
       });
 
       map.on("click", (e) => {
+        if (!map.dragging.enabled()) return;
         const nLat = Number(e.latlng.lat.toFixed(6));
         const nLng = Number(e.latlng.lng.toFixed(6));
         marker.setLatLng([nLat, nLng]);
@@ -318,6 +330,19 @@ export default function ShopCheckoutModal({
       }
     };
   }, [fulfillmentType, buildBuyerAvatarIcon, createdOrder, shop?.lat, shop?.lng]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const marker = markerRef.current;
+    if (!map) return;
+    if (isMapUnlocked) {
+      map.dragging.enable();
+      marker?.dragging?.enable();
+    } else {
+      map.dragging.disable();
+      marker?.dragging?.disable();
+    }
+  }, [isMapUnlocked]);
 
   const {
     totalQty,
@@ -782,10 +807,29 @@ export default function ShopCheckoutModal({
                   <div className="relative">
                     <div
                       ref={mapElRef}
-                      className="w-full h-48 rounded-2xl overflow-hidden border-2 border-slate-200 z-0"
+                      className="w-full h-44 rounded-2xl overflow-hidden border-2 border-slate-200 z-0"
                     />
+                    {/* แผ่นใสกันนิ้วโดนแผนที่ตอนไถหน้าจอบนมือถือ */}
+                    {!isMapUnlocked && !locatingPin && (
+                      <div
+                        className="absolute inset-0 z-10 rounded-2xl bg-transparent"
+                        style={{ touchAction: "pan-y" }}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsMapUnlocked((v) => !v)}
+                      className={`absolute top-2 right-2 z-20 px-2.5 py-1.5 rounded-xl text-[11px] font-black shadow-md flex items-center gap-1 border ${
+                        isMapUnlocked
+                          ? "bg-emerald-600 text-white border-emerald-400"
+                          : "bg-slate-900/85 text-amber-300 border-white/30"
+                      }`}
+                    >
+                      <MapPin size={12} />
+                      {isMapUnlocked ? "เสร็จสิ้น (ล็อกแผนที่)" : "แตะเพื่อขยับหมุด"}
+                    </button>
                     {locatingPin && (
-                      <div className="absolute inset-0 bg-slate-900/40 rounded-2xl flex items-center justify-center text-white text-xs font-extrabold gap-1.5">
+                      <div className="absolute inset-0 z-30 bg-slate-900/40 rounded-2xl flex items-center justify-center text-white text-xs font-extrabold gap-1.5">
                         <Loader2 size={15} className="animate-spin" /> กำลังค้นหาพิกัดบนแผนที่...
                       </div>
                     )}
@@ -806,7 +850,7 @@ export default function ShopCheckoutModal({
                         `พิกัด ${deliveryPin.lat}, ${deliveryPin.lng}`}
                     </div>
                     <div className="text-[10px] text-amber-800">
-                      แตะหรือลากหมุดรูปโปรไฟล์บนแผนที่เพื่อปรับจุดส่งให้ตรงหน้าบ้าน/จุดวางจริง
+                      กดปุ่ม "แตะเพื่อขยับหมุด" มุมขวาบนของแผนที่ หากต้องการลากหมุดปรับจุดส่ง
                     </div>
                   </div>
 
