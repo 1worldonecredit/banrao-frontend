@@ -690,7 +690,11 @@ export default function ShopCheckoutModal({
   // หน้า Preview สรุปคำสั่งซื้อ (ก่อนยืนยัน PIN)
   // =========================================================================
   return (
-    <div className="fixed inset-0 z-[140] bg-slate-100 flex flex-col max-w-md mx-auto shadow-2xl">
+    <div
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[140] bg-slate-100 flex flex-col max-w-md mx-auto shadow-2xl"
+    >
       <div className="bg-white px-3 py-3 border-b border-slate-200 flex items-center gap-2 shrink-0">
         <button
           type="button"
@@ -840,7 +844,17 @@ export default function ShopCheckoutModal({
                     )}
                   </div>
 
-                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 space-y-1">
+                  <div
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsMapUnlocked((v) => !v);
+                    }}
+                    className={`p-2.5 rounded-xl border space-y-1 cursor-pointer transition ${
+                      isMapUnlocked
+                        ? "bg-emerald-50 border-emerald-400"
+                        : "bg-amber-50 border-amber-300"
+                    }`}
+                  >
                     <div className="text-[11px] font-black text-amber-800 flex items-center justify-between gap-1">
                       <span className="flex items-center gap-1">
                         <MapPin size={13} className="text-rose-600" />
