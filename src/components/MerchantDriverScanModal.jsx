@@ -14,6 +14,68 @@ import CompactNumPad from "./CompactNumPad";
 
 const API_BASE = `${import.meta.env.VITE_API_URL || "https://api.banrao.life"}/api`;
 
+// โหลดตัวอ่าน QR (jsQR) อัตโนมัติ สำหรับเครื่องที่ไม่มี BarcodeDetector (เช่น iOS Safari / Windows)
+function ensureJsQrLoaded() {
+  return new Promise((resolve) => {
+    if (typeof window !== "undefined" && window.jsQR) {
+      resolve(window.jsQR);
+      return;
+    }
+    const existing = document.getElementById("jsqr-cdn-script");
+    if (existing) {
+      existing.addEventListener("load", () => resolve(window.jsQR || null));
+      return;
+    }
+    const script = document.createElement("script");
+    script.id = "jsqr-cdn-script";
+    script.src = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js";
+    script.async = true;
+    script.onload = () => resolve(window.jsQR || null);
+    script.onerror = () => resolve(null);
+    document.head.appendChild(script);
+  });
+}
+
+// แกะรหัส 6 หลักออกจาก QR (รองรับทั้ง JSON ของระบบ และรหัสตัวเลขล้วน)
+function extractVerifyCodeFromQr(raw) {
+  if (!raw) return "";
+  const text = String(raw).trim();
+  try {
+    const parsed = JSON.parse(text);
+    const code =
+      parsed.pickup_verify_code ||
+      parsed.verify_code ||
+      parsed.code ||
+      parsed.pin ||
+      "";
+    if (code) return String(code).trim();
+  } catch {
+    // ไม่ใช่ JSON ให้ดึงเลข 6 หลักต่อด้านล่าง
+  }
+  const match = text.match(/\b\d{6}\b/);
+  return match ? match[0] : "";
+}
+
+function playScanBeep() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(1046.5, ctx.currentTime);
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.14);
+  } catch {
+    // ignore
+  }
+}
+
 async function compressImageFile(file, maxWidth = 900, quality = 0.78) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -51,16 +113,20 @@ export default function MerchantDriverScanModal({
   const [loading, setLoading] = useState(false);
   const [cameraScanning, setCameraScanning] = useState(false);
   const videoRef = useRef(null);
+  const scanCanvasRef = useRef(null);
+  const scanningLockRef = useRef(false);
   const handoverPhotoRef = useRef(null);
 
-  // เปิดกล้องสแกน QR อัตโนมัติ (รองรับมือถือและเว็บแคม)
+  // เปิดกล้องสแกน QR อัตโนมัติ (รองรับทั้ง iOS, Android และเว็บแคมคอมพิวเตอร์)
   useEffect(() => {
     if (!isOpen || scanResult) {
       setCameraScanning(false);
+      scanningLockRef.current = false;
       return;
     }
     let stream = null;
     let iv = null;
+    let cancelled = false;
 
     (async () => {
       try {
@@ -68,32 +134,95 @@ export default function MerchantDriverScanModal({
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: "environment" },
         });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
           setCameraScanning(true);
         }
-        if ("BarcodeDetector" in window) {
-          const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
-          iv = setInterval(async () => {
-            if (!videoRef.current || videoRef.current.readyState < 2) return;
+
+        const hasNativeDetector = "BarcodeDetector" in window;
+        let detector = null;
+        let jsQR = null;
+
+        if (hasNativeDetector) {
+          try {
+            detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+          } catch {
+            detector = null;
+          }
+        }
+        if (!detector) {
+          jsQR = await ensureJsQrLoaded();
+        }
+
+        iv = setInterval(async () => {
+          if (
+            cancelled ||
+            scanningLockRef.current ||
+            !videoRef.current ||
+            videoRef.current.readyState < 2
+          ) {
+            return;
+          }
+
+          let rawValue = "";
+
+          // 1. ลองอ่านด้วย BarcodeDetector (ถ้าเครื่องรองรับ)
+          if (detector) {
             try {
               const codes = await detector.detect(videoRef.current);
               if (codes.length > 0 && codes[0].rawValue) {
-                clearInterval(iv);
-                handleLookupDriver(codes[0].rawValue, null);
+                rawValue = codes[0].rawValue;
+              }
+            } catch {
+              // fallback to jsQR if needed
+            }
+          }
+
+          // 2. อ่านด้วย jsQR ผ่าน Canvas (รองรับ iPhone / Windows / Firefox)
+          if (!rawValue && jsQR) {
+            try {
+              const video = videoRef.current;
+              const w = video.videoWidth || 320;
+              const h = video.videoHeight || 240;
+              if (!scanCanvasRef.current) {
+                scanCanvasRef.current = document.createElement("canvas");
+              }
+              const canvas = scanCanvasRef.current;
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext("2d", { willReadFrequently: true });
+              ctx.drawImage(video, 0, 0, w, h);
+              const imgData = ctx.getImageData(0, 0, w, h);
+              const qr = jsQR(imgData.data, w, h, { inversionAttempts: "dontInvert" });
+              if (qr?.data) {
+                rawValue = qr.data;
               }
             } catch {
               // ignore frame errors
             }
-          }, 600);
-        }
+          }
+
+          if (rawValue) {
+            scanningLockRef.current = true;
+            clearInterval(iv);
+            playScanBeep();
+            const extractedCode = extractVerifyCodeFromQr(rawValue);
+            if (extractedCode) setPinInput(extractedCode);
+            handleLookupDriver(rawValue, extractedCode || null);
+          }
+        }, 400);
       } catch {
         setCameraScanning(false);
       }
     })();
 
     return () => {
+      cancelled = true;
       if (iv) clearInterval(iv);
       if (stream) stream.getTracks().forEach((t) => t.stop());
     };
@@ -104,12 +233,13 @@ export default function MerchantDriverScanModal({
   const handleLookupDriver = async (qrData, verifyCode) => {
     setLoading(true);
     try {
+      const resolvedCode = verifyCode || extractVerifyCodeFromQr(qrData);
       const res = await fetch(`${API_BASE}/delivery/merchant/scan`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           qr_data: qrData || undefined,
-          verify_code: verifyCode || undefined,
+          verify_code: resolvedCode || undefined,
           shop_id: shopId,
         }),
       });
@@ -124,6 +254,7 @@ export default function MerchantDriverScanModal({
       });
       setCheckedItemIds(initChecks);
     } catch (err) {
+      scanningLockRef.current = false;
       alert(err.message);
     } finally {
       setLoading(false);
@@ -205,10 +336,14 @@ export default function MerchantDriverScanModal({
               <span>สแกน QR / กดรหัส PIN ไรเดอร์</span>
             </div>
 
-            {/* กรอบกล้องขนาดกะทัดรัด */}
-            <div className="rounded-xl overflow-hidden bg-slate-900 h-28 relative flex items-center justify-center">
+            {/* กรอบกล้องขนาดกะทัดรัด พร้อมกรอบเล็ง QR */}
+            <div className="rounded-xl overflow-hidden bg-slate-900 h-32 relative flex items-center justify-center">
               <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
-              {!cameraScanning && (
+              {cameraScanning ? (
+                <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+                  <div className="w-24 h-24 border-2 border-emerald-400 rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]" />
+                </div>
+              ) : (
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-300 text-[11px] px-3 text-center">
                   <QrCode size={22} className="mb-1 text-emerald-400" />
                   <span>กดรหัส PIN 6 หลักจากหน้าจอไรเดอร์ด้านล่าง</span>
