@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
@@ -689,11 +690,12 @@ export default function ShopCheckoutModal({
   // =========================================================================
   // หน้า Preview สรุปคำสั่งซื้อ (ก่อนยืนยัน PIN)
   // =========================================================================
-  return (
+ return createPortal(
     <div
       onClick={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-[140] bg-slate-100 flex flex-col max-w-md mx-auto shadow-2xl"
+      onTouchStart={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[9990] bg-slate-100 flex flex-col max-w-md mx-auto shadow-2xl"
     >
       <div className="bg-white px-3 py-3 border-b border-slate-200 flex items-center gap-2 shrink-0">
         <button
@@ -1097,6 +1099,7 @@ export default function ShopCheckoutModal({
           </form>
         </div>
       )}
-    </div>
+ </div>,
+    document.body
   );
 }
