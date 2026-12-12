@@ -181,6 +181,52 @@ export default function MerchantOrdersTab({ shop, accountId, onPendingCountChang
   const [statusFilter, setStatusFilter] = useState("ALL");
 const [searchQuery, setSearchQuery] = useState("");
 
+const [printQrDataUrl, setPrintQrDataUrl] = useState("");
+  const pendingAutoPrintRef = useRef(false);
+
+  // แปลงรูป QR เป็น Data URL ฝังในหน้า เพื่อให้ตอนกด Print / PDF แสดง QR ชัด 100% ไม่เป็นกรอบขาว
+  useEffect(() => {
+    if (!printOrder) {
+      setPrintQrDataUrl("");
+      pendingAutoPrintRef.current = false;
+      return;
+    }
+    let cancelled = false;
+    const qrPayload = JSON.stringify({
+      order_no: printOrder.order_no,
+      pickup_token: printOrder.pickup_qr_token || "",
+    });
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
+      qrPayload
+    )}`;
+
+    fetch(qrUrl)
+      .then((r) => r.blob())
+      .then(
+        (blob) =>
+          new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result);
+            reader.readAsDataURL(blob);
+          })
+      )
+      .then((dataUrl) => {
+        if (cancelled) return;
+        setPrintQrDataUrl(String(dataUrl || ""));
+        if (pendingAutoPrintRef.current) {
+          pendingAutoPrintRef.current = false;
+          setTimeout(() => window.print(), 250);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPrintQrDataUrl(qrUrl);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [printOrder]);
+
   const loadOrders = useCallback(
     async (silent = false) => {
       if (!shop?.shop_id) return;
@@ -263,12 +309,8 @@ const [searchQuery, setSearchQuery] = useState("");
         items: order.items,
         target_station_label: stationLabel,
       };
+     pendingAutoPrintRef.current = Boolean(autoPrint);
       setPrintOrder(orderForPrint);
-      if (autoPrint) {
-        setTimeout(() => {
-          window.print();
-        }, 450);
-      }
     } catch (err) {
       alert("รับออเดอร์ไม่สำเร็จ: " + err.message);
     } finally {
@@ -1007,17 +1049,18 @@ const [searchQuery, setSearchQuery] = useState("");
                 )}
               </div>
 
-              <div className="text-center pt-1">
-                <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(
-                    JSON.stringify({
-                      order_no: printOrder.order_no,
-                      pickup_token: printOrder.pickup_qr_token,
-                    })
-                  )}`}
-                  alt="Pickup QR"
-                  className="w-32 h-32 mx-auto border border-slate-200 p-1 rounded-lg"
-                />
+                  <div className="text-center pt-1">
+                {printQrDataUrl ? (
+                  <img
+                    src={printQrDataUrl}
+                    alt="Pickup QR"
+                    className="w-32 h-32 mx-auto border border-slate-200 p-1 rounded-lg"
+                  />
+                ) : (
+                  <div className="w-32 h-32 mx-auto border border-slate-200 rounded-lg flex items-center justify-center text-slate-400">
+                    <Loader2 size={20} className="animate-spin" />
+                  </div>
+                )}
                 <div className="text-[10px] font-bold text-slate-600 mt-1">
                   QR สำหรับไรเดอร์สแกนรับงาน (ใช้คู่กับ PIN)
                 </div>
@@ -1026,10 +1069,11 @@ const [searchQuery, setSearchQuery] = useState("");
 
             <button
               type="button"
+              disabled={!printQrDataUrl}
               onClick={() => window.print()}
-              className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-extrabold flex items-center justify-center gap-1.5 print:hidden"
+              className="w-full py-2.5 rounded-xl bg-slate-900 disabled:opacity-50 text-white font-extrabold flex items-center justify-center gap-1.5 print:hidden"
             >
-              <Printer size={15} /> พิมพ์ใบปะหน้า / ใบสั่งงาน
+              <Printer size={15} /> {printQrDataUrl ? "พิมพ์ใบปะหน้า / ใบสั่งงาน" : "กำลังสร้าง QR..."}
             </button>
           </div>
         </div>
