@@ -116,18 +116,35 @@ const handleDispatch = async (mode, targetAccountId = null) => {
     }
   };
 
+
   const renderStatusBadge = (r) => {
+    const hasGps = r.distance_km != null;
+
     switch (r.availability_status) {
       case "AVAILABLE":
+        if (hasGps) {
+          return (
+            <span className="px-2.5 py-1 rounded-full bg-emerald-500 text-white shadow-sm text-[10px] font-black flex items-center gap-1.5">
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-lime-300" />
+              </span>
+              พร้อมรับงานจริง
+            </span>
+          );
+        }
         return (
-          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-black flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            ว่าง • พร้อมรับงาน
+          <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-400 text-[10px] font-black flex items-center gap-1.5">
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-85" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500" />
+            </span>
+            ว่าง • รอพิกัด GPS
           </span>
         );
       case "BUSY":
         return (
-          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black">
+          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-black">
             ติดงานส่งของอยู่
           </span>
         );
