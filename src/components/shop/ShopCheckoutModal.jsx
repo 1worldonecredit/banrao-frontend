@@ -707,7 +707,10 @@ export default function ShopCheckoutModal({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto space-y-2.5 pb-28">
+      <div
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2.5 pb-28"
+        style={{ WebkitOverflowScrolling: "touch" }}
+      >
         <div className="bg-white p-3.5 space-y-3">
           <div className="text-xs font-extrabold text-slate-800">
             เลือกรูปแบบการรับสินค้า
@@ -805,9 +808,11 @@ export default function ShopCheckoutModal({
 
                 <div className="space-y-1.5">
                   <div className="relative">
-                    <div
+                   <div
                       ref={mapElRef}
-                      className="w-full h-44 rounded-2xl overflow-hidden border-2 border-slate-200 z-0"
+                      className={`w-full rounded-2xl overflow-hidden border-2 border-slate-200 z-0 transition-all ${
+                        isMapUnlocked ? "h-48" : "h-32 pointer-events-none"
+                      }`}
                     />
                     {/* แผ่นใสกันนิ้วโดนแผนที่ตอนไถหน้าจอบนมือถือ */}
                     {!isMapUnlocked && !locatingPin && (
