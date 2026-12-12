@@ -316,8 +316,8 @@ export default function MerchantDriverScanModal({
       : "5.0";
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-2.5 overflow-y-auto">
-      <div className="bg-white rounded-2xl max-w-[305px] w-full p-3.5 shadow-2xl relative my-auto">
+    <div className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-3">
+      <div className="bg-white rounded-2xl max-w-[320px] w-full max-h-[85vh] overflow-y-auto p-3.5 shadow-2xl relative">
         <button
           type="button"
           onClick={() => {

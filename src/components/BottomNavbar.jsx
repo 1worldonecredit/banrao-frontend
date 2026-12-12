@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutGrid,
@@ -14,6 +14,7 @@ import {
   Volume2,
   RefreshCw,
   ClipboardList,
+  X,
 } from "lucide-react";
 import useSmartShipperState from "../hooks/useSmartShipperState";
 import ShipperFloatingStatusPill from "./shipper/ShipperFloatingStatusPill";
@@ -89,16 +90,21 @@ function defaultSpeakCyrus(text) {
       window.speechSynthesis.speak(utter);
     }
   } catch {
-    // TODO [FUTURE]: เชื่อม AI Cyrus TTS ส่วนกลางของระบบบ้านเรา
+    // ignore
   }
 }
 
 const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) => {
   const location = useLocation();
   const navigate = useNavigate();
+  const [dismissedBanner, setDismissedBanner] = useState(false);
 
   const accountId = propAccountId || resolveCurrentAccountId();
   const speakCyrus = propSpeakCyrus || defaultSpeakCyrus;
+
+  // ซ่อนแถบแจ้งเตือน/ปุ่มลอยเมื่อกำลังอยู่ในหน้าชำระเงินหรือหน้าร้านค้า เพื่อไม่ให้บังปุ่มทำงาน
+  const isRegisterOrPaymentPage = location.pathname.startsWith("/shipper-register");
+  const isMyShopPage = location.pathname.startsWith("/my-shop");
 
   const smartState = useSmartShipperState(accountId);
 
@@ -122,7 +128,6 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
   const daysRemaining = subscription?.days_remaining;
   const isExpiringSoon = Boolean(subscription?.is_expiring_soon);
 
-  // ปุ่มลัดธุรกิจ: แสดงเฉพาะที่มีจริง และเมื่อ ACTIVE แล้วจะซ่อนทางเข้าสมัครซ้ำแล้วเปลี่ยนเป็น รับงาน + จัดการรถ + ต่ออายุ 1 ปี
   const roleShortcuts = useMemo(() => {
     const list = [];
 
@@ -159,7 +164,6 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
       });
     }
 
-    // เมื่อเปิดใช้งานสำเร็จแล้ว (ACTIVE) เพิ่มเมนู "จัดการรถ" และ "ต่ออายุ 1 ปี" (ซ่อนทางเข้าสมัครซ้ำ)
     if (isActiveShipper) {
       list.push({
         key: "MANAGE_FLEET",
@@ -174,7 +178,7 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
         key: "RENEW_1Y",
         label:
           typeof daysRemaining === "number" && daysRemaining > 0
-            ? `ต่ออายุ 1 ปี (${daysRemaining}วัน)`
+            ? `ต่ออายุ (${daysRemaining}วัน)`
             : "ต่ออายุ 1 ปี",
         to: "/shipper-register?step=renew",
         isDriver: false,
@@ -216,17 +220,17 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
     daysRemaining,
   ]);
 
-  // แจ้งเตือนสำคัญ (ไม่แสดงแจ้งเตือนสมัคร/ชำระคันแรกซ้ำเมื่อ ACTIVE แล้ว)
+  // แจ้งเตือนสำคัญ (ซ่อนเมื่ออยู่หน้าชำระเงิน / หน้าร้านค้า หรือผู้ใช้กดปิด)
   const alertBanner = useMemo(() => {
-    if (!shipper) return null;
+    if (!shipper || dismissedBanner || isRegisterOrPaymentPage || isMyShopPage) return null;
 
     if (approvalStatus === "NEEDS_REVISION") {
       return {
         bg: "rgba(69, 10, 10, 0.96)",
         border: "1px solid rgba(248, 113, 113, 0.75)",
         color: "#fecaca",
-        text: "เอกสารขับรถไม่ผ่านการตรวจสอบ • กดเพื่อแก้ไขและส่งตรวจใหม่",
-        actionLabel: "ไปหน้าแก้ไข",
+        text: "เอกสารขับรถไม่ผ่าน • กดแก้ไข",
+        actionLabel: "แก้ไข",
         target: "/shipper-register?mode=revise",
         cyrusMsg:
           "เอกสารสมัครขับรถมีจุดที่ต้องแก้ไขครับ กดปุ่มไปหน้าแก้ไขเพื่อตรวจและส่งข้อมูลใหม่ได้เลยครับ",
@@ -238,11 +242,11 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
         bg: "rgba(69, 26, 3, 0.96)",
         border: "1px solid rgba(251, 191, 36, 0.8)",
         color: "#fef3c7",
-        text: "อนุมัติแล้ว! ต้องชำระค่าบริการรถคันแรกก่อนใช้งานเมนูขั้นถัดไป (รับชุดอุปกรณ์ + อายุ 1 ปี)",
-        actionLabel: "ชำระเงินเลย",
+        text: "อนุมัติแล้ว! ชำระค่าบริการรถคันแรก",
+        actionLabel: "ชำระเลย",
         target: "/shipper-register?step=payment",
         cyrusMsg:
-          "เอกสารผ่านการอนุมัติแล้วครับ ต้องชำระค่าบริการสำหรับรถคันแรกก่อนจึงจะใช้งานเมนูขับรถขั้นถัดไปได้ครับ โดยจะได้รับชุดอุปกรณ์และเริ่มนับอายุการใช้งาน 1 ปีครับ",
+          "เอกสารผ่านการอนุมัติแล้วครับ ต้องชำระค่าบริการสำหรับรถคันแรกก่อนจึงจะใช้งานเมนูขับรถขั้นถัดไปได้ครับ",
       };
     }
 
@@ -251,8 +255,8 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
         bg: "rgba(69, 10, 10, 0.96)",
         border: "1px solid rgba(248, 113, 113, 0.8)",
         color: "#fecaca",
-        text: "ครบกำหนดอายุการใช้งาน 1 ปีแล้ว • กรุณาต่ออายุก่อนรับงานขั้นถัดไป",
-        actionLabel: "ต่ออายุ 1 ปี",
+        text: "ครบอายุ 1 ปีแล้ว • กรุณาต่ออายุ",
+        actionLabel: "ต่ออายุ",
         target: "/shipper-register?step=renew",
         cyrusMsg:
           "อายุการใช้งานรอบ 1 ปีครบกำหนดแล้วครับ กดปุ่มต่ออายุเพื่อใช้งานระบบรับงานต่อได้เลยครับ",
@@ -264,8 +268,8 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
         bg: "rgba(69, 26, 3, 0.95)",
         border: "1px solid rgba(251, 191, 36, 0.65)",
         color: "#fef3c7",
-        text: `แจ้งเตือนต่ออายุ: อายุการใช้งานระบบ 1 ปี เหลืออีก ${daysRemaining} วัน`,
-        actionLabel: "ต่ออายุ 1 ปี",
+        text: `อายุระบบเหลือ ${daysRemaining} วัน`,
+        actionLabel: "ต่ออายุ",
         target: "/shipper-register?step=renew",
         cyrusMsg: `อายุการใช้งานระบบบ้านเรา Shipper เหลืออีก ${daysRemaining} วัน แนะนำให้ต่ออายุล่วงหน้าเพื่อความต่อเนื่องครับ`,
       };
@@ -274,6 +278,9 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
     return null;
   }, [
     shipper,
+    dismissedBanner,
+    isRegisterOrPaymentPage,
+    isMyShopPage,
     approvalStatus,
     isActiveShipper,
     mustPayBeforeUse,
@@ -298,10 +305,12 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
 
   return (
     <>
-      <ShipperFloatingStatusPill
-        profileState={profileState}
-        speakCyrus={speakCyrus}
-      />
+      {!isRegisterOrPaymentPage && !isMyShopPage && (
+        <ShipperFloatingStatusPill
+          profileState={profileState}
+          speakCyrus={speakCyrus}
+        />
+      )}
 
       <nav
         aria-label="แถบนำทางหลักและธุรกิจของผู้ใช้"
@@ -322,7 +331,7 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
             pointerEvents: "auto",
             display: "flex",
             flexDirection: "column",
-            gap: 6,
+            gap: 5,
           }}
         >
           {alertBanner && (
@@ -333,30 +342,32 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
                 color: alertBanner.color,
                 backdropFilter: "blur(16px)",
                 WebkitBackdropFilter: "blur(16px)",
-                borderRadius: 12,
-                padding: "8px 12px",
-                boxShadow: "0 8px 24px rgba(2, 6, 23, 0.45)",
+                borderRadius: 10,
+                padding: "6px 8px",
+                boxShadow: "0 6px 18px rgba(2, 6, 23, 0.4)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                gap: 8,
+                gap: 6,
               }}
             >
               <div
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 6,
+                  gap: 5,
                   minWidth: 0,
                   flex: 1,
                 }}
               >
-                <AlertCircle size={15} style={{ color: "#fbbf24", flexShrink: 0 }} />
+                <AlertCircle size={14} style={{ color: "#fbbf24", flexShrink: 0 }} />
                 <span
                   style={{
                     fontSize: 11,
                     fontWeight: 800,
-                    lineHeight: 1.35,
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
                     color: alertBanner.color,
                   }}
                 >
@@ -364,26 +375,23 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
                 </span>
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
                 <button
                   type="button"
                   onClick={() => speakCyrus(alertBanner.cyrusMsg)}
-                  title="ให้ AI Cyrus อ่านคำแนะนำ"
+                  title="ฟังเสียง"
                   style={{
-                    padding: "4px 8px",
-                    borderRadius: 8,
+                    padding: "4px 6px",
+                    borderRadius: 7,
                     background: "#0f172a",
                     color: "#34d399",
                     border: "1px solid rgba(52, 211, 153, 0.45)",
-                    fontSize: 10,
-                    fontWeight: 800,
                     display: "inline-flex",
                     alignItems: "center",
-                    gap: 3,
                     cursor: "pointer",
                   }}
                 >
-                  <Volume2 size={12} /> Cyrus
+                  <Volume2 size={12} />
                 </button>
                 <button
                   type="button"
@@ -392,23 +400,40 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
                     navigate(alertBanner.target);
                   }}
                   style={{
-                    padding: "5px 10px",
-                    borderRadius: 8,
+                    padding: "4px 8px",
+                    borderRadius: 7,
                     background: "#10b981",
                     color: "#020617",
                     border: "none",
-                    fontSize: 11,
+                    fontSize: 10,
                     fontWeight: 900,
                     cursor: "pointer",
                   }}
                 >
                   {alertBanner.actionLabel}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedBanner(true)}
+                  title="ซ่อนแถบนี้"
+                  style={{
+                    padding: "3px",
+                    borderRadius: 6,
+                    background: "rgba(255,255,255,0.12)",
+                    color: "#e2e8f0",
+                    border: "none",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    cursor: "pointer",
+                  }}
+                >
+                  <X size={12} />
+                </button>
               </div>
             </div>
           )}
 
-          {roleShortcuts.length > 0 && (
+          {roleShortcuts.length > 0 && !isRegisterOrPaymentPage && (
             <div
               style={{
                 background: "rgba(2, 6, 23, 0.94)",
@@ -416,7 +441,7 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
                 backdropFilter: "blur(16px)",
                 WebkitBackdropFilter: "blur(16px)",
                 borderRadius: 12,
-                padding: "6px 10px",
+                padding: "5px 8px",
                 boxShadow: "0 8px 24px rgba(2, 6, 23, 0.4)",
                 display: "flex",
                 alignItems: "center",
@@ -444,11 +469,11 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
                     to={sc.to}
                     onClick={(e) => handleShortcutClick(e, sc)}
                     style={{
-                      padding: "4px 10px",
+                      padding: "4px 9px",
                       borderRadius: 999,
                       background: sc.bg,
                       color: "#ffffff",
-                      fontSize: 11,
+                      fontSize: 10,
                       fontWeight: 800,
                       textDecoration: "none",
                       display: "inline-flex",
