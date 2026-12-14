@@ -36,6 +36,7 @@ const STATUS_BADGE = {
   PREPARING: { label: "กำลังทำ / แพ็ค", cls: "bg-sky-100 text-sky-800 border-sky-300" },
   READY_FOR_PICKUP: { label: "ส่งเข้ากระดานรับงานแล้ว", cls: "bg-emerald-100 text-emerald-800 border-emerald-300" },
   DELIVERING: { label: "ไรเดอร์กำลังไปส่ง", cls: "bg-indigo-100 text-indigo-800 border-indigo-300" },
+  DELIVERED: { label: "ถึงที่หมาย (รอลูกค้ากดรับ)", cls: "bg-purple-100 text-purple-800 border-purple-300" },
   COMPLETED: { label: "ส่งสำเร็จ", cls: "bg-teal-100 text-teal-800 border-teal-300" },
   REJECTED: { label: "ร้านไม่รับ (คืนเงินแล้ว)", cls: "bg-rose-100 text-rose-700 border-rose-300" },
   CANCELLED: { label: "ลูกค้ายกเลิก", cls: "bg-slate-100 text-slate-500 border-slate-300" },
@@ -550,10 +551,10 @@ const [printQrDataUrl, setPrintQrDataUrl] = useState("");
               label: "กำลังทำ / แพ็ค",
               count: orders.filter((o) => o.status === "PREPARING").length,
             },
-            {
+           {
               key: "DELIVERING",
               label: "กำลังส่ง",
-              count: orders.filter((o) => o.status === "DELIVERING").length,
+              count: orders.filter((o) => ["DELIVERING", "DELIVERED"].includes(o.status)).length,
             },
             {
               key: "COMPLETED",
@@ -591,9 +592,15 @@ const [printQrDataUrl, setPrintQrDataUrl] = useState("");
         </div>
       </div>
 
-      {orders
+     {orders
         .filter((order) => {
-          if (statusFilter !== "ALL" && order.status !== statusFilter) return false;
+          if (statusFilter !== "ALL") {
+            if (statusFilter === "DELIVERING") {
+              if (!["DELIVERING", "DELIVERED"].includes(order.status)) return false;
+            } else if (order.status !== statusFilter) {
+              return false;
+            }
+          }
           const q = searchQuery.trim().toLowerCase().replace(/^#/, "");
           if (!q) return true;
           const queueMatch = String(order.queue_number || "").toLowerCase().includes(q);
@@ -901,6 +908,22 @@ const [printQrDataUrl, setPrintQrDataUrl] = useState("");
                   </div>
                 )}
 
+                    {["DELIVERING", "DELIVERED"].includes(order.status) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50 p-2.5 rounded-xl border border-indigo-200">
+                    <span className="font-bold text-indigo-900">
+                      {order.status === "DELIVERED"
+                        ? "ไรเดอร์ถึงจุดส่งแล้ว รอลูกค้ากดยืนยันรับสินค้า"
+                        : "ไรเดอร์รับสินค้าแล้ว กำลังเดินทางไปส่งลูกค้า"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setReceiptOrderId(order.order_id)}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1"
+                    >
+                      🖨️ พิมพ์บิลขาย
+                    </button>
+                  </div>
+                )}
                 {order.status === "COMPLETED" && (
                   <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200">
                     <span className="font-bold text-slate-700">ส่งมอบสำเร็จแล้ว</span>
