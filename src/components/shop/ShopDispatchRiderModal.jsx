@@ -117,7 +117,7 @@ const handleDispatch = async (mode, targetAccountId = null) => {
   };
 
 
-  const renderStatusBadge = (r) => {
+ const renderStatusBadge = (r) => {
     const hasGps = r.distance_km != null;
 
     switch (r.availability_status) {
