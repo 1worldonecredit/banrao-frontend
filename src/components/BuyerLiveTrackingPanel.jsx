@@ -35,6 +35,63 @@ function parseBangkokTimestamp(ts) {
   return new Date(`${s.replace(" ", "T")}+07:00`).getTime();
 }
 
+
+function calcEtaMinutes(order, gps, job) {
+  if (job?.delivery_deadline_at) {
+    const deadlineMs = parseBangkokTimestamp(job.delivery_deadline_at);
+    if (Number.isFinite(deadlineMs)) {
+      const remainMin = Math.round((deadlineMs - Date.now()) / 60000);
+      if (remainMin > 0) return Math.max(1, remainMin > 6 ? remainMin - 5 : remainMin);
+    }
+  }
+
+  const preset = Number(
+    job?.eta_minutes || job?.estimated_minutes || order?.estimated_travel_minutes || order?.estimated_minutes
+  );
+  if (Number.isFinite(preset) && preset > 0) return Math.round(preset);
+
+  const fromLat = Number(gps?.lat || order?.shop_lat);
+  const fromLng = Number(gps?.lng || order?.shop_lng);
+  const toLat = Number(order?.delivery_lat);
+  const toLng = Number(order?.delivery_lng);
+  if (
+    !Number.isFinite(fromLat) ||
+    !Number.isFinite(fromLng) ||
+    !Number.isFinite(toLat) ||
+    !Number.isFinite(toLng)
+  ) {
+    return 15;
+  }
+
+  const R = 6371;
+  const dLat = ((toLat - fromLat) * Math.PI) / 180;
+  const dLng = ((toLng - fromLng) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((fromLat * Math.PI) / 180) *
+      Math.cos((toLat * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const roadKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.3;
+  return Math.max(5, Math.round((roadKm / 30) * 60));
+}
+
+function speakThaiDeliveryNotice(text) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window) || !text) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = "th-TH";
+    utter.rate = 0.96;
+    const voices = window.speechSynthesis.getVoices();
+    const thVoice = voices.find((v) => v.lang && v.lang.toLowerCase().includes("th"));
+    if (thVoice) utter.voice = thVoice;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // ignore browser autoplay block
+  }
+}
+
 export default function BuyerLiveTrackingPanel({
   orderId,
   buyerAccountId,
@@ -68,6 +125,40 @@ export default function BuyerLiveTrackingPanel({
   const hasFittedInitialRef = useRef(false);
   const hasEditedPreferenceRef = useRef(false);
 
+  const announcedStageRef = useRef("");
+
+  const buildDeliveryVoiceMessage = (ord, jb, gps) => {
+    const rawOrderNo = String(ord?.order_no || jb?.job_no || "").replace(/-/g, " ");
+    const shopName = ord?.shop_name || jb?.pickup_name || "ร้านค้า";
+    const shipperName = jb?.shipper_name || "ไรเดอร์บ้านเรา";
+    const plate = jb?.vehicle_plate || jb?.license_plate || "ไม่ระบุ";
+    const eta = calcEtaMinutes(ord, gps, jb);
+    return `ออเดอร์ ${rawOrderNo} จากร้าน ${shopName} ผู้จัดส่ง ${shipperName} ทะเบียนรถ ${plate} กำลังมาจัดส่งให้คุณในเวลา ${eta} นาที กรุณาเลือกว่าจะให้ผู้ส่งวางสินค้า หรือมารับเองค่ะ`;
+  };
+
+  useEffect(() => {
+    const st = trackData?.job?.status;
+    if (!st) return;
+
+    if (
+      ["MERCHANT_HANDED_OVER", "PICKED_UP"].includes(st) &&
+      announcedStageRef.current !== "ON_THE_WAY"
+    ) {
+      announcedStageRef.current = "ON_THE_WAY";
+      const msg = buildDeliveryVoiceMessage(
+        trackData?.order,
+        trackData?.job,
+        trackData?.latest_gps
+      );
+      speakThaiDeliveryNotice(msg);
+    } else if (st === "DELIVERED_PENDING_CONFIRM" && announcedStageRef.current !== "ARRIVED") {
+      announcedStageRef.current = "ARRIVED";
+      speakThaiDeliveryNotice(
+        "ออเดอร์ของท่านมาถึงที่หมายแล้ว กรุณาตรวจสอบและยืนยันรับสินค้าค่ะ"
+      );
+    }
+  }, [trackData?.job?.status, trackData?.order, trackData?.latest_gps, trackData?.job]);
+
   const fetchTracking = async () => {
     if (!orderId) return;
     try {
@@ -92,6 +183,7 @@ export default function BuyerLiveTrackingPanel({
   useEffect(() => {
     hasEditedPreferenceRef.current = false;
     hasFittedInitialRef.current = false;
+    announcedStageRef.current = "";
     setDriverCheckStatus("");
     fetchTracking();
     const iv = setInterval(fetchTracking, 5000);
@@ -647,9 +739,36 @@ export default function BuyerLiveTrackingPanel({
         )}
       </div>
 
-      {/* ตัวเลือกวิธีรับสินค้า (รับเอง / ฝากวางยืนยัน PIN บัญชี + ประเมินดาวล่วงหน้า + ฝังรหัสในโน้ต) */}
+     {/* กล่องรหัสรับสินค้า 6 หลัก + เสียงแจ้งเตือน + เลือกรับเอง / ฝากวาง */}
       {["ACCEPTED", "MERCHANT_HANDED_OVER", "PICKED_UP"].includes(job.status) && (
-        <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-2">
+        <div className="p-2.5 rounded-xl bg-white border-2 border-emerald-400 space-y-2.5 shadow-xs">
+          {/* แสดงรหัสรับสินค้า 6 หลักให้ลูกค้าเห็นทันทีเมื่อไรเดอร์รับของแล้ว */}
+          <div className="p-2.5 rounded-xl bg-slate-900 text-white flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[10px] font-bold text-emerald-300 flex items-center gap-1">
+                <KeyRound size={12} /> รหัสรับสินค้าของคุณ (แจ้งไรเดอร์เมื่อรับของ)
+              </div>
+              <div className="text-xl font-mono font-black tracking-[0.28em] text-amber-300 mt-0.5">
+                {orderDeliveryPin || "------"}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                speakThaiDeliveryNotice(
+                  buildDeliveryVoiceMessage(order, job, trackData?.latest_gps)
+                )
+              }
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black shrink-0"
+            >
+              🔊 ฟังเสียงแจ้งเตือน
+            </button>
+          </div>
+
+          <div className="text-[11px] font-black text-slate-900">
+            เลือกรูปแบบการรับสินค้า (มารับเอง หรือ ให้ผู้ส่งวางสินค้า):
+          </div>
+
           <div className="flex items-center gap-1.5">
             <button
               type="button"
