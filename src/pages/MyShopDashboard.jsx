@@ -697,7 +697,8 @@ export default function MyShopDashboard() {
                           <label className="block font-bold text-slate-600 mb-1">
                             เลขประจำตัวผู้เสียภาษี
                           </label>
-                          <inputร้านค้าในระบบ
+                          <input
+                            type="text"
                             value={shopForm.tax_id}
                             onChange={(e) => setShopForm({ ...shopForm, tax_id: e.target.value })}
                             placeholder="13 หลัก"
@@ -712,7 +713,7 @@ export default function MyShopDashboard() {
                             onChange={(e) =>
                               setShopForm({ ...shopForm, branch_name: e.target.value })
                             }
-                            placeholder="ร้านสาขาผู้ตำหน่าย"
+                            placeholder="สำนักงานใหญ่"
                             className="w-full px-3 py-2 rounded-xl border border-slate-300"
                           />
                         </div>
@@ -917,7 +918,7 @@ export default function MyShopDashboard() {
                             onChange={(e) =>
                               setShopForm({ ...shopForm, branch_name: e.target.value })
                             }
-                            placeholder="ร้านค้าในระบบ"
+                            placeholder="สำนักงานใหญ่"
                             className="w-full px-3 py-2 rounded-xl border border-slate-300"
                           />
                         </div>
