@@ -713,7 +713,7 @@ export default function MyShopDashboard() {
                             onChange={(e) =>
                               setShopForm({ ...shopForm, branch_name: e.target.value })
                             }
-                            placeholder="สำนักงานใหญ่"
+                            placeholder="ร้านสาขาผู้ตำหน่าย"
                             className="w-full px-3 py-2 rounded-xl border border-slate-300"
                           />
                         </div>
