@@ -104,6 +104,7 @@ function App() {
         <Route path="/bookings" element={<Bookings />} />
         <Route path="/jobs" element={<Jobs />} />
         <Route path="/chat" element={<ChatPage/>} />
+        <Route path="/my-orders" element={<Navigate to="/shop" replace />} />
     
         <Route path="/shipper-jobs" element={<ShipperJobBoardPage />} />
 
