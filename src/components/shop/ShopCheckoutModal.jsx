@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import L from "leaflet";
-import "leaflet/dist/leaflet.css";
 import {
   ChevronLeft,
   MapPin,
@@ -387,7 +386,6 @@ useEffect(() => {
       map.dragging.disable();
       map.scrollWheelZoom.disable();
 
-      // สร้างพื้นหลังแผนที่พร้อมกับตัวแผนที่ทันที ไม่ให้หลุดหายตอนรีเฟรชกรอบ
       attachTileLayer(map, mapLayerType);
 
       if (isValidCoord(shop?.lat, shop?.lng)) {
@@ -427,9 +425,14 @@ useEffect(() => {
 
       mapRef.current = map;
       markerRef.current = marker;
+
+      // บังคับวัดขนาดกรอบใหม่และสั่งวาดตารางภาพแผนที่ทันทีหลัง Portal เปิดเสร็จ
       setTimeout(() => {
-        map.invalidateSize({ animate: false });
-      }, 100);
+        if (!mapRef.current) return;
+        mapRef.current.invalidateSize({ animate: false });
+        const pos = markerRef.current?.getLatLng() || [deliveryPin.lat, deliveryPin.lng];
+        mapRef.current.setView(pos, mapRef.current.getZoom(), { reset: true, animate: false });
+      }, 150);
     }
 
     return () => {
@@ -473,7 +476,7 @@ useEffect(() => {
       mapRef.current.invalidateSize({ animate: false });
       const pos = markerRef.current?.getLatLng();
       if (pos) {
-        mapRef.current.setView(pos, mapRef.current.getZoom(), { animate: false });
+        mapRef.current.setView(pos, mapRef.current.getZoom(), { reset: true, animate: false });
       }
     };
 
@@ -481,8 +484,8 @@ useEffect(() => {
     if (el && observer) observer.observe(el);
 
     syncMapSize();
-    const t1 = setTimeout(syncMapSize, 100);
-    const t2 = setTimeout(syncMapSize, 300);
+    const t1 = setTimeout(syncMapSize, 120);
+    const t2 = setTimeout(syncMapSize, 320);
 
     return () => {
       observer?.disconnect();
