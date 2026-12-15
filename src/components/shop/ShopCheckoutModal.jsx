@@ -255,78 +255,9 @@ export default function ShopCheckoutModal({
       iconAnchor: [0, 0],
     });
   }, [buyerInfo.avatar_url, buyerInfo.full_name]);
-useEffect(() => {
-    if (fulfillmentType !== "DELIVERY" || !mapElRef.current || createdOrder) {
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
-        markerRef.current = null;
-        tileLayerRef.current = null;
-      }
-      return;
-    }
 
-    if (!mapRef.current) {
-      const map = L.map(mapElRef.current, {
-        center: [deliveryPin.lat, deliveryPin.lng],
-        zoom: 15,
-        zoomControl: true,
-        attributionControl: false,
-      });
 
-      map.dragging.disable();
-      map.scrollWheelZoom.disable();
-
-      if (isValidCoord(shop?.lat, shop?.lng)) {
-        L.circleMarker([Number(shop.lat), Number(shop.lng)], {
-          radius: 8,
-          color: "#ffffff",
-          weight: 2,
-          fillColor: "#10b981",
-          fillOpacity: 1,
-        })
-          .bindTooltip(`ร้าน: ${shop.shop_name}`, { direction: "top" })
-          .addTo(map);
-      }
-
-      const marker = L.marker([deliveryPin.lat, deliveryPin.lng], {
-        draggable: false,
-        icon: buildBuyerAvatarIcon(),
-      }).addTo(map);
-
-      marker.on("dragend", () => {
-        const pos = marker.getLatLng();
-        setAddressMode("CURRENT_GPS");
-        setDeliveryPin({
-          lat: Number(pos.lat.toFixed(6)),
-          lng: Number(pos.lng.toFixed(6)),
-        });
-      });
-
-      map.on("click", (e) => {
-        if (!map.dragging.enabled()) return;
-        const nLat = Number(e.latlng.lat.toFixed(6));
-        const nLng = Number(e.latlng.lng.toFixed(6));
-        marker.setLatLng([nLat, nLng]);
-        setAddressMode("CURRENT_GPS");
-        setDeliveryPin({ lat: nLat, lng: nLng });
-      });
-
-      mapRef.current = map;
-      markerRef.current = marker;
-    }
-
-    return () => {
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
-        markerRef.current = null;
-        tileLayerRef.current = null;
-      }
-    };
-  }, [fulfillmentType, createdOrder, shop?.lat, shop?.lng]);
-
-  const attachTileLayer = useCallback((map, layerType) => {
+const attachTileLayer = useCallback((map, layerType) => {
     if (!map) return;
     if (tileLayerRef.current) {
       map.removeLayer(tileLayerRef.current);
@@ -377,7 +308,6 @@ useEffect(() => {
     let cancelled = false;
     let waitTimer = null;
 
-    // รอจนกว่ากรอบแผนที่จะมีขนาดจริง (width > 0 และ height > 0) ค่อยสร้างแผนที่
     const initMapWhenSized = () => {
       if (cancelled) return;
       const el = mapElRef.current;
