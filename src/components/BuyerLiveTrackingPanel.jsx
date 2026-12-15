@@ -363,9 +363,28 @@ export default function BuyerLiveTrackingPanel({
     if (order.delivery_lat && order.delivery_lng) {
       const p = [Number(order.delivery_lat), Number(order.delivery_lng)];
       pts.push(p);
-      L.circleMarker(p, { radius: 6, color: "#dc2626", fillOpacity: 1 })
-        .bindTooltip("จุดส่งของคุณ")
-        .addTo(layer);
+      const buyerName = order.buyer_name || "จุดส่งของคุณ";
+      const buyerAvatar =
+        order.buyer_avatar ||
+        `https://ui-avatars.com/api/?name=${encodeURIComponent(
+          buyerName
+        )}&background=e11d48&color=fff&size=64`;
+      const buyerPinIcon = L.divIcon({
+        html: `
+          <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-85%);">
+            <div style="width:34px;height:34px;border-radius:9999px;border:2.5px solid #e11d48;overflow:hidden;background:#fff;box-shadow:0 3px 8px rgba(0,0,0,0.4);">
+              <img src="${buyerAvatar}" style="width:100%;height:100%;object-fit:cover;" />
+            </div>
+            <div style="margin-top:2px;background:#e11d48;color:#fff;padding:1px 6px;border-radius:999px;font-size:9px;font-weight:800;white-space:nowrap;">
+              จุดส่ง: ${buyerName}
+            </div>
+          </div>
+        `,
+        className: "",
+        iconSize: [34, 50],
+        iconAnchor: [0, 0],
+      });
+      L.marker(p, { icon: buyerPinIcon }).addTo(layer);
     }
     if (gps?.lat && gps?.lng) {
       const p = [Number(gps.lat), Number(gps.lng)];
@@ -376,6 +395,7 @@ export default function BuyerLiveTrackingPanel({
         jobData?.shipper_avatar_url ||
         jobData?.shipper_photo_url ||
         jobData?.shipper_pickup_selfie ||
+        jobData?.vehicle_photo_url ||
         `https://ui-avatars.com/api/?name=${encodeURIComponent(
           driverName
         )}&background=0f172a&color=fff&size=64`;
@@ -387,7 +407,7 @@ export default function BuyerLiveTrackingPanel({
               <img src="${driverAvatar}" style="width:100%;height:100%;object-fit:cover;" />
             </div>
             <div style="margin-top:2px;background:#0f172a;color:#fff;padding:1px 6px;border-radius:999px;font-size:9px;font-weight:800;border:1px solid #10b981;white-space:nowrap;">
-              🛵 ${plateText || driverName}
+              🛵 ${plateText && plateText !== "-" ? plateText : driverName}
             </div>
           </div>
         `,
@@ -419,6 +439,7 @@ export default function BuyerLiveTrackingPanel({
     job.shipper_avatar_url ||
     job.shipper_photo_url ||
     job.shipper_pickup_selfie ||
+    job.vehicle_photo_url ||
     `https://ui-avatars.com/api/?name=${encodeURIComponent(
       job.shipper_name || "R"
     )}&background=0f172a&color=fff&size=96`;
@@ -487,10 +508,7 @@ export default function BuyerLiveTrackingPanel({
       hasEditedPreferenceRef.current = false;
       setDropNote(embeddedDropNote);
       setShowPinPad(false);
-      alert(
-        data.message ||
-          "แจ้งวิธีรับสินค้าให้ไรเดอร์เรียบร้อยแล้ว!"
-      );
+      alert(data.message || "แจ้งวิธีรับสินค้าให้ไรเดอร์เรียบร้อยแล้ว!");
       fetchTracking();
     } catch (err) {
       alert(err.message);
@@ -645,7 +663,7 @@ export default function BuyerLiveTrackingPanel({
         )}
       </div>
 
-      {/* แถบควบคุมแผนที่ (อยู่ใน App 100% ไม่โดดออกนอก App) */}
+      {/* แถบควบคุมแผนที่ */}
       <div className="flex items-center justify-between gap-1">
         <span className="text-[11px] font-black text-slate-800 flex items-center gap-1">
           <MapPin size={13} className="text-emerald-600 shrink-0" />
@@ -775,7 +793,6 @@ export default function BuyerLiveTrackingPanel({
       {/* กล่องรหัสรับสินค้า 6 หลัก + เสียงแจ้งเตือน + เลือกรับเอง / ฝากวาง */}
       {["ACCEPTED", "MERCHANT_HANDED_OVER", "PICKED_UP"].includes(job.status) && (
         <div className="p-2.5 rounded-xl bg-white border-2 border-emerald-400 space-y-2.5 shadow-xs">
-          {/* แสดงรหัสรับสินค้า 6 หลักให้ลูกค้าเห็นทันทีเมื่อไรเดอร์ตรวจรับของที่ร้านเสร็จ */}
           <div className="p-2.5 rounded-xl bg-slate-900 text-white flex items-center justify-between gap-2">
             <div>
               <div className="text-[10px] font-bold text-emerald-300 flex items-center gap-1">
@@ -980,7 +997,7 @@ export default function BuyerLiveTrackingPanel({
         </div>
       )}
 
-      {/* เมื่อไรเดอร์ส่งถึงที่หมายแล้ว (กรณีรับเอง หรือยังไม่ปิดอัตโนมัติ) */}
+      {/* เมื่อไรเดอร์ส่งถึงที่หมายแล้ว */}
       {job.status === "DELIVERED_PENDING_CONFIRM" && (
         <div
           ref={receiveSectionRef}
