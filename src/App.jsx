@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 
 // ==========================================
 // 1. ส่วนนำเข้า (Import) หน้าต่างๆ (Pages)
@@ -62,7 +62,7 @@ import ShipperRegisterPage from "./pages/ShipperRegisterPage";
 import ShipperJobBoardPage from "./pages/ShipperJobBoardPage";
 import ChatPage from './pages/ChatPage';
 import CustomerDeliveryTrackerPill from "./components/shop/CustomerDeliveryTrackerPill";
-//import ShipperFleetManager from "./pages/ShipperFleetManager"; 
+//import ShipperFleetManager from "./pages/ShipperFleetManager";
 
 function App() {
   return (
@@ -105,7 +105,7 @@ function App() {
         <Route path="/jobs" element={<Jobs />} />
         <Route path="/chat" element={<ChatPage/>} />
         <Route path="/my-orders" element={<Navigate to="/shop" replace />} />
-    
+
         <Route path="/shipper-jobs" element={<ShipperJobBoardPage />} />
 
         {/* 🌟 เส้นทางสำหรับระบบบริหารจัดการชุมชน */}
