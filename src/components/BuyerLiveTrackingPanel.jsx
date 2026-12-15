@@ -35,7 +35,6 @@ function parseBangkokTimestamp(ts) {
   return new Date(`${s.replace(" ", "T")}+07:00`).getTime();
 }
 
-
 function calcEtaMinutes(order, gps, job) {
   if (job?.delivery_deadline_at) {
     const deadlineMs = parseBangkokTimestamp(job.delivery_deadline_at);
@@ -46,7 +45,10 @@ function calcEtaMinutes(order, gps, job) {
   }
 
   const preset = Number(
-    job?.eta_minutes || job?.estimated_minutes || order?.estimated_travel_minutes || order?.estimated_minutes
+    job?.eta_minutes ||
+      job?.estimated_minutes ||
+      order?.estimated_travel_minutes ||
+      order?.estimated_minutes
   );
   if (Number.isFinite(preset) && preset > 0) return Math.round(preset);
 
@@ -74,6 +76,12 @@ function calcEtaMinutes(order, gps, job) {
       Math.sin(dLng / 2);
   const roadKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.3;
   return Math.max(5, Math.round((roadKm / 30) * 60));
+}
+
+function formatDigitsForSpeech(code) {
+  return String(code || "")
+    .split("")
+    .join(" ");
 }
 
 function speakThaiDeliveryNotice(text) {
@@ -124,7 +132,6 @@ export default function BuyerLiveTrackingPanel({
   const pointsRef = useRef([]);
   const hasFittedInitialRef = useRef(false);
   const hasEditedPreferenceRef = useRef(false);
-
   const announcedStageRef = useRef("");
 
   const buildDeliveryVoiceMessage = (ord, jb, gps) => {
@@ -133,17 +140,18 @@ export default function BuyerLiveTrackingPanel({
     const shipperName = jb?.shipper_name || "ไรเดอร์บ้านเรา";
     const plate = jb?.vehicle_plate || jb?.license_plate || "ไม่ระบุ";
     const eta = calcEtaMinutes(ord, gps, jb);
-    return `ออเดอร์ ${rawOrderNo} จากร้าน ${shopName} ผู้จัดส่ง ${shipperName} ทะเบียนรถ ${plate} กำลังมาจัดส่งให้คุณในเวลา ${eta} นาที กรุณาเลือกว่าจะให้ผู้ส่งวางสินค้า หรือมารับเองค่ะ`;
+    const pinCode = String(jb?.dropoff_verify_code || "").trim();
+    const pinSpeech = pinCode
+      ? ` รหัสลับรับสินค้าของคุณคือ ${formatDigitsForSpeech(pinCode)} `
+      : " ";
+    return `ออเดอร์ ${rawOrderNo} จากร้าน ${shopName} ผู้จัดส่ง ${shipperName} ทะเบียนรถ ${plate} ตรวจรับสินค้าเรียบร้อยแล้ว กำลังเดินทางไปส่งให้คุณในเวลา ${eta} นาที${pinSpeech}กรุณาเลือกว่าจะให้ผู้ส่งวางสินค้า หรือมารับเองค่ะ`;
   };
 
   useEffect(() => {
     const st = trackData?.job?.status;
     if (!st) return;
 
-    if (
-      ["MERCHANT_HANDED_OVER", "PICKED_UP"].includes(st) &&
-      announcedStageRef.current !== "ON_THE_WAY"
-    ) {
+    if (st === "PICKED_UP" && announcedStageRef.current !== "ON_THE_WAY") {
       announcedStageRef.current = "ON_THE_WAY";
       const msg = buildDeliveryVoiceMessage(
         trackData?.order,
@@ -157,7 +165,13 @@ export default function BuyerLiveTrackingPanel({
         "ออเดอร์ของท่านมาถึงที่หมายแล้ว กรุณาตรวจสอบและยืนยันรับสินค้าค่ะ"
       );
     }
-  }, [trackData?.job?.status, trackData?.order, trackData?.latest_gps, trackData?.job]);
+  }, [
+    trackData?.job?.status,
+    trackData?.job?.dropoff_verify_code,
+    trackData?.order,
+    trackData?.latest_gps,
+    trackData?.job,
+  ]);
 
   const fetchTracking = async () => {
     if (!orderId) return;
@@ -186,7 +200,7 @@ export default function BuyerLiveTrackingPanel({
     announcedStageRef.current = "";
     setDriverCheckStatus("");
     fetchTracking();
-    const iv = setInterval(fetchTracking, 5000);
+    const iv = setInterval(fetchTracking, 4000);
     return () => clearInterval(iv);
   }, [orderId]);
 
@@ -309,7 +323,7 @@ export default function BuyerLiveTrackingPanel({
         center: [riderLat, riderLng],
         zoom: 15,
         zoomControl: false,
-        attributionControl: false, // ปิดลิงก์ภายนอกเพื่อไม่ให้แตะแล้วโดดออกนอก App
+        attributionControl: false,
       });
 
       let switchedToFallback = false;
@@ -362,7 +376,9 @@ export default function BuyerLiveTrackingPanel({
         jobData?.shipper_avatar_url ||
         jobData?.shipper_photo_url ||
         jobData?.shipper_pickup_selfie ||
-        `https://ui-avatars.com/api/?name=${encodeURIComponent(driverName)}&background=0f172a&color=fff&size=64`;
+        `https://ui-avatars.com/api/?name=${encodeURIComponent(
+          driverName
+        )}&background=0f172a&color=fff&size=64`;
 
       const riderIcon = L.divIcon({
         html: `
@@ -411,9 +427,12 @@ export default function BuyerLiveTrackingPanel({
     .filter(Boolean)
     .join(" ");
 
-  const orderDeliveryPin = String(
-    job.dropoff_verify_code || job.pickup_verify_code || order?.verify_code || ""
-  ).trim();
+  const isShipperPickedUp = ["PICKED_UP", "DELIVERED_PENDING_CONFIRM", "COMPLETED"].includes(
+    String(job.status || "")
+  );
+  const orderDeliveryPin = isShipperPickedUp
+    ? String(job.dropoff_verify_code || "").trim()
+    : "";
 
   const handleGoToReceiveScreen = () => {
     if (typeof onGoToReceive === "function") {
@@ -470,7 +489,7 @@ export default function BuyerLiveTrackingPanel({
       setShowPinPad(false);
       alert(
         data.message ||
-          "ยืนยันตัวตนด้วย PIN และฝังรหัสรับสินค้าลงในโน้ตให้ไรเดอร์เรียบร้อยแล้ว!"
+          "แจ้งวิธีรับสินค้าให้ไรเดอร์เรียบร้อยแล้ว!"
       );
       fetchTracking();
     } catch (err) {
@@ -509,7 +528,11 @@ export default function BuyerLiveTrackingPanel({
   };
 
   const handleRejectLate = async () => {
-    if (!window.confirm("ยืนยันปฏิเสธรับสินค้าเนื่องจากส่งช้าเกิน 5 นาที? ระบบจะตรวจสอบพิกัด GPS ของผู้ส่ง")) {
+    if (
+      !window.confirm(
+        "ยืนยันปฏิเสธรับสินค้าเนื่องจากส่งช้าเกิน 5 นาที? ระบบจะตรวจสอบพิกัด GPS ของผู้ส่ง"
+      )
+    ) {
       return;
     }
     setSubmitting(true);
@@ -554,7 +577,7 @@ export default function BuyerLiveTrackingPanel({
                 {job.shipper_name || "ไรเดอร์บ้านเรา"}
               </span>
               <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
-                กำลังจัดส่งสด
+                {isShipperPickedUp ? "รับของแล้ว • กำลังมาส่ง" : "กำลังรับของที่ร้าน"}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] font-bold text-slate-700">
@@ -594,7 +617,9 @@ export default function BuyerLiveTrackingPanel({
                   className="w-10 h-10 rounded-lg object-cover border border-emerald-400 shrink-0"
                 />
                 <div className="min-w-0">
-                  <div className="text-[10px] font-black text-slate-800 truncate">หน้าผู้ส่งตอนรับของ</div>
+                  <div className="text-[10px] font-black text-slate-800 truncate">
+                    หน้าผู้ส่งตอนรับของ
+                  </div>
                   <div className="text-[9px] text-slate-500">ถ่ายยืนยันที่ร้านแล้ว</div>
                 </div>
               </div>
@@ -607,8 +632,12 @@ export default function BuyerLiveTrackingPanel({
                   className="w-10 h-10 rounded-lg object-cover border border-slate-300 shrink-0"
                 />
                 <div className="min-w-0">
-                  <div className="text-[10px] font-black text-slate-800 truncate">รถที่ใช้จัดส่ง</div>
-                  <div className="text-[9px] text-slate-500 truncate">{job.vehicle_plate || "-"}</div>
+                  <div className="text-[10px] font-black text-slate-800 truncate">
+                    รถที่ใช้จัดส่ง
+                  </div>
+                  <div className="text-[9px] text-slate-500 truncate">
+                    {job.vehicle_plate || "-"}
+                  </div>
                 </div>
               </div>
             )}
@@ -684,7 +713,9 @@ export default function BuyerLiveTrackingPanel({
               onChange={(e) => setDriverCheckStatus(e.target.checked ? "MATCH" : "")}
               className="w-4 h-4 accent-emerald-600 rounded"
             />
-            <span>หน้าผู้ขับขี่และทะเบียนรถ ({job.vehicle_plate || "-"}) ตรงกับในระบบ</span>
+            <span>
+              หน้าผู้ขับขี่และทะเบียนรถ ({job.vehicle_plate || "-"}) ตรงกับในระบบ
+            </span>
           </label>
 
           <label
@@ -728,7 +759,9 @@ export default function BuyerLiveTrackingPanel({
               type="button"
               onClick={() =>
                 alert(
-                  `ระบบบันทึกการแจ้งเตือนกรณีหน้าคนขับ/ทะเบียนไม่ตรงสำหรับออเดอร์ #${order?.order_no || orderId} เรียบร้อยแล้ว กรุณาติดต่อแอดมิน`
+                  `ระบบบันทึกการแจ้งเตือนกรณีหน้าคนขับ/ทะเบียนไม่ตรงสำหรับออเดอร์ #${
+                    order?.order_no || orderId
+                  } เรียบร้อยแล้ว กรุณาติดต่อแอดมิน`
                 )
               }
               className="w-full py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black"
@@ -739,17 +772,17 @@ export default function BuyerLiveTrackingPanel({
         )}
       </div>
 
-     {/* กล่องรหัสรับสินค้า 6 หลัก + เสียงแจ้งเตือน + เลือกรับเอง / ฝากวาง */}
+      {/* กล่องรหัสรับสินค้า 6 หลัก + เสียงแจ้งเตือน + เลือกรับเอง / ฝากวาง */}
       {["ACCEPTED", "MERCHANT_HANDED_OVER", "PICKED_UP"].includes(job.status) && (
         <div className="p-2.5 rounded-xl bg-white border-2 border-emerald-400 space-y-2.5 shadow-xs">
-          {/* แสดงรหัสรับสินค้า 6 หลักให้ลูกค้าเห็นทันทีเมื่อไรเดอร์รับของแล้ว */}
+          {/* แสดงรหัสรับสินค้า 6 หลักให้ลูกค้าเห็นทันทีเมื่อไรเดอร์ตรวจรับของที่ร้านเสร็จ */}
           <div className="p-2.5 rounded-xl bg-slate-900 text-white flex items-center justify-between gap-2">
             <div>
               <div className="text-[10px] font-bold text-emerald-300 flex items-center gap-1">
-                <KeyRound size={12} /> รหัสรับสินค้าของคุณ (แจ้งไรเดอร์เมื่อรับของ)
+                <KeyRound size={12} /> รหัสลับรับสินค้าของคุณ (แจ้งไรเดอร์เมื่อรับของ)
               </div>
-              <div className="text-xl font-mono font-black tracking-[0.28em] text-amber-300 mt-0.5">
-                {orderDeliveryPin || "------"}
+              <div className="text-base font-mono font-black tracking-[0.22em] text-amber-300 mt-0.5">
+                {orderDeliveryPin || "รอไรเดอร์ตรวจรับของที่ร้าน..."}
               </div>
             </div>
             <button
@@ -936,6 +969,12 @@ export default function BuyerLiveTrackingPanel({
             <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-300 text-[10px] font-bold text-emerald-900 space-y-0.5">
               <div>✅ ยืนยันตัวตนด้วย PIN บัญชี & แจ้งฝากวางเรียบร้อยแล้ว</div>
               <div className="text-emerald-700">โน้ตที่ส่งให้ไรเดอร์: {job.buyer_drop_note}</div>
+            </div>
+          )}
+
+          {!hasEditedPreferenceRef.current && job.buyer_delivery_mode === "HAND_TO_ME" && (
+            <div className="p-2 rounded-lg bg-sky-50 border border-sky-300 text-[10px] font-bold text-sky-900">
+              ✅ แจ้งไรเดอร์แล้วว่าคุณจะรับสินค้าด้วยตนเอง (ล็อกปุ่มฝากวางฝั่งผู้ส่งแล้ว)
             </div>
           )}
         </div>

@@ -34,6 +34,7 @@ import {
   KeyRound,
   User,
   X,
+  Lock,
 } from "lucide-react";
 import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 import TopNavbar from "../components/TopNavbar";
@@ -232,8 +233,8 @@ function InteractiveRouteMap({
   accountId,
   onJobUpdated,
   onOpenDeliveryModal,
+  onOpenPickupModal,
   onOpenShopQr,
-  onUploadPickupPhoto,
   uploadingKey,
 }) {
   const containerRef = useRef(null);
@@ -248,7 +249,6 @@ function InteractiveRouteMap({
   const [routeCoords, setRouteCoords] = useState([]);
   const [routeInfo, setRouteInfo] = useState(null);
 
-  // ข้อมูลจุดรับ-จุดส่ง และลูกค้าของงานที่กำลังจัดส่งอยู่
   const activeDeliveryInfo = useMemo(() => {
     if (!activeJob) return null;
     const ord = activeOrderTrack?.order || {};
@@ -256,10 +256,7 @@ function InteractiveRouteMap({
 
     const isPickedUp = Boolean(
       job.shipper_pickup_photo_url ||
-        job.merchant_scanned_at ||
-        ["MERCHANT_HANDED_OVER", "PICKED_UP", "IN_TRANSIT", "DELIVERED_PENDING_CONFIRM"].includes(
-          job.status
-        )
+        ["PICKED_UP", "IN_TRANSIT", "DELIVERED_PENDING_CONFIRM"].includes(job.status)
     );
 
     const pickupLat = Number(job.pickup_lat ?? ord.shop_lat);
@@ -284,7 +281,7 @@ function InteractiveRouteMap({
         ? calcHaversineKm(dropLat, dropLng, custLiveLat, custLiveLng)
         : null;
 
-   const driverToPickupKm =
+    const driverToPickupKm =
       Number.isFinite(pickupLat) && Number.isFinite(pickupLng) && driverPos?.lat && driverPos?.lng
         ? calcHaversineKm(driverPos.lat, driverPos.lng, pickupLat, pickupLng)
         : null;
@@ -300,8 +297,7 @@ function InteractiveRouteMap({
       job.dropoff_contact_name ||
       job.dropoff_name ||
       "ลูกค้าผู้สั่ง";
-    const buyerPhone =
-      ord.buyer_phone || job.buyer_phone || job.dropoff_phone || "";
+    const buyerPhone = ord.buyer_phone || job.buyer_phone || job.dropoff_phone || "";
     const buyerAvatar =
       ord.buyer_avatar ||
       ord.buyer_profile_image ||
@@ -335,13 +331,14 @@ function InteractiveRouteMap({
     };
   }, [activeJob, activeOrderTrack, driverPos]);
 
-  // รีเซ็ตการซูมอัตโนมัติเมื่อสถานะเปลี่ยนจาก "ไปรับที่ร้าน" -> "ไปส่งที่ลูกค้า"
   useEffect(() => {
     if (!activeDeliveryInfo) {
       lastStageKeyRef.current = "";
       return;
     }
-    const stageKey = `${activeDeliveryInfo.job.job_id}-${activeDeliveryInfo.isPickedUp ? "DROP" : "PICKUP"}`;
+    const stageKey = `${activeDeliveryInfo.job.job_id}-${
+      activeDeliveryInfo.isPickedUp ? "DROP" : "PICKUP"
+    }`;
     if (lastStageKeyRef.current !== stageKey) {
       lastStageKeyRef.current = stageKey;
       hasAutoFittedRef.current = false;
@@ -349,11 +346,14 @@ function InteractiveRouteMap({
   }, [activeDeliveryInfo]);
 
   const activeTarget = useMemo(() => {
-    if (navTarget && Number.isFinite(Number(navTarget.lat)) && Number.isFinite(Number(navTarget.lng))) {
+    if (
+      navTarget &&
+      Number.isFinite(Number(navTarget.lat)) &&
+      Number.isFinite(Number(navTarget.lng))
+    ) {
       return navTarget;
     }
 
-    // ถ้ามีงานกำลังจัดส่ง ให้สลับปลายทางนำทางอัตโนมัติ (ก่อนรับของ -> ร้านค้า / รับของแล้ว -> จุดส่งลูกค้า)
     if (activeDeliveryInfo) {
       if (activeDeliveryInfo.isPickedUp && activeDeliveryInfo.hasDropPin) {
         return {
@@ -502,7 +502,6 @@ function InteractiveRouteMap({
 
       const boundsPoints = [];
 
-      // 1. หมุดรถไรเดอร์
       if (
         driverPos &&
         Number.isFinite(Number(driverPos.lat)) &&
@@ -523,7 +522,6 @@ function InteractiveRouteMap({
           .addTo(group);
       }
 
-      // 2. หมุดจุดรับสินค้า (ร้านค้า) และ จุดส่งสินค้า + โปรไฟล์ลูกค้าเรียลไทม์ ของงานที่กำลังทำอยู่
       if (activeDeliveryInfo) {
         if (activeDeliveryInfo.hasPickupPin) {
           const pLatLng = [activeDeliveryInfo.pickupLat, activeDeliveryInfo.pickupLng];
@@ -575,7 +573,6 @@ function InteractiveRouteMap({
           dropMarker.on("click", () => onOpenDeliveryModal?.());
         }
 
-        // หมุดตำแหน่ง GPS เรียลไทม์ของตัวลูกค้า (กรณีเดินออกนอกจุดปักหมุดหรือปักหมุดผิด)
         if (activeDeliveryInfo.hasCustLive) {
           const liveLatLng = [activeDeliveryInfo.custLiveLat, activeDeliveryInfo.custLiveLng];
           boundsPoints.push(liveLatLng);
@@ -604,7 +601,6 @@ function InteractiveRouteMap({
 
           L.marker(liveLatLng, { icon: custLiveIcon, zIndexOffset: 660 }).addTo(group);
 
-          // เส้นประเชื่อมระหว่างหมุดปัก กับ ตัวลูกค้าจริง
           if (activeDeliveryInfo.hasDropPin) {
             L.polyline(
               [
@@ -622,7 +618,6 @@ function InteractiveRouteMap({
         }
       }
 
-      // 3. หมุดงานเปิดรับ & ร้านค้าใกล้เคียง
       markers.forEach((m, idx) => {
         if (!Number.isFinite(Number(m.lat)) || !Number.isFinite(Number(m.lng))) return;
         const pt = [Number(m.lat), Number(m.lng)];
@@ -662,7 +657,6 @@ function InteractiveRouteMap({
         });
       });
 
-      // 4. เส้นทางนำทางสีน้ำเงิน
       if (routeCoords.length > 1) {
         L.polyline(routeCoords, {
           color: "#2563eb",
@@ -893,14 +887,13 @@ function InteractiveRouteMap({
           accountId={accountId}
           mapEstimatedMinutes={routeInfo?.durationMin || 10}
           onJobUpdated={onJobUpdated}
+          onOpenPickupModal={onOpenPickupModal}
+          onOpenDeliveryModal={onOpenDeliveryModal}
         />
 
-        {/* แถบลอยข้อมูลลูกค้า + ปุ่มส่งงานเมื่อเดินทางถึง (แสดงบนแผนที่ทันที) */}
-          {/* แถบลอยลูปการทำงานต่อเนื่องบนแผนที่ (1. ไปร้าน/ยื่น QR/ถ่ายรูป -> 2. ไปลูกค้า/ถึงพิกัด 30 ม./ส่งงาน) */}
         {activeDeliveryInfo && (
           <div className="absolute bottom-2 left-2 right-2 z-20 rounded-xl bg-slate-950/95 text-white border border-emerald-400/80 p-2.5 shadow-xl backdrop-blur-md space-y-2">
             {!activeDeliveryInfo.isPickedUp ? (
-              /* ขั้นที่ 1: กำลังไปร้านค้า / ถึงร้าน -> แสดง QR & ถ่ายรูปรับสินค้า */
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -919,8 +912,14 @@ function InteractiveRouteMap({
                       🏪 {activeDeliveryInfo.job.pickup_name || "ร้านค้า"}
                     </div>
                     <div className="text-[10px] text-slate-300">
-                      ห่างร้าน: <strong className="text-emerald-300">{formatDistanceLabel(activeDeliveryInfo.driverToPickupKm)}</strong> • รหัส:{" "}
-                      <strong className="text-amber-300 font-mono">{activeDeliveryInfo.job.pickup_verify_code || "-"}</strong>
+                      ห่างร้าน:{" "}
+                      <strong className="text-emerald-300">
+                        {formatDistanceLabel(activeDeliveryInfo.driverToPickupKm)}
+                      </strong>{" "}
+                      • รหัส:{" "}
+                      <strong className="text-amber-300 font-mono">
+                        {activeDeliveryInfo.job.pickup_verify_code || "-"}
+                      </strong>
                     </div>
                   </div>
                 </div>
@@ -933,27 +932,21 @@ function InteractiveRouteMap({
                   >
                     <QrCode size={14} /> แสดง QR / รหัส
                   </button>
-                  <label className="cursor-pointer py-2 px-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black flex items-center justify-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpenPickupModal?.(activeDeliveryInfo.job)}
+                    className="py-2 px-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black flex items-center justify-center gap-1"
+                  >
                     {uploadingKey === `pickup-${activeDeliveryInfo.job.job_id}` ? (
                       <Loader2 size={14} className="animate-spin" />
                     ) : (
                       <Camera size={14} />
                     )}
-                    ถ่ายรูปรับของ
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      className="hidden"
-                      onChange={(e) =>
-                        onUploadPickupPhoto?.(activeDeliveryInfo.job, e.target.files?.[0])
-                      }
-                    />
-                  </label>
+                    ตรวจรับ & เซลฟี่
+                  </button>
                 </div>
               </div>
             ) : (
-              /* ขั้นที่ 2: รับของแล้ว กำลังไปหาลูกค้า / ถึงพิกัด (≤30 ม.) -> ส่งมอบงาน */
               <>
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -980,7 +973,9 @@ function InteractiveRouteMap({
                               : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
                           }`}
                         >
-                          {activeDeliveryInfo.deliveryMode === "LEAVE_AT_DROP" ? "ฝากวาง" : "รับเอง"}
+                          {activeDeliveryInfo.deliveryMode === "LEAVE_AT_DROP"
+                            ? "ฝากวาง"
+                            : "รับเอง"}
                         </span>
                       </div>
                       <div className="text-[10px] text-slate-300 truncate">
@@ -1174,9 +1169,18 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
   const [uploadingKey, setUploadingKey] = useState("");
   const [openQrJobId, setOpenQrJobId] = useState("");
 
+  // Modal ตรวจรับสินค้าจากร้าน (เช็กคิว + เวลาที่ร้านตั้งไว้ + ติ๊กรายการสินค้า + เซลฟี่ยืนยัน)
+  const [pickupModalJob, setPickupModalJob] = useState(null);
+  const [pickupDetails, setPickupDetails] = useState(null);
+  const [loadingPickupDetails, setLoadingPickupDetails] = useState(false);
+  const [checkedPickupItemIds, setCheckedPickupItemIds] = useState([]);
+  const [pickupSelfiePreview, setPickupSelfiePreview] = useState("");
+  const [pickupSelfieFile, setPickupSelfieFile] = useState(null);
+  const lastCustomerPrefSigRef = useRef("");
+
   // Modal ส่งงานปลายทาง (รองรับทั้งส่งถึงมือ และ ฝากวางกรอก PIN 6 หลัก + ถ่ายรูป)
   const [deliveryModalJob, setDeliveryModalJob] = useState(null);
-  const [dropoffMode, setDropoffMode] = useState("LEAVE_AT_DROP"); // "LEAVE_AT_DROP" | "HAND_TO_ME"
+  const [dropoffMode, setDropoffMode] = useState("LEAVE_AT_DROP");
   const [customerPinInput, setCustomerPinInput] = useState("");
   const [pinVerified, setPinVerified] = useState(false);
   const [pinError, setPinError] = useState("");
@@ -1405,35 +1409,144 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     return () => clearInterval(timer);
   }, [loadBoard, isOnline, tab]);
 
-  // ดึงพิกัดจุดส่งงาน, รูปโปรไฟล์ลูกค้า, ตำแหน่งลูกค้าสด และโหมดฝากวางแบบเรียลไทม์
   const primaryActiveJob = activeJobs[0] || null;
   const primaryOrderId = primaryActiveJob?.ref_order_id || primaryActiveJob?.order_id || "";
 
   useEffect(() => {
     if (!primaryOrderId) {
       setActiveOrderTrack(null);
+      lastCustomerPrefSigRef.current = "";
       return;
     }
     let cancelled = false;
     const fetchTrack = async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/delivery/track/${encodeURIComponent(primaryOrderId)}`);
+        const res = await fetch(
+          `${API_BASE}/api/delivery/track/${encodeURIComponent(primaryOrderId)}`
+        );
         if (!res.ok) return;
         const d = await res.json();
         if (!cancelled && d.success) {
           setActiveOrderTrack(d);
+          const jb = d.job || {};
+          const prefSig = `${jb.buyer_delivery_mode || ""}|${jb.buyer_preference_updated_at || ""}|${jb.buyer_drop_note || ""}`;
+          if (lastCustomerPrefSigRef.current && lastCustomerPrefSigRef.current !== prefSig) {
+            playOrderAlertSound();
+            if (jb.buyer_delivery_mode === "LEAVE_AT_DROP") {
+              speakNavigationVoice(
+                `ลูกค้าแจ้งให้ฝากวางสินค้าไว้ที่ ${
+                  jb.buyer_drop_note || "จุดนัดรับ"
+                } และยืนยันรหัส PIN เรียบร้อยแล้วครับ`
+              );
+            } else if (jb.buyer_delivery_mode === "HAND_TO_ME") {
+              speakNavigationVoice("ลูกค้าแจ้งว่าจะออกมารับสินค้าด้วยตนเองครับ");
+            }
+          }
+          lastCustomerPrefSigRef.current = prefSig;
+
+          // ซิงก์สถานะ Modal ส่งงานทันทีถ้าลูกค้าเปลี่ยนเป็นรับเองระหว่างเปิดหน้าต่างอยู่
+          setDeliveryModalJob((prev) => {
+            if (!prev || String(prev.job_id) !== String(jb.job_id)) return prev;
+            if (jb.buyer_delivery_mode !== "LEAVE_AT_DROP") {
+              setDropoffMode("HAND_TO_ME");
+            }
+            return { ...prev, ...jb };
+          });
         }
       } catch {
         // ignore
       }
     };
     fetchTrack();
-    const iv = setInterval(fetchTrack, 5000);
+    const iv = setInterval(fetchTrack, 3000);
     return () => {
       cancelled = true;
       clearInterval(iv);
     };
   }, [primaryOrderId]);
+
+  const openPickupVerificationModal = useCallback(async (job) => {
+    if (!job) return;
+    setPickupModalJob(job);
+    setPickupDetails(null);
+    setCheckedPickupItemIds([]);
+    setPickupSelfiePreview("");
+    setPickupSelfieFile(null);
+    setLoadingPickupDetails(true);
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/delivery/shipper/pickup-details/${encodeURIComponent(job.job_id)}`
+      );
+      const d = await res.json();
+      if (d.success) {
+        setPickupDetails(d);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingPickupDetails(false);
+    }
+  }, []);
+
+  const handleConfirmPickupFromShop = async () => {
+    if (!pickupModalJob) return;
+    const orderItems = pickupDetails?.items || [];
+    if (orderItems.length > 0 && checkedPickupItemIds.length < orderItems.length) {
+      return alert("กรุณาติ๊กตรวจรับรายการสินค้าให้ครบทุกรายการก่อนครับ");
+    }
+    if (!pickupSelfieFile && !pickupSelfiePreview) {
+      return alert("กรุณาถ่ายภาพเซลฟี่คู่กับสินค้าเพื่อยืนยันตัวตนคนขับก่อนครับ");
+    }
+
+    setUploadingKey(`pickup-${pickupModalJob.job_id}`);
+    try {
+      let selfieUrl = pickupSelfiePreview;
+      if (pickupSelfieFile) {
+        const blob = await compressImageToBlob(pickupSelfieFile, { maxSide: 900, quality: 0.8 });
+        selfieUrl = await uploadToR2(
+          blob,
+          "shipper/pickup",
+          `pickup-selfie-${pickupModalJob.job_no}`
+        );
+      }
+
+      const checkedPayload = orderItems
+        .filter((it) => checkedPickupItemIds.includes(String(it.order_item_id || it.item_id)))
+        .map((it) => ({
+          item_id: it.item_id,
+          item_name: it.item_name,
+          quantity: it.quantity,
+        }));
+
+      const res = await fetch(`${API_BASE}/api/delivery/shipper/pickup-selfie`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          job_id: pickupModalJob.job_id,
+          account_id: accountId,
+          selfie_photo_url: selfieUrl,
+          map_estimated_minutes: 10,
+          checked_items: checkedPayload,
+          pickup_overdue_minutes: pickupDetails?.prep_timing?.overdue_minutes || 0,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d.success) {
+        return alert(d.message || "บันทึกการรับสินค้าไม่สำเร็จ");
+      }
+
+      speakNavigationVoice(
+        "ตรวจรับสินค้าจากร้านครบถ้วน ระบบส่งข้อมูลของคุณและรหัสลับรับสินค้าไปให้ลูกค้าเรียบร้อยแล้วครับ"
+      );
+      alert(d.message || "ตรวจรับสินค้าสำเร็จ! ส่งรหัสลับรับสินค้าไปหาลูกค้าแล้ว");
+      setPickupModalJob(null);
+      loadBoard();
+    } catch (err) {
+      alert("เกิดข้อผิดพลาด: " + (err.message || ""));
+    } finally {
+      setUploadingKey("");
+    }
+  };
 
   useEffect(() => {
     if (!floatingAlertJob) return;
@@ -1570,7 +1683,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
         ...(activeOrderTrack?.job || {}),
         ...targetJob,
       };
-    const preferredMode =
+      const preferredMode =
         merged.buyer_delivery_mode === "LEAVE_AT_DROP" ? "LEAVE_AT_DROP" : "HAND_TO_ME";
       setDeliveryModalJob(merged);
       setDropoffMode(preferredMode);
@@ -1585,7 +1698,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     [activeJobs, activeOrderTrack]
   );
 
-  // นับเวลารอลูกค้าเมื่อถึงพิกัด (ครบ 10 นาที = 600 วินาที เปิดช่องทางขอรหัสสำรองจาก Admin)
   useEffect(() => {
     if (!deliveryModalJob) return;
     const iv = setInterval(() => {
@@ -1594,7 +1706,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     return () => clearInterval(iv);
   }, [deliveryModalJob]);
 
-  // ตรวจสอบรหัส PIN 6 หลักที่ลูกค้าแจ้งเมื่อกดครบ 6 หลัก
   useEffect(() => {
     if (!deliveryModalJob || pinVerified) return;
     if (customerPinInput.length < 6) {
@@ -1617,7 +1728,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
     } else if (expectedPin) {
       setPinError("รหัส PIN 6 หลักไม่ถูกต้อง กรุณาตรวจสอบรหัสกับลูกค้าอีกครั้ง");
     } else {
-      // กรณีไม่มีรหัสใน state ให้ยืนยันผ่าน Server
       setPinVerified(true);
       setPinError("");
     }
@@ -1752,27 +1862,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
       loadBoard();
     } finally {
       setBusyJobId("");
-    }
-  };
-
-  const handleShipperPickupPhoto = async (job, file) => {
-    if (!file) return;
-    setUploadingKey(`pickup-${job.job_id}`);
-    try {
-      const blob = await compressImageToBlob(file, { maxSide: 900, quality: 0.78 });
-      const url = await uploadToR2(blob, "shipper/pickup", `pickup-${job.job_no}`);
-      const res = await fetch(`${API_BASE}/api/shipper/jobs/${job.job_id}/shipper-pickup`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ account_id: accountId, shipper_pickup_photo_url: url }),
-      });
-      const d = await res.json();
-      alert(d.message || "บันทึกภาพรับสินค้าแล้ว");
-      loadBoard();
-    } catch (err) {
-      alert("อัปโหลดไม่สำเร็จ: " + (err.message || ""));
-    } finally {
-      setUploadingKey("");
     }
   };
 
@@ -1984,10 +2073,11 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
         {loading && !shipper ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2 shadow-xs">
             <Loader2 size={28} className="animate-spin text-emerald-600 mx-auto" />
-            <div className="text-xs font-bold text-slate-600">กำลังตรวจสอบสิทธิ์ผู้ให้บริการจัดส่ง...</div>
+            <div className="text-xs font-bold text-slate-600">
+              กำลังตรวจสอบสิทธิ์ผู้ให้บริการจัดส่ง...
+            </div>
           </div>
         ) : !shipper || !compliance.can_accept_jobs || (compliance.blockers?.length || 0) > 0 ? (
-          /* 2. ยังไม่ได้ลงทะเบียน / รอตรวจเอกสาร / รอชำระค่าสมัคร -> ซ่อนกระดานงาน แผนที่ และรายได้ทั้งหมด */
           <div className="bg-white border-2 border-rose-200 rounded-2xl p-6 text-center space-y-4 shadow-sm">
             <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
               <ShieldAlert size={30} />
@@ -2009,7 +2099,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                 <div className="text-xs font-black text-rose-700">เงื่อนไขที่ต้องดำเนินการ:</div>
                 {compliance.blockers.map((b, i) => (
                   <div key={i} className="text-xs text-rose-800">
-                    • {b}
+                    - {b}
                   </div>
                 ))}
               </div>
@@ -2035,7 +2125,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
             </div>
           </div>
         ) : (
-          /* 3. ลงทะเบียนและอนุมัติพร้อมรับงานแล้วเท่านั้น -> แสดงกระดานรับงาน แผนที่ และรายได้เต็มรูปแบบ */
           <>
             <ShipperRiderHudBar
               todayEarning={shipper?.today_earning || 0}
@@ -2137,6 +2226,10 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                     trackOrd.buyer_profile_image ||
                     job.buyer_avatar ||
                     "";
+                  const isPickedUp = Boolean(
+                    job.shipper_pickup_photo_url ||
+                      ["PICKED_UP", "IN_TRANSIT", "DELIVERED_PENDING_CONFIRM"].includes(job.status)
+                  );
 
                   return (
                     <div
@@ -2179,7 +2272,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                               </div>
                             ) : (
                               <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                                <Hand size={11} /> รับสินค้าด้วยตนเอง
+                                <Hand size={11} /> รับสินค้าด้วยตนเอง (ล็อกปุ่มฝากวาง)
                               </div>
                             )}
                           </div>
@@ -2225,12 +2318,12 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                         </div>
                         <span
                           className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
-                            job.shop_verified_shipper
+                            job.shop_verified_shipper || job.merchant_verified_driver
                               ? "bg-emerald-100 text-emerald-800"
                               : "bg-amber-100 text-amber-800"
                           }`}
                         >
-                          {job.shop_verified_shipper
+                          {job.shop_verified_shipper || job.merchant_verified_driver
                             ? "ร้านค้า Checked ยืนยันตัวตนแล้ว"
                             : "รอร้านค้า Checked หน้าร้าน"}
                         </span>
@@ -2250,30 +2343,36 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {!job.shipper_pickup_photo_url ? (
-                          <label className="cursor-pointer py-2.5 px-3 rounded-xl bg-sky-600 text-white font-extrabold text-xs flex items-center justify-center gap-1.5">
-                            {uploadingKey === `pickup-${job.job_id}` ? (
-                              <Loader2 size={14} className="animate-spin" />
-                            ) : (
-                              <Camera size={14} />
-                            )}
-                            ถ่ายรูปรับสินค้าจากร้าน (ยืนยันการรับของ)
-                            <input
-                              type="file"
-                              accept="image/*"
-                              capture="environment"
-                              className="hidden"
-                              onChange={(e) => handleShipperPickupPhoto(job, e.target.files?.[0])}
-                            />
-                          </label>
+                        {!isPickedUp ? (
+                          <button
+                            type="button"
+                            onClick={() => openPickupVerificationModal(job)}
+                            className="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs"
+                          >
+                            <Camera size={14} />
+                            ตรวจรับสินค้าจากร้าน (เช็กรายการ + เซลฟี่)
+                          </button>
                         ) : (
                           <button
                             type="button"
                             onClick={() => openDeliveryDropoffModal(job)}
-                            className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-xs"
+                            className={`py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 shadow-xs ${
+                              buyerMode === "LEAVE_AT_DROP"
+                                ? "bg-amber-500 hover:bg-amber-400 text-slate-950"
+                                : "bg-indigo-600 hover:bg-indigo-500 text-white"
+                            }`}
                           >
-                            <KeyRound size={14} />
-                            ถึงจุดส่งแล้ว • ฝากวาง (PIN 6 หลัก + ถ่ายรูป)
+                            {buyerMode === "LEAVE_AT_DROP" ? (
+                              <>
+                                <KeyRound size={14} />
+                                ถึงจุดส่ง • ฝากวาง (PIN 6 หลัก + ถ่ายรูป)
+                              </>
+                            ) : (
+                              <>
+                                <Hand size={14} />
+                                ถึงจุดส่ง • ส่งถึงมือลูกค้า (ถ่ายรูป)
+                              </>
+                            )}
                           </button>
                         )}
 
@@ -2301,7 +2400,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                   );
                 })}
 
-                {/* รัศมีที่ Admin กำหนด + สลับมุมมองแผนที่ / รายการ */}
                 <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-xs space-y-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2 text-xs font-black text-slate-800">
@@ -2363,14 +2461,13 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                     activeJob={activeJobs[0] || null}
                     activeOrderTrack={activeOrderTrack}
                     accountId={accountId}
-                   onOpenDeliveryModal={() => openDeliveryDropoffModal(activeJobs[0])}
+                    onOpenDeliveryModal={() => openDeliveryDropoffModal(activeJobs[0])}
+                    onOpenPickupModal={(j) => openPickupVerificationModal(j || activeJobs[0])}
                     onOpenShopQr={(j) => {
                       setOpenQrJobId(String(j.job_id));
                       window.scrollTo({ top: 0, behavior: "smooth" });
                     }}
-                    onUploadPickupPhoto={handleShipperPickupPhoto}
                     uploadingKey={uploadingKey}
-
                     onJobUpdated={(updatedJob) => {
                       if (!updatedJob) return;
                       setActiveJobs((prev) =>
@@ -2384,7 +2481,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                   />
                 )}
 
-                {/* ร้านค้าใกล้ฉันในโซนรับงาน */}
                 <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5 shadow-xs">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
@@ -2427,7 +2523,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                   )}
                 </div>
 
-                {/* รายการงานว่าง */}
                 <div className="space-y-3">
                   {filteredOpenJobs.length === 0 ? (
                     <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-400">
@@ -2505,7 +2600,203 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
         )}
       </div>
 
-      {/* ==================== Modal ส่งงานเมื่อเดินทางถึง (ฝากวางกรอก PIN 6 หลัก + ถ่ายรูป) ==================== */}
+      {/* ==================== Modal ตรวจรับสินค้าจากร้าน (คิว + เวลา + Checkbox สินค้า + เซลฟี่) ==================== */}
+      {pickupModalJob && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl p-4 space-y-3 text-xs my-auto">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+              <div className="font-black text-sm text-slate-900 flex items-center gap-1.5">
+                <Store size={16} className="text-emerald-600" />
+                ตรวจรับสินค้าจากร้าน #{pickupModalJob.job_no}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPickupModalJob(null)}
+                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            {loadingPickupDetails ? (
+              <div className="py-8 text-center text-slate-500 space-y-2">
+                <Loader2 size={24} className="animate-spin text-emerald-600 mx-auto" />
+                <div>กำลังโหลดรายการสินค้า ข้อมูลคิว และเวลาของร้าน...</div>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <div
+                    className={`p-2.5 rounded-xl border ${
+                      pickupDetails?.queue_info?.is_in_queue_order !== false
+                        ? "bg-emerald-50 border-emerald-300 text-emerald-950"
+                        : "bg-amber-50 border-amber-300 text-amber-950"
+                    }`}
+                  >
+                    <div className="text-[10px] font-bold opacity-80">ลำดับคิวร้านค้า</div>
+                    <div className="text-sm font-black mt-0.5">
+                      {pickupDetails?.queue_info?.queue_number
+                        ? `คิวที่ #${pickupDetails.queue_info.queue_number}`
+                        : "ออเดอร์ปกติ"}
+                    </div>
+                    <div className="text-[10px] font-extrabold mt-0.5">
+                      {pickupDetails?.queue_info?.is_in_queue_order !== false
+                        ? "✅ ตรงตามลำดับคิว"
+                        : `⚠️ มีคิวก่อนหน้า ${pickupDetails.queue_info.ahead_count} คิว`}
+                    </div>
+                  </div>
+
+                  <div
+                    className={`p-2.5 rounded-xl border ${
+                      pickupDetails?.prep_timing?.is_overdue
+                        ? "bg-rose-50 border-rose-400 text-rose-950"
+                        : "bg-emerald-50 border-emerald-300 text-emerald-950"
+                    }`}
+                  >
+                    <div className="text-[10px] font-bold opacity-80">
+                      เวลาเตรียมของ (ตั้งไว้ {pickupDetails?.prep_timing?.allowed_prep_minutes || 15} น.)
+                    </div>
+                    <div className="text-sm font-black mt-0.5">
+                      ใช้เวลา {pickupDetails?.prep_timing?.elapsed_minutes ?? 0} นาที
+                    </div>
+                    <div className="text-[10px] font-extrabold mt-0.5">
+                      {pickupDetails?.prep_timing?.is_overdue
+                        ? `⏰ เกินเวลาที่ร้านตั้งไว้ ${pickupDetails.prep_timing.overdue_minutes} นาที`
+                        : "✅ ตรงตามเวลาที่ร้านตั้งไว้"}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-slate-900">
+                      ติ๊กตรวจรับรายการสินค้าให้ครบ ({checkedPickupItemIds.length}/
+                      {(pickupDetails?.items || []).length} รายการ):
+                    </span>
+                    {(pickupDetails?.items || []).length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCheckedPickupItemIds(
+                            (pickupDetails?.items || []).map((it) =>
+                              String(it.order_item_id || it.item_id)
+                            )
+                          )
+                        }
+                        className="text-[10px] font-black text-emerald-700 underline"
+                      >
+                        ติ๊กครบทุกรายการ
+                      </button>
+                    )}
+                  </div>
+
+                  {(pickupDetails?.items || []).length === 0 ? (
+                    <div className="text-[11px] text-slate-500">
+                      ออเดอร์ #{pickupModalJob.job_no} (พร้อมส่งมอบ)
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {(pickupDetails?.items || []).map((it) => {
+                        const itemKey = String(it.order_item_id || it.item_id);
+                        const isChecked = checkedPickupItemIds.includes(itemKey);
+                        return (
+                          <label
+                            key={itemKey}
+                            className={`flex items-center justify-between gap-2 p-2 rounded-lg border cursor-pointer font-bold transition ${
+                              isChecked
+                                ? "bg-emerald-50 border-emerald-500 text-emerald-950"
+                                : "bg-white border-slate-200 text-slate-800"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setCheckedPickupItemIds((prev) => [...prev, itemKey]);
+                                  } else {
+                                    setCheckedPickupItemIds((prev) =>
+                                      prev.filter((id) => id !== itemKey)
+                                    );
+                                  }
+                                }}
+                                className="w-4 h-4 accent-emerald-600 rounded shrink-0"
+                              />
+                              <span className="truncate">{it.item_name}</span>
+                            </div>
+                            <span className="font-black text-emerald-700 shrink-0">
+                              x{it.quantity}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {pickupDetails?.order?.buyer_note && (
+                    <div className="text-[11px] bg-amber-50 border border-amber-200 text-amber-900 px-2.5 py-1.5 rounded-lg font-bold">
+                      หมายเหตุลูกค้า: {pickupDetails.order.buyer_note}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="font-black text-slate-900">
+                    ถ่ายภาพเซลฟี่ยืนยันตัวตนคนขับคู่กับสินค้า (ป้องกันการสวมรอย) *
+                  </div>
+
+                  {pickupSelfiePreview && (
+                    <img
+                      src={pickupSelfiePreview}
+                      alt="Driver Pickup Selfie"
+                      className="w-full h-36 object-cover rounded-xl border-2 border-emerald-400"
+                    />
+                  )}
+
+                  <label className="cursor-pointer w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black text-xs flex items-center justify-center gap-1.5">
+                    <Camera size={15} />
+                    {pickupSelfiePreview ? "ถ่ายภาพเซลฟี่ใหม่" : "เปิดกล้องถ่ายเซลฟี่คู่กับสินค้า"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="user"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        setPickupSelfieFile(f);
+                        setPickupSelfiePreview(URL.createObjectURL(f));
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={
+                    uploadingKey === `pickup-${pickupModalJob.job_id}` ||
+                    ((pickupDetails?.items || []).length > 0 &&
+                      checkedPickupItemIds.length < (pickupDetails?.items || []).length) ||
+                    (!pickupSelfieFile && !pickupSelfiePreview)
+                  }
+                  onClick={handleConfirmPickupFromShop}
+                  className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow"
+                >
+                  {uploadingKey === `pickup-${pickupModalJob.job_id}` ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <CheckCircle2 size={15} />
+                  )}
+                  ยืนยันรับสินค้าครบ • ส่งรหัสลับรับสินค้าให้ลูกค้า
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== Modal ส่งงานเมื่อเดินทางถึง (ล็อกปุ่มฝากวางถ้าลูกค้าเลือกรับเอง) ==================== */}
       {deliveryModalJob && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
           <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-2xl p-4 space-y-3 text-xs my-auto">
@@ -2523,38 +2814,45 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
               </button>
             </div>
 
-            {/* สลับโหมดส่งมอบ */}
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setDropoffMode("LEAVE_AT_DROP")}
-                className={`py-2 px-2 rounded-xl border font-black text-[11px] flex items-center justify-center gap-1 ${
-                  dropoffMode === "LEAVE_AT_DROP"
-                    ? "bg-amber-500 text-slate-950 border-amber-500"
-                    : "bg-slate-50 text-slate-600 border-slate-200"
-                }`}
-              >
-                <Home size={13} /> ฝากวาง (PIN + รูป)
-              </button>
-              <button
-                type="button"
-                onClick={() => setDropoffMode("HAND_TO_ME")}
-                className={`py-2 px-2 rounded-xl border font-black text-[11px] flex items-center justify-center gap-1 ${
-                  dropoffMode === "HAND_TO_ME"
-                    ? "bg-emerald-600 text-white border-emerald-600"
-                    : "bg-slate-50 text-slate-600 border-slate-200"
-                }`}
-              >
-                <Hand size={13} /> ส่งถึงมือลูกค้า
-              </button>
-            </div>
+            {deliveryModalJob.buyer_delivery_mode === "LEAVE_AT_DROP" ? (
+              <div className="p-2 rounded-xl bg-amber-100 border border-amber-400 text-amber-950 text-[11px] font-black flex items-center justify-between">
+                <span className="flex items-center gap-1">
+                  <Home size={14} className="text-amber-700" /> คำสั่งลูกค้า: ให้ฝากวางสินค้า (ยืนยัน PIN + ถ่ายรูป)
+                </span>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="p-2 rounded-xl bg-emerald-100 border border-emerald-400 text-emerald-950 text-[11px] font-black flex items-center gap-1.5">
+                  <Hand size={14} className="text-emerald-700 shrink-0" />
+                  <span>คำสั่งลูกค้า: มารับด้วยตนเอง (ระบบล็อกปุ่มฝากวาง)</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!adminOverrideRequested && waitTimerSec < 600}
+                    onClick={() => setDropoffMode("LEAVE_AT_DROP")}
+                    title="ลูกค้าเลือกรับด้วยตนเอง ไม่สามารถฝากวางได้"
+                    className="py-2 px-2 rounded-xl border bg-slate-100 text-slate-400 border-slate-200 font-black text-[11px] flex items-center justify-center gap-1 cursor-not-allowed"
+                  >
+                    <Lock size={12} /> ฝากวาง (ถูกล็อก)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDropoffMode("HAND_TO_ME")}
+                    className="py-2 px-2 rounded-xl border bg-emerald-600 text-white border-emerald-600 font-black text-[11px] flex items-center justify-center gap-1"
+                  >
+                    <Hand size={13} /> ส่งถึงมือลูกค้า
+                  </button>
+                </div>
+              </div>
+            )}
 
             {dropoffMode === "LEAVE_AT_DROP" && (
               <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
                 <div className="font-extrabold text-amber-950">
                   1. ขอรับรหัส PIN 6 หลักจากลูกค้าเพื่อยืนยันการฝากวาง
                 </div>
-                  {deliveryModalJob.buyer_drop_note && (
+                {deliveryModalJob.buyer_drop_note && (
                   <div className="text-[11px] font-bold text-amber-900 bg-white px-2.5 py-1.5 rounded-lg border border-amber-200">
                     จุดที่ลูกค้าระบุ: {deliveryModalJob.buyer_drop_note}
                   </div>
@@ -2621,7 +2919,6 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
               </div>
             )}
 
-            {/* 2. ถ่ายรูปหลักฐานจุดวางสินค้า */}
             <div className="space-y-2">
               <div className="font-extrabold text-slate-800">
                 {dropoffMode === "LEAVE_AT_DROP"
@@ -2684,7 +2981,7 @@ export default function ShipperJobBoardPage({ extraSlots = {} }) {
                 ? "กำลังบันทึกส่งงาน..."
                 : "ยืนยันส่งงานเรียบร้อย"}
             </button>
-            {/* ช่องทางฉุกเฉิน: ติดต่อลูกค้าไม่ได้เกิน 10 นาที -> ติดต่อ Admin ขอรหัสสำรอง */}
+
             <div className="pt-2 border-t border-slate-200 space-y-1.5">
               <div className="flex items-center justify-between text-[10px] text-slate-500 font-bold">
                 <span className="flex items-center gap-1">

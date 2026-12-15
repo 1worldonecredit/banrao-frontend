@@ -52,6 +52,8 @@ export default function ShipperActiveDeliveryOverlay({
   accountId,
   mapEstimatedMinutes = 10,
   onJobUpdated,
+  onOpenPickupModal,
+  onOpenDeliveryModal,
 }) {
   const [showQrModal, setShowQrModal] = useState(false);
   const [qrPayload, setQrPayload] = useState("");
@@ -68,7 +70,7 @@ export default function ShipperActiveDeliveryOverlay({
     if (lastPrefRef.current && lastPrefRef.current !== prefKey) {
       if (activeJob.buyer_delivery_mode === "LEAVE_AT_DROP") {
         speakThai(`ลูกค้าแจ้งให้ฝากวางสินค้าไว้ที่ ${activeJob.buyer_drop_note || "จุดนัดรับ"} ครับ`);
-      } else {
+      } else if (activeJob.buyer_delivery_mode === "HAND_TO_ME") {
         speakThai("ลูกค้าแจ้งว่าจะออกมารับสินค้าด้วยตนเองครับ");
       }
     }
@@ -206,6 +208,14 @@ export default function ShipperActiveDeliveryOverlay({
     }
   };
 
+  const triggerPickupCheck = () => {
+    if (typeof onOpenPickupModal === "function") {
+      onOpenPickupModal(activeJob);
+    } else {
+      selfieInputRef.current?.click();
+    }
+  };
+
   const formatCountdown = (sec) => {
     if (sec === null) return "";
     const abs = Math.abs(sec);
@@ -224,6 +234,23 @@ export default function ShipperActiveDeliveryOverlay({
 
   return (
     <>
+      <input
+        ref={selfieInputRef}
+        type="file"
+        accept="image/*"
+        capture="user"
+        onChange={handleSelfieUpload}
+        className="hidden"
+      />
+      <input
+        ref={dropoffInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleDropoffUpload}
+        className="hidden"
+      />
+
       {/* แถบสถานะแบบบางเฉียบ ไม่บังแผนที่ */}
       {activeJob.status === "PICKED_UP" && (
         <div className="absolute top-1.5 left-1.5 right-1.5 z-20 flex items-center justify-between gap-1.5 bg-slate-900/90 text-white px-2.5 py-1 rounded-lg shadow text-[10px]">
@@ -281,51 +308,37 @@ export default function ShipperActiveDeliveryOverlay({
         )}
 
         {(activeJob.status === "MERCHANT_HANDED_OVER" || activeJob.status === "ACCEPTED") && (
-          <>
-            <input
-              ref={selfieInputRef}
-              type="file"
-              accept="image/*"
-              capture="user"
-              onChange={handleSelfieUpload}
-              className="hidden"
-            />
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => selfieInputRef.current?.click()}
-              className={`px-3 py-1.5 rounded-xl font-black text-[11px] shadow-md border flex items-center gap-1.5 ${
-                activeJob.status === "MERCHANT_HANDED_OVER"
-                  ? "bg-emerald-500 text-slate-950 border-white"
-                  : "bg-slate-900/90 text-emerald-300 border-emerald-500/50"
-              }`}
-            >
-              <Camera size={14} />
-              {loading ? "กำลังบันทึก..." : "เซลฟี่รับสินค้า"}
-            </button>
-          </>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={triggerPickupCheck}
+            className={`px-3 py-1.5 rounded-xl font-black text-[11px] shadow-md border flex items-center gap-1.5 ${
+              activeJob.status === "MERCHANT_HANDED_OVER"
+                ? "bg-emerald-500 text-slate-950 border-white animate-pulse"
+                : "bg-slate-900/90 text-emerald-300 border-emerald-500/50"
+            }`}
+          >
+            <Camera size={14} />
+            {activeJob.status === "MERCHANT_HANDED_OVER"
+              ? "ร้านส่งของแล้ว • ตรวจรับ & เซลฟี่"
+              : "ตรวจรับสินค้า & เซลฟี่"}
+          </button>
         )}
 
         {activeJob.status === "PICKED_UP" && (
-          <>
-            <input
-              ref={dropoffInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={handleDropoffUpload}
-              className="hidden"
-            />
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => dropoffInputRef.current?.click()}
-              className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] shadow-md border border-white flex items-center gap-1.5"
-            >
-              <PackageCheck size={14} />
-              {loading ? "กำลังบันทึก..." : "ถึงที่หมาย • ถ่ายรูปจบงาน"}
-            </button>
-          </>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() =>
+              typeof onOpenDeliveryModal === "function"
+                ? onOpenDeliveryModal(activeJob)
+                : dropoffInputRef.current?.click()
+            }
+            className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] shadow-md border border-white flex items-center gap-1.5"
+          >
+            <PackageCheck size={14} />
+            {loading ? "กำลังบันทึก..." : "ถึงที่หมาย • ถ่ายรูปจบงาน"}
+          </button>
         )}
 
         {activeJob.status === "DELIVERED_PENDING_CONFIRM" && (
@@ -373,11 +386,11 @@ export default function ShipperActiveDeliveryOverlay({
               type="button"
               onClick={() => {
                 setShowQrModal(false);
-                selfieInputRef.current?.click();
+                triggerPickupCheck();
               }}
               className="w-full py-2 rounded-xl bg-emerald-600 text-white font-black text-xs flex items-center justify-center gap-1.5"
             >
-              <Camera size={14} /> ร้านตรวจแล้ว • เซลฟี่รับของ
+              <Camera size={14} /> ร้านตรวจแล้ว • ตรวจรับสินค้า & เซลฟี่
             </button>
           </div>
         </div>
