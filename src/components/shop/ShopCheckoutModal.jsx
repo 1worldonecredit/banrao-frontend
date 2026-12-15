@@ -256,28 +256,7 @@ export default function ShopCheckoutModal({
       iconAnchor: [0, 0],
     });
   }, [buyerInfo.avatar_url, buyerInfo.full_name]);
-
-const applyTileLayer = useCallback((map, layerType) => {
-    if (!map) return;
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-      tileLayerRef.current = null;
-    }
-
-    const tileUrl =
-      layerType === "y"
-        ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-        : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
-
-    const layer = L.tileLayer(tileUrl, {
-      maxNativeZoom: 18,
-      maxZoom: 20,
-    }).addTo(map);
-
-    tileLayerRef.current = layer;
-  }, []);
-
-  useEffect(() => {
+useEffect(() => {
     if (fulfillmentType !== "DELIVERY" || !mapElRef.current || createdOrder) {
       if (mapRef.current) {
         mapRef.current.remove();
@@ -298,8 +277,6 @@ const applyTileLayer = useCallback((map, layerType) => {
 
       map.dragging.disable();
       map.scrollWheelZoom.disable();
-
-      applyTileLayer(map, mapLayerType);
 
       if (isValidCoord(shop?.lat, shop?.lng)) {
         L.circleMarker([Number(shop.lat), Number(shop.lng)], {
@@ -338,9 +315,6 @@ const applyTileLayer = useCallback((map, layerType) => {
 
       mapRef.current = map;
       markerRef.current = marker;
-      setTimeout(() => {
-        map.invalidateSize({ animate: false });
-      }, 150);
     }
 
     return () => {
@@ -353,11 +327,51 @@ const applyTileLayer = useCallback((map, layerType) => {
     };
   }, [fulfillmentType, createdOrder, shop?.lat, shop?.lng]);
 
+  // โหลดภาพพื้นหลังแผนที่สูตรเดียวกับหน้าติดตามไรเดอร์ (Google Road + ตัวสำรอง)
   useEffect(() => {
-    if (mapRef.current) {
-      applyTileLayer(mapRef.current, mapLayerType);
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+      tileLayerRef.current = null;
     }
-  }, [mapLayerType, applyTileLayer]);
+
+    let switchedToFallback = false;
+    const primaryUrl =
+      mapLayerType === "y"
+        ? "https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
+        : "https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
+
+    const layer = L.tileLayer(primaryUrl, {
+      subdomains: ["0", "1", "2", "3"],
+      maxZoom: 19,
+    });
+
+    layer.on("tileerror", () => {
+      if (switchedToFallback || !mapRef.current) return;
+      switchedToFallback = true;
+      mapRef.current.removeLayer(layer);
+
+      const fallbackUrl =
+        mapLayerType === "y"
+          ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+          : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+      const fallbackLayer = L.tileLayer(fallbackUrl, {
+        maxZoom: 19,
+      }).addTo(mapRef.current);
+      tileLayerRef.current = fallbackLayer;
+    });
+
+    layer.addTo(map);
+    tileLayerRef.current = layer;
+
+    const t = setTimeout(() => {
+      mapRef.current?.invalidateSize({ animate: false });
+    }, 80);
+    return () => clearTimeout(t);
+  }, [mapLayerType, fulfillmentType, createdOrder]);
 
   useEffect(() => {
     if (markerRef.current) {
