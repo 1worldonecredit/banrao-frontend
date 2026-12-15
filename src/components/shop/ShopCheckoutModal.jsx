@@ -326,7 +326,7 @@ useEffect(() => {
     };
   }, [fulfillmentType, createdOrder, shop?.lat, shop?.lng]);
 
- const attachTileLayer = useCallback((map, layerType) => {
+  const attachTileLayer = useCallback((map, layerType) => {
     if (!map) return;
     if (tileLayerRef.current) {
       map.removeLayer(tileLayerRef.current);
@@ -354,10 +354,9 @@ useEffect(() => {
           ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
           : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 
-      const fallbackLayer = L.tileLayer(fallbackUrl, {
+      tileLayerRef.current = L.tileLayer(fallbackUrl, {
         maxZoom: 19,
       }).addTo(mapRef.current);
-      tileLayerRef.current = fallbackLayer;
     });
 
     layer.addTo(map);
@@ -365,7 +364,7 @@ useEffect(() => {
   }, []);
 
   useEffect(() => {
-    if (fulfillmentType !== "DELIVERY" || !mapElRef.current || createdOrder) {
+    if (fulfillmentType !== "DELIVERY" || createdOrder) {
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
@@ -375,12 +374,26 @@ useEffect(() => {
       return;
     }
 
-    if (!mapRef.current) {
-      const map = L.map(mapElRef.current, {
+    let cancelled = false;
+    let waitTimer = null;
+
+    // รอจนกว่ากรอบแผนที่จะมีขนาดจริง (width > 0 และ height > 0) ค่อยสร้างแผนที่
+    const initMapWhenSized = () => {
+      if (cancelled) return;
+      const el = mapElRef.current;
+      if (!el || el.clientWidth === 0 || el.clientHeight === 0) {
+        waitTimer = setTimeout(initMapWhenSized, 60);
+        return;
+      }
+      if (mapRef.current) return;
+
+      const map = L.map(el, {
         center: [deliveryPin.lat, deliveryPin.lng],
-        zoom: 15,
+        zoom: 16,
         zoomControl: true,
         attributionControl: false,
+        fadeAnimation: false,
+        zoomAnimation: false,
       });
 
       map.dragging.disable();
@@ -425,17 +438,13 @@ useEffect(() => {
 
       mapRef.current = map;
       markerRef.current = marker;
+    };
 
-      // บังคับวัดขนาดกรอบใหม่และสั่งวาดตารางภาพแผนที่ทันทีหลัง Portal เปิดเสร็จ
-      setTimeout(() => {
-        if (!mapRef.current) return;
-        mapRef.current.invalidateSize({ animate: false });
-        const pos = markerRef.current?.getLatLng() || [deliveryPin.lat, deliveryPin.lng];
-        mapRef.current.setView(pos, mapRef.current.getZoom(), { reset: true, animate: false });
-      }, 150);
-    }
+    initMapWhenSized();
 
     return () => {
+      cancelled = true;
+      if (waitTimer) clearTimeout(waitTimer);
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
@@ -476,7 +485,7 @@ useEffect(() => {
       mapRef.current.invalidateSize({ animate: false });
       const pos = markerRef.current?.getLatLng();
       if (pos) {
-        mapRef.current.setView(pos, mapRef.current.getZoom(), { reset: true, animate: false });
+        mapRef.current.setView(pos, mapRef.current.getZoom(), { animate: false });
       }
     };
 
@@ -485,12 +494,10 @@ useEffect(() => {
 
     syncMapSize();
     const t1 = setTimeout(syncMapSize, 120);
-    const t2 = setTimeout(syncMapSize, 320);
 
     return () => {
       observer?.disconnect();
       clearTimeout(t1);
-      clearTimeout(t2);
     };
   }, [isMapUnlocked]);
 
