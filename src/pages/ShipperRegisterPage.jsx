@@ -20,6 +20,10 @@ import {
   LogIn,
   SlidersHorizontal,
   Lock,
+  Gift,
+  Package,
+  ZoomIn,
+  X,
 } from "lucide-react";
 import { compressImageToBlob, uploadToR2 } from "../utils/uploadToR2";
 import ThaiDateTimePicker from "../components/shop/ThaiDateTimePicker";
@@ -84,6 +88,138 @@ const DEFAULT_MASTER_OPTS = {
     { option_code: "TRUCK_YELLOW", option_label: "รถบรรทุกไม่ประจำทาง (ป้ายเหลือง/ท.)" },
   ],
 };
+
+const BENEFIT_TABS = [
+  { key: "FOOD_DELIVERY", label: "รถส่งอาหาร (มอเตอร์ไซค์)" },
+  { key: "PASSENGER", label: "รถโดยสาร / แท็กซี่" },
+  { key: "FREIGHT_MOVING", label: "รถขนส่ง / กระบะ" },
+];
+
+const DEFAULT_BENEFIT_PACKAGES = {
+  FOOD_DELIVERY: {
+    title: "ชุดอุปกรณ์ไรเดอร์ส่งอาหาร บ้านเรา (สำหรับรถ 1 คันแรก)",
+    subtitle: "รับฟรีทันทีเมื่อผ่านการอนุมัติและชำระค่าลงทะเบียนแรกเข้า",
+    cover_image_url: "",
+    items: [
+      {
+        id: "fd-1",
+        name: "กล่องใส่อาหารร้อน-เย็น",
+        qty: 1,
+        unit: "ใบ",
+        note: "เก็บอุณหภูมิ กันน้ำ 100% พร้อมโครงเหล็ก",
+        image_url: "",
+      },
+      {
+        id: "fd-2",
+        name: "เสื้อระบบบ้านเรา",
+        qty: 2,
+        unit: "ตัว",
+        note: "ผ้าไมโครระบายอากาศ สะท้อนแสงกลางคืน",
+        image_url: "",
+      },
+    ],
+  },
+  PASSENGER: {
+    title: "ชุดอุปกรณ์มาตรฐานรถโดยสาร บ้านเรา (สำหรับรถ 1 คันแรก)",
+    subtitle: "รับฟรีทันทีเมื่อผ่านการอนุมัติและชำระค่าลงทะเบียนแรกเข้า",
+    cover_image_url: "",
+    items: [
+      {
+        id: "ps-1",
+        name: "เสื้อโปโลผู้ให้บริการ บ้านเรา",
+        qty: 2,
+        unit: "ตัว",
+        note: "สุภาพ เรียบร้อย พร้อมป้ายชื่อ",
+        image_url: "",
+      },
+      {
+        id: "ps-2",
+        name: "สติกเกอร์ติดรถมาตรฐาน Banrao",
+        qty: 1,
+        unit: "ชุด",
+        note: "ติดกระจกหน้า-หลังรถ",
+        image_url: "",
+      },
+    ],
+  },
+  FREIGHT_MOVING: {
+    title: "ชุดอุปกรณ์มาตรฐานรถขนส่ง บ้านเรา (สำหรับรถ 1 คันแรก)",
+    subtitle: "รับฟรีทันทีเมื่อผ่านการอนุมัติและชำระค่าลงทะเบียนแรกเข้า",
+    cover_image_url: "",
+    items: [
+      {
+        id: "fm-1",
+        name: "เสื้อสะท้อนแสง & เสื้อทีมขนส่ง บ้านเรา",
+        qty: 2,
+        unit: "ตัว",
+        note: "ปลอดภัยขณะยกของและเดินทาง",
+        image_url: "",
+      },
+      {
+        id: "fm-2",
+        name: "สายรัดของอเนกประสงค์",
+        qty: 1,
+        unit: "ชุด",
+        note: "รองรับน้ำหนักสูง",
+        image_url: "",
+      },
+    ],
+  },
+};
+
+function normalizeBenefitPackages(raw) {
+  let parsed = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+  }
+  const base = JSON.parse(JSON.stringify(DEFAULT_BENEFIT_PACKAGES));
+  if (!parsed || typeof parsed !== "object") return base;
+
+  BENEFIT_TABS.forEach((tab) => {
+    const src = parsed[tab.key];
+    if (src && typeof src === "object") {
+      base[tab.key] = {
+        title: src.title || base[tab.key].title,
+        subtitle: src.subtitle ?? base[tab.key].subtitle,
+        cover_image_url: src.cover_image_url || src.image_url || "",
+        items: Array.isArray(src.items)
+          ? src.items.map((it, idx) => ({
+              id: it.id || `${tab.key}-${idx}`,
+              name: it.name || "",
+              qty: Number(it.qty || 1),
+              unit: it.unit || "ชิ้น",
+              note: it.note || "",
+              image_url: it.image_url || "",
+            }))
+          : base[tab.key].items,
+      };
+    }
+  });
+  return base;
+}
+
+function resolveBenefitCategoryFromVehicle(vehicleCode, vehicleOptions = []) {
+  const found = (vehicleOptions || []).find((o) => o.option_code === vehicleCode);
+  const metaCat = found?.extra_meta?.service_category;
+  if (metaCat && DEFAULT_BENEFIT_PACKAGES[metaCat]) {
+    return metaCat;
+  }
+  const code = String(vehicleCode || "").toUpperCase();
+  if (["SEDAN", "SUV", "VAN_VIP", "VAN_10"].includes(code) || /TAXI|CAR|VAN/.test(code)) {
+    return "PASSENGER";
+  }
+  if (
+    ["PICKUP", "PICKUP_BOX", "TRUCK_6W", "TRUCK_10W", "TRAILER"].includes(code) ||
+    /PICKUP|TRUCK|TRAILER/.test(code)
+  ) {
+    return "FREIGHT_MOVING";
+  }
+  return "FOOD_DELIVERY";
+}
 
 function parseLocalThaiDate(dateStr) {
   if (!dateStr) return null;
@@ -157,6 +293,147 @@ function readSavedDraft() {
   }
 }
 
+// การ์ดแสดงรายการของแถมและรูปภาพจริงจาก R2 สำหรับผู้สมัคร
+function ApplicantBenefitPackageCard({
+  packagesMap,
+  selectedCategory,
+  onSelectCategory,
+  registrationFee = 3500,
+  onPreviewImage,
+  allowCategorySwitch = true,
+}) {
+  const pkg = packagesMap?.[selectedCategory] || DEFAULT_BENEFIT_PACKAGES.FOOD_DELIVERY;
+  const items = Array.isArray(pkg.items) ? pkg.items : [];
+
+  return (
+    <div className="rounded-2xl border-2 border-emerald-400 bg-gradient-to-br from-emerald-50 via-white to-teal-50/70 p-3.5 shadow-xs space-y-3">
+      {/* ส่วนหัวการ์ด */}
+      <div className="flex items-start justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2">
+          <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <Gift size={18} />
+          </div>
+          <div>
+            <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+              สิทธิประโยชน์ฟรี • สำหรับรถ 1 คันแรก
+            </div>
+            <h3 className="text-xs sm:text-sm font-black text-slate-900 mt-0.5 leading-snug">
+              {pkg.title}
+            </h3>
+          </div>
+        </div>
+        <div className="px-2.5 py-1 rounded-xl bg-slate-900 text-amber-300 text-[10px] font-black shrink-0">
+          ค่าแรกเข้า ฿{Number(registrationFee || 3500).toLocaleString()}
+        </div>
+      </div>
+
+      {pkg.subtitle && (
+        <p className="text-[11px] text-slate-600 leading-relaxed">{pkg.subtitle}</p>
+      )}
+
+      {/* แถบเลือกดูของแถมตามหมวดรถ */}
+      {allowCategorySwitch && (
+        <div className="grid grid-cols-3 gap-1.5">
+          {BENEFIT_TABS.map((t) => {
+            const isSel = selectedCategory === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => onSelectCategory?.(t.key)}
+                className={`py-1.5 px-2 rounded-xl text-[10px] font-extrabold border transition text-center leading-tight ${
+                  isSel
+                    ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                    : "bg-white text-slate-700 border-slate-200 hover:border-emerald-300"
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* รูปภาพรวมชุดอุปกรณ์ (Cover R2) */}
+      {pkg.cover_image_url && (
+        <div
+          onClick={() =>
+            onPreviewImage?.({ url: pkg.cover_image_url, title: pkg.title })
+          }
+          className="relative rounded-xl overflow-hidden border border-emerald-300 bg-slate-900 cursor-pointer group"
+        >
+          <img
+            src={pkg.cover_image_url}
+            alt={pkg.title}
+            className="w-full h-40 object-cover group-hover:scale-[1.02] transition"
+          />
+          <span className="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/85 text-white text-[10px] font-bold flex items-center gap-1">
+            <ZoomIn size={12} className="text-emerald-400" /> แตะดูภาพชุดเต็ม
+          </span>
+        </div>
+      )}
+
+      {/* รายการของแถมแต่ละชิ้นใน Set พร้อมรูปจาก R2 */}
+      <div className="grid grid-cols-2 gap-2.5">
+        {items.map((it, idx) => (
+          <div
+            key={it.id || idx}
+            className="rounded-xl bg-white border border-slate-200 overflow-hidden shadow-2xs flex flex-col"
+          >
+            {it.image_url ? (
+              <div
+                onClick={() =>
+                  onPreviewImage?.({
+                    url: it.image_url,
+                    title: `${it.name} (${it.qty} ${it.unit})`,
+                  })
+                }
+                className="relative h-28 bg-slate-100 cursor-pointer overflow-hidden group"
+              >
+                <img
+                  src={it.image_url}
+                  alt={it.name}
+                  className="w-full h-full object-cover group-hover:scale-105 transition"
+                />
+                <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black shadow">
+                  x{it.qty} {it.unit}
+                </span>
+                <span className="absolute bottom-1.5 right-1.5 p-1 rounded-md bg-black/60 text-white">
+                  <ZoomIn size={11} />
+                </span>
+              </div>
+            ) : (
+              <div className="relative h-24 bg-slate-100 flex flex-col items-center justify-center text-slate-400 gap-1 border-b border-slate-100">
+                <Package size={22} className="text-emerald-600/70" />
+                <span className="text-[10px] font-bold">อุปกรณ์มาตรฐานในชุด</span>
+                <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">
+                  x{it.qty} {it.unit}
+                </span>
+              </div>
+            )}
+
+            <div className="p-2.5 flex-1 flex flex-col justify-between">
+              <div>
+                <div className="font-black text-slate-900 text-xs leading-snug">
+                  {it.name}
+                </div>
+                {it.note && (
+                  <p className="text-[10px] text-slate-500 mt-0.5 leading-relaxed">
+                    {it.note}
+                  </p>
+                )}
+              </div>
+              <div className="mt-1.5 text-[10px] font-extrabold text-emerald-700">
+                รับฟรี {it.qty} {it.unit}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function ShipperRegisterPage() {
   const navigate = useNavigate();
   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
@@ -188,13 +465,21 @@ export default function ShipperRegisterPage() {
   const smartState = useSmartShipperState(accountId);
   const queryStep = new URLSearchParams(window.location.search).get("step");
 
-  const [settings, setSettings] = useState({ registration_fee: 3500, annual_renewal_fee: 500 });
+  const [settings, setSettings] = useState({
+    registration_fee: 3500,
+    annual_renewal_fee: 500,
+    benefit_packages_json: DEFAULT_BENEFIT_PACKAGES,
+  });
   const [masterOpts, setMasterOpts] = useState(DEFAULT_MASTER_OPTS);
   const [voiceGuides, setVoiceGuides] = useState({});
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [activeSpeechText, setActiveSpeechText] = useState("");
   const [step, setStep] = useState(() => Number(validDraft?.step) || 1);
   const [mapType, setMapType] = useState("m");
+
+  // หมวดชุดของแถมที่กำลังแสดงผล & Lightbox ดูรูปขยาย
+  const [selectedBenefitCat, setSelectedBenefitCat] = useState("FOOD_DELIVERY");
+  const [previewImage, setPreviewImage] = useState(null);
 
   const [referrerPhone, setReferrerPhone] = useState(() => validDraft?.referrerPhone || "");
   const [referrerInfo, setReferrerInfo] = useState(null);
@@ -243,6 +528,15 @@ export default function ShipperRegisterPage() {
     base_lng: validDraft?.form?.base_lng || "",
     base_address: validDraft?.form?.base_address || "",
   }));
+
+  // ซิงก์หมวดชุดของแถมให้ตรงกับประเภทรถที่เลือกอัตโนมัติ
+  useEffect(() => {
+    const matchedCat = resolveBenefitCategoryFromVehicle(
+      form.vehicle_type,
+      masterOpts.VEHICLE_TYPE
+    );
+    setSelectedBenefitCat(matchedCat);
+  }, [form.vehicle_type, masterOpts.VEHICLE_TYPE]);
 
   useEffect(() => {
     if (shipper && shipper.approval_status !== "NEEDS_REVISION") return;
@@ -329,7 +623,7 @@ export default function ShipperRegisterPage() {
     const init = async () => {
       setLoading(true);
       try {
-        const [vRes, mRes, pRes, cRes] = await Promise.all([
+        const [vRes, mRes, pRes, cRes, sRes] = await Promise.all([
           fetch(`${API_BASE}/api/public/cyrus-scripts/SHIPPER_REGISTER`)
             .then((r) => r.json())
             .catch(() => ({})),
@@ -350,6 +644,9 @@ export default function ShipperRegisterPage() {
                 .then((r) => r.json())
                 .catch(() => ({}))
             : Promise.resolve({ success: false }),
+          fetch(`${API_BASE}/api/admin/shipper/settings`)
+            .then((r) => r.json())
+            .catch(() => ({})),
         ]);
 
         if (vRes.success && Array.isArray(vRes.data)) {
@@ -382,10 +679,14 @@ export default function ShipperRegisterPage() {
           setMasterOpts(mergedOpts);
         }
 
+        if (sRes?.success && sRes?.settings) {
+          setSettings((prev) => ({ ...prev, ...sRes.settings }));
+        }
+
         const citizenFromApi = cRes?.success && cRes?.citizen ? cRes.citizen : null;
 
         if (pRes.success) {
-          if (pRes.settings) setSettings(pRes.settings);
+          if (pRes.settings) setSettings((prev) => ({ ...prev, ...pRes.settings }));
           if (pRes.shipper) {
             setShipper(pRes.shipper);
             const lockedCitizen =
@@ -676,6 +977,45 @@ export default function ShipperRegisterPage() {
     );
   }
 
+  const normalizedPackages = normalizeBenefitPackages(
+    smartState?.profileState?.settings?.benefit_packages_json ||
+      settings?.benefit_packages_json
+  );
+  const effectiveSettings = {
+    ...settings,
+    ...(smartState?.profileState?.settings || {}),
+    benefit_packages_json: normalizedPackages,
+  };
+
+  const renderImageLightbox = () =>
+    previewImage && (
+      <div
+        onClick={() => setPreviewImage(null)}
+        className="fixed inset-0 z-[180] bg-black/85 flex items-center justify-center p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl"
+        >
+          <div className="px-4 py-3 flex items-center justify-between border-b border-slate-800 text-white">
+            <span className="font-black text-xs truncate">{previewImage.title}</span>
+            <button
+              type="button"
+              onClick={() => setPreviewImage(null)}
+              className="p-1 rounded-full bg-slate-800 text-slate-300 hover:text-white"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <img
+            src={previewImage.url}
+            alt={previewImage.title}
+            className="w-full max-h-[72vh] object-contain bg-black"
+          />
+        </div>
+      </div>
+    );
+
   const wrapWithNavbars = (content) => (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <div className="sticky top-0 z-40 w-full">
@@ -687,6 +1027,7 @@ export default function ShipperRegisterPage() {
       <div className="fixed bottom-0 left-0 right-0 z-40 w-full">
         <BottomNavbar />
       </div>
+      {renderImageLightbox()}
     </div>
   );
 
@@ -747,13 +1088,20 @@ export default function ShipperRegisterPage() {
       queryStep === "renew")
   ) {
     const isRenewal = queryStep === "renew" && shipper.approval_status === "ACTIVE";
+    const shipperCat = resolveBenefitCategoryFromVehicle(
+      shipper.vehicle_type,
+      masterOpts.VEHICLE_TYPE
+    );
+    const resolvedPkg =
+      smartState?.profileState?.benefit_package || normalizedPackages[shipperCat];
+
     return wrapWithNavbars(
       <div className="max-w-lg mx-auto p-4 py-4 space-y-4">
         <ShipperPaymentStepCard
           accountId={accountId}
           shipper={shipper}
-          settings={smartState?.profileState?.settings || settings}
-          benefitPackage={smartState?.profileState?.benefit_package}
+          settings={effectiveSettings}
+          benefitPackage={resolvedPkg}
           isRenewal={isRenewal}
           speakCyrus={(txt) => {
             try {
@@ -771,6 +1119,16 @@ export default function ShipperRegisterPage() {
             navigate("/shipper-jobs");
           }}
         />
+
+        {!isRenewal && (
+          <ApplicantBenefitPackageCard
+            packagesMap={normalizedPackages}
+            selectedCategory={shipperCat}
+            allowCategorySwitch={false}
+            registrationFee={effectiveSettings.registration_fee}
+            onPreviewImage={setPreviewImage}
+          />
+        )}
       </div>
     );
   }
@@ -1085,6 +1443,17 @@ export default function ShipperRegisterPage() {
                 </div>
               ) : null}
             </div>
+
+            {/* การ์ดแสดงรายการของแถมและรูปภาพจริงจาก R2 ในหน้าแรก */}
+            <div className="pt-2">
+              <ApplicantBenefitPackageCard
+                packagesMap={normalizedPackages}
+                selectedCategory={selectedBenefitCat}
+                onSelectCategory={setSelectedBenefitCat}
+                registrationFee={effectiveSettings.registration_fee}
+                onPreviewImage={setPreviewImage}
+              />
+            </div>
           </div>
         )}
 
@@ -1232,6 +1601,18 @@ export default function ShipperRegisterPage() {
                   ))}
                 </select>
               </div>
+
+              {/* การ์ดแสดงชุดของแถมและรูปภาพจาก R2 ที่ตรงกับประเภทรถที่เลือก */}
+              <div className="md:col-span-2">
+                <ApplicantBenefitPackageCard
+                  packagesMap={normalizedPackages}
+                  selectedCategory={selectedBenefitCat}
+                  onSelectCategory={setSelectedBenefitCat}
+                  registrationFee={effectiveSettings.registration_fee}
+                  onPreviewImage={setPreviewImage}
+                />
+              </div>
+
               <div className="md:col-span-2">
                 <label className="font-bold text-slate-600">วัน/เดือน/ปี จดทะเบียนรถ (พ.ศ. ตามเล่มทะเบียน) *</label>
                 <div className="mt-1">
