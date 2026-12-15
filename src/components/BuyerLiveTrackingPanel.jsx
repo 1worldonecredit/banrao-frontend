@@ -455,6 +455,8 @@ export default function BuyerLiveTrackingPanel({
     ? String(job.dropoff_verify_code || "").trim()
     : "";
 
+ const [showInlineQr, setShowInlineQr] = useState(false);
+
   const handleGoToReceiveScreen = () => {
     if (typeof onGoToReceive === "function") {
       onGoToReceive(orderId, job);
@@ -463,7 +465,7 @@ export default function BuyerLiveTrackingPanel({
     if (receiveSectionRef.current) {
       receiveSectionRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
     } else {
-      window.location.href = `/my-orders?order_id=${encodeURIComponent(orderId)}`;
+      setShowInlineQr((v) => !v);
     }
   };
 
@@ -753,7 +755,7 @@ export default function BuyerLiveTrackingPanel({
           </label>
         </div>
 
-        {driverCheckStatus === "MATCH" && (
+       {driverCheckStatus === "MATCH" && (
           <button
             type="button"
             onClick={handleGoToReceiveScreen}
@@ -762,6 +764,29 @@ export default function BuyerLiveTrackingPanel({
             <span>ไปหน้ารับสินค้า (แสดง QR / ยืนยันรับของ)</span>
             <ArrowRight size={14} />
           </button>
+        )}
+
+        {driverCheckStatus === "MATCH" && showInlineQr && (
+          <div className="p-3 rounded-xl bg-slate-900 text-white text-center space-y-2">
+            <div className="text-[11px] font-black text-emerald-300">
+              แสดง QR หรือรหัสลับนี้ให้ผู้ส่งเพื่อรับสินค้า
+            </div>
+            <img
+              src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(
+                JSON.stringify({
+                  order_no: order?.order_no || orderId,
+                  token: order?.delivery_qr_token || orderDeliveryPin,
+                })
+              )}`}
+              alt="Receive QR"
+              className="w-36 h-36 mx-auto rounded-xl bg-white p-1.5"
+            />
+            {orderDeliveryPin && (
+              <div className="text-base font-mono font-black tracking-[0.22em] text-amber-300">
+                รหัสรับสินค้า: {orderDeliveryPin}
+              </div>
+            )}
+          </div>
         )}
 
         {driverCheckStatus === "MISMATCH" && (
