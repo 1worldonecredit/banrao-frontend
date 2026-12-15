@@ -856,14 +856,14 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                       </span>
                     </div>
                   </div>
-
-                  {order.status !== "COMPLETED" &&
+                          {order.status !== "COMPLETED" &&
                     order.status !== "REJECTED" &&
                     order.status !== "CANCELLED" && (
                       <BuyerLiveTrackingPanel
                         orderId={order.order_id}
                         buyerAccountId={order.buyer_account_id}
                         onOrderCompleted={() => fetchMyOrders(true)}
+                        onGoToReceive={() => setQrOrder(order)}
                       />
                     )}
 
