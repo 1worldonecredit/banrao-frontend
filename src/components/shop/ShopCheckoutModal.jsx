@@ -80,6 +80,7 @@ export default function ShopCheckoutModal({
   const [loadingCtx, setLoadingCtx] = useState(true);
   const [locatingPin, setLocatingPin] = useState(false);
   const [isMapUnlocked, setIsMapUnlocked] = useState(false);
+  const [mapLayerType, setMapLayerType] = useState("m");
   const [feeSettings, setFeeSettings] = useState({
     buyer_service_fee: 0,
     delivery_base_fee: 10,
@@ -256,7 +257,45 @@ export default function ShopCheckoutModal({
     });
   }, [buyerInfo.avatar_url, buyerInfo.full_name]);
 
- useEffect(() => {
+const applyTileLayer = useCallback((map, layerType) => {
+    if (!map) return;
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+      tileLayerRef.current = null;
+    }
+
+    let switchedToFallback = false;
+    const primaryUrl =
+      layerType === "y"
+        ? "https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
+        : "https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
+
+    const primaryTile = L.tileLayer(primaryUrl, {
+      subdomains: ["0", "1", "2", "3"],
+      maxNativeZoom: 18,
+      maxZoom: 20,
+    });
+
+    primaryTile.on("tileerror", () => {
+      if (switchedToFallback || !mapRef.current) return;
+      switchedToFallback = true;
+      mapRef.current.removeLayer(primaryTile);
+      const fallbackUrl =
+        layerType === "y"
+          ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+          : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+      const fallbackTile = L.tileLayer(fallbackUrl, {
+        maxNativeZoom: 18,
+        maxZoom: 20,
+      }).addTo(mapRef.current);
+      tileLayerRef.current = fallbackTile;
+    });
+
+    primaryTile.addTo(map);
+    tileLayerRef.current = primaryTile;
+  }, []);
+
+  useEffect(() => {
     if (fulfillmentType !== "DELIVERY" || !mapElRef.current || createdOrder) {
       if (mapRef.current) {
         mapRef.current.remove();
@@ -270,36 +309,15 @@ export default function ShopCheckoutModal({
     if (!mapRef.current) {
       const map = L.map(mapElRef.current, {
         center: [deliveryPin.lat, deliveryPin.lng],
-        zoom: 17,
+        zoom: 16,
         zoomControl: true,
-        attributionControl: false, // ตัดลิงก์ภายนอกออก ไม่ให้แตะแล้วหลุดหน้าสั่งซื้อ
+        attributionControl: false,
         dragging: false,
         scrollWheelZoom: false,
         tap: false,
       });
 
-      let switchedToFallback = false;
-      const primaryTile = L.tileLayer(
-        "https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
-        {
-          subdomains: ["0", "1", "2", "3"],
-          maxZoom: 20,
-        }
-      );
-
-      primaryTile.on("tileerror", () => {
-        if (switchedToFallback || !mapRef.current) return;
-        switchedToFallback = true;
-        mapRef.current.removeLayer(primaryTile);
-        const fallbackTile = L.tileLayer(
-          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-          { maxZoom: 19 }
-        ).addTo(mapRef.current);
-        tileLayerRef.current = fallbackTile;
-      });
-
-      primaryTile.addTo(map);
-      tileLayerRef.current = primaryTile;
+      applyTileLayer(map, mapLayerType);
 
       if (isValidCoord(shop?.lat, shop?.lng)) {
         L.circleMarker([Number(shop.lat), Number(shop.lng)], {
@@ -341,7 +359,7 @@ export default function ShopCheckoutModal({
       setTimeout(() => {
         map.invalidateSize({ animate: false });
         tileLayerRef.current?.redraw();
-      }, 150);
+      }, 120);
     }
 
     return () => {
@@ -354,14 +372,18 @@ export default function ShopCheckoutModal({
     };
   }, [fulfillmentType, createdOrder, shop?.lat, shop?.lng]);
 
-  // อัปเดตรูปโปรไฟล์บนหมุดแยกต่างหาก ไม่ทำลายแผนที่ทิ้งตอนโหลดข้อมูลผู้ซื้อเสร็จ
+  useEffect(() => {
+    if (mapRef.current) {
+      applyTileLayer(mapRef.current, mapLayerType);
+    }
+  }, [mapLayerType, applyTileLayer]);
+
   useEffect(() => {
     if (markerRef.current) {
       markerRef.current.setIcon(buildBuyerAvatarIcon());
     }
   }, [buildBuyerAvatarIcon]);
 
-  // ล็อก/ปลดล็อกแผนที่ พร้อมบังคับคำนวณขนาดและวาดภาพแผนที่ใหม่ทุกครั้งที่กรอบขยาย/หด
   useEffect(() => {
     const map = mapRef.current;
     const marker = markerRef.current;
@@ -391,7 +413,7 @@ export default function ShopCheckoutModal({
 
     syncMapSizeAndTiles();
     const t1 = setTimeout(syncMapSizeAndTiles, 80);
-    const t2 = setTimeout(syncMapSizeAndTiles, 280);
+    const t2 = setTimeout(syncMapSizeAndTiles, 250);
 
     return () => {
       observer?.disconnect();
@@ -868,11 +890,15 @@ export default function ShopCheckoutModal({
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="relative">
-                   <div
+                 <div className="relative">
+                    <div
                       ref={mapElRef}
-                      className={`w-full rounded-2xl overflow-hidden border-2 border-slate-200 z-0 transition-all ${
-                        isMapUnlocked ? "h-48" : "h-32 pointer-events-none"
+                      style={{
+                        height: isMapUnlocked ? "220px" : "136px",
+                        width: "100%",
+                      }}
+                      className={`w-full rounded-2xl overflow-hidden border-2 border-slate-200 bg-slate-200 z-0 ${
+                        isMapUnlocked ? "" : "pointer-events-none"
                       }`}
                     />
                     {/* แผ่นใสกันนิ้วโดนแผนที่ตอนไถหน้าจอบนมือถือ */}
@@ -882,18 +908,29 @@ export default function ShopCheckoutModal({
                         style={{ touchAction: "pan-y" }}
                       />
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setIsMapUnlocked((v) => !v)}
-                      className={`absolute top-2 right-2 z-20 px-2.5 py-1.5 rounded-xl text-[11px] font-black shadow-md flex items-center gap-1 border ${
-                        isMapUnlocked
-                          ? "bg-emerald-600 text-white border-emerald-400"
-                          : "bg-slate-900/85 text-amber-300 border-white/30"
-                      }`}
-                    >
-                      <MapPin size={12} />
-                      {isMapUnlocked ? "เสร็จสิ้น (ล็อกแผนที่)" : "แตะเพื่อขยับหมุด"}
-                    </button>
+                    <div className="absolute top-2 right-2 z-20 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMapLayerType((prev) => (prev === "m" ? "y" : "m"))
+                        }
+                        className="px-2 py-1.5 rounded-xl text-[11px] font-black shadow-md bg-white/95 text-slate-800 border border-slate-300"
+                      >
+                        {mapLayerType === "m" ? "🛰️ ดาวเทียม" : "🗺️ ถนน"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsMapUnlocked((v) => !v)}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black shadow-md flex items-center gap-1 border ${
+                          isMapUnlocked
+                            ? "bg-emerald-600 text-white border-emerald-400"
+                            : "bg-slate-900/85 text-amber-300 border-white/30"
+                        }`}
+                      >
+                        <MapPin size={12} />
+                        {isMapUnlocked ? "เสร็จสิ้น (ล็อกแผนที่)" : "แตะเพื่อขยับหมุด"}
+                      </button>
+                    </div>
                     {locatingPin && (
                       <div className="absolute inset-0 z-30 bg-slate-900/40 rounded-2xl flex items-center justify-center text-white text-xs font-extrabold gap-1.5">
                         <Loader2 size={15} className="animate-spin" /> กำลังค้นหาพิกัดบนแผนที่...
