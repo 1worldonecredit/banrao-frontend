@@ -264,35 +264,17 @@ const applyTileLayer = useCallback((map, layerType) => {
       tileLayerRef.current = null;
     }
 
-    let switchedToFallback = false;
-    const primaryUrl =
+    const tileUrl =
       layerType === "y"
-        ? "https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
-        : "https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
+        ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+        : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 
-    const primaryTile = L.tileLayer(primaryUrl, {
-      subdomains: ["0", "1", "2", "3"],
+    const layer = L.tileLayer(tileUrl, {
       maxNativeZoom: 18,
       maxZoom: 20,
-    });
+    }).addTo(map);
 
-    primaryTile.on("tileerror", () => {
-      if (switchedToFallback || !mapRef.current) return;
-      switchedToFallback = true;
-      mapRef.current.removeLayer(primaryTile);
-      const fallbackUrl =
-        layerType === "y"
-          ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-          : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
-      const fallbackTile = L.tileLayer(fallbackUrl, {
-        maxNativeZoom: 18,
-        maxZoom: 20,
-      }).addTo(mapRef.current);
-      tileLayerRef.current = fallbackTile;
-    });
-
-    primaryTile.addTo(map);
-    tileLayerRef.current = primaryTile;
+    tileLayerRef.current = layer;
   }, []);
 
   useEffect(() => {
@@ -309,13 +291,13 @@ const applyTileLayer = useCallback((map, layerType) => {
     if (!mapRef.current) {
       const map = L.map(mapElRef.current, {
         center: [deliveryPin.lat, deliveryPin.lng],
-        zoom: 16,
+        zoom: 15,
         zoomControl: true,
         attributionControl: false,
-        dragging: false,
-        scrollWheelZoom: false,
-        tap: false,
       });
+
+      map.dragging.disable();
+      map.scrollWheelZoom.disable();
 
       applyTileLayer(map, mapLayerType);
 
@@ -358,8 +340,7 @@ const applyTileLayer = useCallback((map, layerType) => {
       markerRef.current = marker;
       setTimeout(() => {
         map.invalidateSize({ animate: false });
-        tileLayerRef.current?.redraw();
-      }, 120);
+      }, 150);
     }
 
     return () => {
@@ -398,22 +379,21 @@ const applyTileLayer = useCallback((map, layerType) => {
       marker?.dragging?.disable();
     }
 
-    const syncMapSizeAndTiles = () => {
+    const syncMapSize = () => {
       if (!mapRef.current) return;
       mapRef.current.invalidateSize({ animate: false });
-      tileLayerRef.current?.redraw();
       const pos = markerRef.current?.getLatLng();
       if (pos) {
         mapRef.current.setView(pos, mapRef.current.getZoom(), { animate: false });
       }
     };
 
-    const observer = el ? new ResizeObserver(syncMapSizeAndTiles) : null;
+    const observer = el ? new ResizeObserver(syncMapSize) : null;
     if (el && observer) observer.observe(el);
 
-    syncMapSizeAndTiles();
-    const t1 = setTimeout(syncMapSizeAndTiles, 80);
-    const t2 = setTimeout(syncMapSizeAndTiles, 250);
+    syncMapSize();
+    const t1 = setTimeout(syncMapSize, 100);
+    const t2 = setTimeout(syncMapSize, 300);
 
     return () => {
       observer?.disconnect();
