@@ -78,25 +78,145 @@ function calcEtaMinutes(order, gps, job) {
   return Math.max(5, Math.round((roadKm / 30) * 60));
 }
 
-function formatDigitsForSpeech(code) {
+function numberToThaiWords(num) {
+  const n = Math.floor(Math.abs(Number(num)));
+  if (!Number.isFinite(n)) return "";
+  if (n === 0) return "ศูนย์";
+
+  const digits = ["", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"];
+  const units = ["", "สิบ", "ร้อย", "พัน", "หมื่น", "แสน", "ล้าน"];
+
+  const readUnderMillion = (x) => {
+    const s = String(x);
+    const len = s.length;
+    let out = "";
+    for (let i = 0; i < len; i++) {
+      const d = Number(s[i]);
+      const pos = len - i - 1;
+      if (d === 0) continue;
+      if (pos === 1 && d === 1) out += "สิบ";
+      else if (pos === 1 && d === 2) out += "ยี่สิบ";
+      else if (pos === 0 && d === 1 && len > 1) out += "เอ็ด";
+      else out += digits[d] + units[pos];
+    }
+    return out;
+  };
+
+  if (n < 1000000) return readUnderMillion(n);
+  const millions = Math.floor(n / 1000000);
+  const rem = n % 1000000;
+  return `${readUnderMillion(millions)}ล้าน${rem ? readUnderMillion(rem) : ""}`;
+}
+
+function digitsToThaiWords(code) {
+  const map = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"];
   return String(code || "")
     .split("")
+    .map((ch) => (/\d/.test(ch) ? map[Number(ch)] : ch))
     .join(" ");
 }
 
+function englishLettersToThai(str) {
+  const letterMap = {
+    A: "เอ",
+    B: "บี",
+    C: "ซี",
+    D: "ดี",
+    E: "อี",
+    F: "เอฟ",
+    G: "จี",
+    H: "เอช",
+    I: "ไอ",
+    J: "เจ",
+    K: "เค",
+    L: "แอล",
+    M: "เอ็ม",
+    N: "เอ็น",
+    O: "โอ",
+    P: "พี",
+    Q: "คิว",
+    R: "อาร์",
+    S: "เอส",
+    T: "ที",
+    U: "ยู",
+    V: "วี",
+    W: "ดับเบิลยู",
+    X: "เอ็กซ์",
+    Y: "วาย",
+    Z: "แซด",
+  };
+  return String(str || "")
+    .replace(/Banrao/gi, "บ้านเรา")
+    .replace(/Shipper/gi, "ไรเดอร์")
+    .replace(/QR/gi, "คิวอาร์")
+    .replace(/PIN/gi, "พิน")
+    .replace(/[A-Za-z]/g, (ch) => ` ${letterMap[ch.toUpperCase()] || ""} `)
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function toPureThaiSpeech(rawText) {
+  return englishLettersToThai(String(rawText || ""))
+    .replace(/(\d+)\.(\d+)/g, (_, a, b) => `${numberToThaiWords(a)}จุด${digitsToThaiWords(b)}`)
+    .replace(/\b(\d+)\b/g, (m) => numberToThaiWords(m))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function speakWithBrowserThaiVoice(thaiText) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window) || !thaiText) return;
+  const doSpeak = () => {
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(thaiText);
+      utter.lang = "th-TH";
+      utter.rate = 0.98;
+      const voices = window.speechSynthesis.getVoices();
+      const thVoice =
+        voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("th")) ||
+        voices.find((v) => /thai|premwadee|niwat|pattara|kanya/i.test(v.name || ""));
+      if (thVoice) {
+        utter.voice = thVoice;
+      }
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // ignore speech block
+    }
+  };
+
+  const voices = window.speechSynthesis.getVoices();
+  if (voices && voices.length > 0) {
+    doSpeak();
+  } else {
+    let spoken = false;
+    const handleVoices = () => {
+      if (spoken) return;
+      spoken = true;
+      window.speechSynthesis.removeEventListener("voiceschanged", handleVoices);
+      doSpeak();
+    };
+    window.speechSynthesis.addEventListener("voiceschanged", handleVoices);
+    setTimeout(() => {
+      if (!spoken) {
+        spoken = true;
+        window.speechSynthesis.removeEventListener("voiceschanged", handleVoices);
+        doSpeak();
+      }
+    }, 350);
+  }
+}
+
 function speakThaiDeliveryNotice(text) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window) || !text) return;
+  const thaiText = toPureThaiSpeech(text);
+  if (!thaiText) return;
   try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "th-TH";
-    utter.rate = 0.96;
-    const voices = window.speechSynthesis.getVoices();
-    const thVoice = voices.find((v) => v.lang && v.lang.toLowerCase().includes("th"));
-    if (thVoice) utter.voice = thVoice;
-    window.speechSynthesis.speak(utter);
+    const audio = new Audio(`${API_BASE}/public/tts?text=${encodeURIComponent(thaiText)}`);
+    audio.playbackRate = 1.02;
+    audio.play().catch(() => {
+      speakWithBrowserThaiVoice(thaiText);
+    });
   } catch {
-    // ignore browser autoplay block
+    speakWithBrowserThaiVoice(thaiText);
   }
 }
 
@@ -113,6 +233,7 @@ export default function BuyerLiveTrackingPanel({
   const [showPinPad, setShowPinPad] = useState(false);
   const [preRating, setPreRating] = useState(5);
   const [preReviewNote, setPreReviewNote] = useState("");
+  const [showInlineQr, setShowInlineQr] = useState(false);
 
   // Checkbox ตรวจหน้าคนขับ & ทะเบียนรถตอนมาถึง: "" | "MATCH" | "MISMATCH"
   const [driverCheckStatus, setDriverCheckStatus] = useState("");
@@ -134,17 +255,36 @@ export default function BuyerLiveTrackingPanel({
   const hasEditedPreferenceRef = useRef(false);
   const announcedStageRef = useRef("");
 
+  const formatOrderCodeThai = (rawCode) => {
+    return String(rawCode || "")
+      .split("-")
+      .map((part) => {
+        if (/^\d+$/.test(part)) return digitsToThaiWords(part);
+        return englishLettersToThai(part);
+      })
+      .join(" ");
+  };
+
+  const formatPlateThai = (rawPlate) => {
+    return String(rawPlate || "ไม่ระบุ")
+      .replace(/\d+/g, (digits) => ` ${digitsToThaiWords(digits)} `)
+      .replace(/\s+/g, " ")
+      .trim();
+  };
+
   const buildDeliveryVoiceMessage = (ord, jb, gps) => {
-    const rawOrderNo = String(ord?.order_no || jb?.job_no || "").replace(/-/g, " ");
+    const orderNoThai = formatOrderCodeThai(ord?.order_no || jb?.job_no || "");
     const shopName = ord?.shop_name || jb?.pickup_name || "ร้านค้า";
     const shipperName = jb?.shipper_name || "ไรเดอร์บ้านเรา";
-    const plate = jb?.vehicle_plate || jb?.license_plate || "ไม่ระบุ";
+    const plateThai = formatPlateThai(jb?.vehicle_plate || jb?.license_plate || "ไม่ระบุ");
     const eta = calcEtaMinutes(ord, gps, jb);
     const pinCode = String(jb?.dropoff_verify_code || "").trim();
     const pinSpeech = pinCode
-      ? ` รหัสลับรับสินค้าของคุณคือ ${formatDigitsForSpeech(pinCode)} `
+      ? ` รหัสลับรับสินค้าของคุณคือ ${digitsToThaiWords(pinCode)} `
       : " ";
-    return `ออเดอร์ ${rawOrderNo} จากร้าน ${shopName} ผู้จัดส่ง ${shipperName} ทะเบียนรถ ${plate} ตรวจรับสินค้าเรียบร้อยแล้ว กำลังเดินทางไปส่งให้คุณในเวลา ${eta} นาที${pinSpeech}กรุณาเลือกว่าจะให้ผู้ส่งวางสินค้า หรือมารับเองค่ะ`;
+    return `ออเดอร์ ${orderNoThai} จากร้าน ${shopName} ผู้จัดส่ง ${shipperName} ทะเบียนรถ ${plateThai} ตรวจรับสินค้าเรียบร้อยแล้ว กำลังเดินทางไปส่งให้คุณในเวลา ${numberToThaiWords(
+      eta
+    )} นาที${pinSpeech}กรุณาเลือกว่าจะให้ผู้ส่งวางสินค้า หรือมารับเองค่ะ`;
   };
 
   useEffect(() => {
@@ -455,8 +595,6 @@ export default function BuyerLiveTrackingPanel({
     ? String(job.dropoff_verify_code || "").trim()
     : "";
 
- const [showInlineQr, setShowInlineQr] = useState(false);
-
   const handleGoToReceiveScreen = () => {
     if (typeof onGoToReceive === "function") {
       onGoToReceive(orderId, job);
@@ -755,7 +893,7 @@ export default function BuyerLiveTrackingPanel({
           </label>
         </div>
 
-       {driverCheckStatus === "MATCH" && (
+        {driverCheckStatus === "MATCH" && (
           <button
             type="button"
             onClick={handleGoToReceiveScreen}
