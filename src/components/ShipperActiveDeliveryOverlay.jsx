@@ -34,16 +34,99 @@ async function compressImageFile(file, maxWidth = 900, quality = 0.78) {
   });
 }
 
+function numberToThaiWords(num) {
+  const n = Math.floor(Math.abs(Number(num)));
+  if (!Number.isFinite(n)) return "";
+  if (n === 0) return "ศูนย์";
+
+  const digits = ["", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"];
+  const units = ["", "สิบ", "ร้อย", "พัน", "หมื่น", "แสน", "ล้าน"];
+
+  const readUnderMillion = (x) => {
+    const s = String(x);
+    const len = s.length;
+    let out = "";
+    for (let i = 0; i < len; i++) {
+      const d = Number(s[i]);
+      const pos = len - i - 1;
+      if (d === 0) continue;
+      if (pos === 1 && d === 1) out += "สิบ";
+      else if (pos === 1 && d === 2) out += "ยี่สิบ";
+      else if (pos === 0 && d === 1 && len > 1) out += "เอ็ด";
+      else out += digits[d] + units[pos];
+    }
+    return out;
+  };
+
+  if (n < 1000000) return readUnderMillion(n);
+  const millions = Math.floor(n / 1000000);
+  const rem = n % 1000000;
+  return `${readUnderMillion(millions)}ล้าน${rem ? readUnderMillion(rem) : ""}`;
+}
+
+function toPureThaiSpeech(rawText) {
+  return String(rawText || "")
+    .replace(/\[รหัสรับสินค้า:\s*\d+\]\s*/g, "")
+    .replace(/Banrao/gi, "บ้านเรา")
+    .replace(/PIN/gi, "พิน")
+    .replace(/QR/gi, "คิวอาร์")
+    .replace(/\b(\d+)\b/g, (m) => numberToThaiWords(m))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function speakWithBrowserThaiVoice(thaiText) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window) || !thaiText) return;
+  const doSpeak = () => {
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(thaiText);
+      utter.lang = "th-TH";
+      utter.rate = 1.02;
+      const voices = window.speechSynthesis.getVoices();
+      const thVoice =
+        voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("th")) ||
+        voices.find((v) => /thai|premwadee|niwat|pattara|kanya/i.test(v.name || ""));
+      if (thVoice) utter.voice = thVoice;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // ignore
+    }
+  };
+
+  const voices = window.speechSynthesis.getVoices();
+  if (voices && voices.length > 0) {
+    doSpeak();
+  } else {
+    let spoken = false;
+    const handleVoices = () => {
+      if (spoken) return;
+      spoken = true;
+      window.speechSynthesis.removeEventListener("voiceschanged", handleVoices);
+      doSpeak();
+    };
+    window.speechSynthesis.addEventListener("voiceschanged", handleVoices);
+    setTimeout(() => {
+      if (!spoken) {
+        spoken = true;
+        window.speechSynthesis.removeEventListener("voiceschanged", handleVoices);
+        doSpeak();
+      }
+    }, 350);
+  }
+}
+
 function speakThai(text) {
+  const thaiText = toPureThaiSpeech(text);
+  if (!thaiText) return;
   try {
-    if (!window.speechSynthesis) return;
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = "th-TH";
-    u.rate = 1.02;
-    window.speechSynthesis.speak(u);
+    const audio = new Audio(`${API_BASE}/public/tts?text=${encodeURIComponent(thaiText)}`);
+    audio.playbackRate = 1.04;
+    audio.play().catch(() => {
+      speakWithBrowserThaiVoice(thaiText);
+    });
   } catch {
-    // ignore speech errors
+    speakWithBrowserThaiVoice(thaiText);
   }
 }
 
