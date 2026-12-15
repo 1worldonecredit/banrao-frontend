@@ -132,6 +132,7 @@ export default function ShopCheckoutModal({
   const mapElRef = useRef(null);
   const mapRef = useRef(null);
   const markerRef = useRef(null);
+  const tileLayerRef = useRef(null);
 
   const moveMapAndPin = useCallback((lat, lng, zoomLevel = 17) => {
     const nLat = Number(Number(lat).toFixed(6));
@@ -255,12 +256,13 @@ export default function ShopCheckoutModal({
     });
   }, [buyerInfo.avatar_url, buyerInfo.full_name]);
 
-  useEffect(() => {
+ useEffect(() => {
     if (fulfillmentType !== "DELIVERY" || !mapElRef.current || createdOrder) {
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
         markerRef.current = null;
+        tileLayerRef.current = null;
       }
       return;
     }
@@ -270,16 +272,34 @@ export default function ShopCheckoutModal({
         center: [deliveryPin.lat, deliveryPin.lng],
         zoom: 17,
         zoomControl: true,
-        attributionControl: false, // ตัดลิงก์ Leaflet | Google Satellite ออกถาวร ไม่ให้แตะแล้วหลุดหน้าสั่งซื้อ
+        attributionControl: false, // ตัดลิงก์ภายนอกออก ไม่ให้แตะแล้วหลุดหน้าสั่งซื้อ
         dragging: false,
         scrollWheelZoom: false,
         tap: false,
       });
 
-      L.tileLayer("https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", {
-        maxZoom: 20,
-        attribution: "Google Satellite",
-      }).addTo(map);
+      let switchedToFallback = false;
+      const primaryTile = L.tileLayer(
+        "https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+        {
+          subdomains: ["0", "1", "2", "3"],
+          maxZoom: 20,
+        }
+      );
+
+      primaryTile.on("tileerror", () => {
+        if (switchedToFallback || !mapRef.current) return;
+        switchedToFallback = true;
+        mapRef.current.removeLayer(primaryTile);
+        const fallbackTile = L.tileLayer(
+          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+          { maxZoom: 19 }
+        ).addTo(mapRef.current);
+        tileLayerRef.current = fallbackTile;
+      });
+
+      primaryTile.addTo(map);
+      tileLayerRef.current = primaryTile;
 
       if (isValidCoord(shop?.lat, shop?.lng)) {
         L.circleMarker([Number(shop.lat), Number(shop.lng)], {
@@ -318,9 +338,10 @@ export default function ShopCheckoutModal({
 
       mapRef.current = map;
       markerRef.current = marker;
-      setTimeout(() => map.invalidateSize(), 200);
-    } else if (markerRef.current) {
-      markerRef.current.setIcon(buildBuyerAvatarIcon());
+      setTimeout(() => {
+        map.invalidateSize({ animate: false });
+        tileLayerRef.current?.redraw();
+      }, 150);
     }
 
     return () => {
@@ -328,14 +349,25 @@ export default function ShopCheckoutModal({
         mapRef.current.remove();
         mapRef.current = null;
         markerRef.current = null;
+        tileLayerRef.current = null;
       }
     };
-  }, [fulfillmentType, buildBuyerAvatarIcon, createdOrder, shop?.lat, shop?.lng]);
+  }, [fulfillmentType, createdOrder, shop?.lat, shop?.lng]);
 
+  // อัปเดตรูปโปรไฟล์บนหมุดแยกต่างหาก ไม่ทำลายแผนที่ทิ้งตอนโหลดข้อมูลผู้ซื้อเสร็จ
+  useEffect(() => {
+    if (markerRef.current) {
+      markerRef.current.setIcon(buildBuyerAvatarIcon());
+    }
+  }, [buildBuyerAvatarIcon]);
+
+  // ล็อก/ปลดล็อกแผนที่ พร้อมบังคับคำนวณขนาดและวาดภาพแผนที่ใหม่ทุกครั้งที่กรอบขยาย/หด
   useEffect(() => {
     const map = mapRef.current;
     const marker = markerRef.current;
+    const el = mapElRef.current;
     if (!map) return;
+
     if (isMapUnlocked) {
       map.dragging.enable();
       marker?.dragging?.enable();
@@ -343,6 +375,29 @@ export default function ShopCheckoutModal({
       map.dragging.disable();
       marker?.dragging?.disable();
     }
+
+    const syncMapSizeAndTiles = () => {
+      if (!mapRef.current) return;
+      mapRef.current.invalidateSize({ animate: false });
+      tileLayerRef.current?.redraw();
+      const pos = markerRef.current?.getLatLng();
+      if (pos) {
+        mapRef.current.setView(pos, mapRef.current.getZoom(), { animate: false });
+      }
+    };
+
+    const observer = el ? new ResizeObserver(syncMapSizeAndTiles) : null;
+    if (el && observer) observer.observe(el);
+
+    syncMapSizeAndTiles();
+    const t1 = setTimeout(syncMapSizeAndTiles, 80);
+    const t2 = setTimeout(syncMapSizeAndTiles, 280);
+
+    return () => {
+      observer?.disconnect();
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
   }, [isMapUnlocked]);
 
   const {
