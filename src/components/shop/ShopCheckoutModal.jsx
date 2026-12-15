@@ -327,11 +327,8 @@ useEffect(() => {
     };
   }, [fulfillmentType, createdOrder, shop?.lat, shop?.lng]);
 
-  // โหลดภาพพื้นหลังแผนที่สูตรเดียวกับหน้าติดตามไรเดอร์ (Google Road + ตัวสำรอง)
-  useEffect(() => {
-    const map = mapRef.current;
+ const attachTileLayer = useCallback((map, layerType) => {
     if (!map) return;
-
     if (tileLayerRef.current) {
       map.removeLayer(tileLayerRef.current);
       tileLayerRef.current = null;
@@ -339,7 +336,7 @@ useEffect(() => {
 
     let switchedToFallback = false;
     const primaryUrl =
-      mapLayerType === "y"
+      layerType === "y"
         ? "https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
         : "https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
 
@@ -354,7 +351,7 @@ useEffect(() => {
       mapRef.current.removeLayer(layer);
 
       const fallbackUrl =
-        mapLayerType === "y"
+        layerType === "y"
           ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
           : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 
@@ -366,12 +363,90 @@ useEffect(() => {
 
     layer.addTo(map);
     tileLayerRef.current = layer;
+  }, []);
 
-    const t = setTimeout(() => {
-      mapRef.current?.invalidateSize({ animate: false });
-    }, 80);
-    return () => clearTimeout(t);
-  }, [mapLayerType, fulfillmentType, createdOrder]);
+  useEffect(() => {
+    if (fulfillmentType !== "DELIVERY" || !mapElRef.current || createdOrder) {
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+        markerRef.current = null;
+        tileLayerRef.current = null;
+      }
+      return;
+    }
+
+    if (!mapRef.current) {
+      const map = L.map(mapElRef.current, {
+        center: [deliveryPin.lat, deliveryPin.lng],
+        zoom: 15,
+        zoomControl: true,
+        attributionControl: false,
+      });
+
+      map.dragging.disable();
+      map.scrollWheelZoom.disable();
+
+      // สร้างพื้นหลังแผนที่พร้อมกับตัวแผนที่ทันที ไม่ให้หลุดหายตอนรีเฟรชกรอบ
+      attachTileLayer(map, mapLayerType);
+
+      if (isValidCoord(shop?.lat, shop?.lng)) {
+        L.circleMarker([Number(shop.lat), Number(shop.lng)], {
+          radius: 8,
+          color: "#ffffff",
+          weight: 2,
+          fillColor: "#10b981",
+          fillOpacity: 1,
+        })
+          .bindTooltip(`ร้าน: ${shop.shop_name}`, { direction: "top" })
+          .addTo(map);
+      }
+
+      const marker = L.marker([deliveryPin.lat, deliveryPin.lng], {
+        draggable: false,
+        icon: buildBuyerAvatarIcon(),
+      }).addTo(map);
+
+      marker.on("dragend", () => {
+        const pos = marker.getLatLng();
+        setAddressMode("CURRENT_GPS");
+        setDeliveryPin({
+          lat: Number(pos.lat.toFixed(6)),
+          lng: Number(pos.lng.toFixed(6)),
+        });
+      });
+
+      map.on("click", (e) => {
+        if (!map.dragging.enabled()) return;
+        const nLat = Number(e.latlng.lat.toFixed(6));
+        const nLng = Number(e.latlng.lng.toFixed(6));
+        marker.setLatLng([nLat, nLng]);
+        setAddressMode("CURRENT_GPS");
+        setDeliveryPin({ lat: nLat, lng: nLng });
+      });
+
+      mapRef.current = map;
+      markerRef.current = marker;
+      setTimeout(() => {
+        map.invalidateSize({ animate: false });
+      }, 100);
+    }
+
+    return () => {
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+        markerRef.current = null;
+        tileLayerRef.current = null;
+      }
+    };
+  }, [fulfillmentType, createdOrder, shop?.lat, shop?.lng, attachTileLayer]);
+
+  useEffect(() => {
+    if (mapRef.current) {
+      attachTileLayer(mapRef.current, mapLayerType);
+    }
+  }, [mapLayerType, attachTileLayer]);
 
   useEffect(() => {
     if (markerRef.current) {
