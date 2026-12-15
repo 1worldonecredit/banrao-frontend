@@ -107,43 +107,100 @@ function LiveCountdown({ deadlineAt, prefix }) {
   );
 }
 
-// แผนที่ติดตามรถไรเดอร์เรียลไทม์
+// แผนที่ติดตามรถไรเดอร์เรียลไทม์ (ซิงก์รูปโปรไฟล์ล่าสุดคนขับ/ลูกค้า + ทะเบียนรถ + พิกัดสด)
 function LiveRiderTrackingMap({ order, buyerAvatarUrl }) {
   const mapElRef = useRef(null);
   const mapRef = useRef(null);
   const riderMarkerRef = useRef(null);
+  const destMarkerRef = useRef(null);
   const lineRef = useRef(null);
+  const hasFittedRef = useRef(false);
 
-  const shopLat = Number(order.shop_lat || 16.4189);
-  const shopLng = Number(order.shop_lng || 101.1551);
-  const destLat = Number(order.delivery_lat || shopLat);
-  const destLng = Number(order.delivery_lng || shopLng);
-  const riderLat = Number(order.rider_lat || shopLat);
-  const riderLng = Number(order.rider_lng || shopLng);
+  const [liveTrack, setLiveTrack] = useState(null);
+
+  useEffect(() => {
+    if (!order?.order_id) return;
+    let cancelled = false;
+    const pullLive = async () => {
+      try {
+        const res = await fetch(
+          `${API_BASE}/api/delivery/track/${encodeURIComponent(order.order_id)}`
+        );
+        const d = await res.json();
+        if (!cancelled && d.success) {
+          setLiveTrack(d);
+        }
+      } catch {
+        // ignore polling error
+      }
+    };
+    pullLive();
+    const iv = setInterval(pullLive, 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(iv);
+    };
+  }, [order?.order_id]);
+
+  const tOrder = liveTrack?.order || {};
+  const tJob = liveTrack?.job || {};
+  const tGps = liveTrack?.latest_gps || {};
+
+  const driverName = tJob.shipper_name || order.rider_name || "ไรเดอร์ Banrao";
+  const driverPlate =
+    (tJob.vehicle_plate && tJob.vehicle_plate !== "-" ? tJob.vehicle_plate : "") ||
+    (tJob.license_plate && tJob.license_plate !== "-" ? tJob.license_plate : "") ||
+    (order.rider_plate_no && order.rider_plate_no !== "-" ? order.rider_plate_no : "") ||
+    "-";
+  const driverVehicleType =
+    [tJob.vehicle_brand, tJob.vehicle_model, tJob.vehicle_color].filter(Boolean).join(" ") ||
+    order.rider_vehicle_type ||
+    "รถจัดส่ง";
+  const driverPhone = tJob.shipper_phone || order.rider_phone || "";
+
+  const fallbackDriverImg = `https://ui-avatars.com/api/?name=${encodeURIComponent(
+    driverName
+  )}&background=4f46e5&color=fff&size=80`;
+  const driverAvatar =
+    tJob.shipper_avatar_url ||
+    tJob.shipper_photo_url ||
+    tJob.shipper_pickup_selfie ||
+    order.rider_avatar_url ||
+    tJob.vehicle_photo_url ||
+    order.rider_vehicle_photo_url ||
+    fallbackDriverImg;
+  const vehiclePhoto = tJob.vehicle_photo_url || order.rider_vehicle_photo_url || "";
+
+  const resolvedBuyerName = tOrder.buyer_name || order.buyer_name || "คุณ";
+  const fallbackBuyerImg = `https://ui-avatars.com/api/?name=${encodeURIComponent(
+    resolvedBuyerName
+  )}&background=e11d48&color=fff&size=64`;
+  const resolvedBuyerAvatar = tOrder.buyer_avatar || buyerAvatarUrl || fallbackBuyerImg;
+
+  const shopLat = Number(tOrder.shop_lat || order.shop_lat || 16.4189);
+  const shopLng = Number(tOrder.shop_lng || order.shop_lng || 101.1551);
+  const destLat = Number(tOrder.delivery_lat || order.delivery_lat || shopLat);
+  const destLng = Number(tOrder.delivery_lng || order.delivery_lng || shopLng);
+  const riderLat = Number(tGps.lat || order.rider_lat || shopLat);
+  const riderLng = Number(tGps.lng || order.rider_lng || shopLng);
 
   const remainKm = calcDistanceKm(riderLat, riderLng, destLat, destLng);
   const etaMin = Math.max(1, Math.ceil((remainKm / 30) * 60));
 
-  const buildRiderIcon = () => {
-    const driverImg =
-      order.rider_avatar_url ||
-      `https://ui-avatars.com/api/?name=${encodeURIComponent(
-        order.rider_name || "Rider"
-      )}&background=4f46e5&color=fff&size=64`;
-    const vehicleImg = order.rider_vehicle_photo_url;
-
+  const buildRiderIcon = useCallback(() => {
+    const plateBadge = driverPlate !== "-" ? driverPlate : driverName;
     return L.divIcon({
       className: "live-rider-pin",
       html: `
         <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-85%);">
           <div style="background:#312e81;color:#fff;font-size:10px;font-weight:900;padding:2px 8px;border-radius:9999px;white-space:nowrap;box-shadow:0 3px 8px rgba(0,0,0,0.4);margin-bottom:3px;border:1.5px solid #a5b4fc;">
-            🛵 ${order.rider_plate_no || "กำลังจัดส่ง"} • ${order.shop_name}
+            🛵 ${plateBadge} • ${order.shop_name}
           </div>
           <div style="display:flex;align-items:center;gap:2px;background:#fff;padding:3px;border-radius:9999px;border:3px solid #4f46e5;box-shadow:0 6px 14px rgba(0,0,0,0.45);">
-            <img src="${driverImg}" style="width:36px;height:36px;border-radius:9999px;object-fit:cover;" />
+            <img src="${driverAvatar}" onerror="this.onerror=null;this.src='${fallbackDriverImg}';" style="width:36px;height:36px;border-radius:9999px;object-fit:cover;" />
             ${
-              vehicleImg
-                ? `<img src="${vehicleImg}" style="width:36px;height:36px;border-radius:9999px;object-fit:cover;" />`
+              vehiclePhoto
+                ? `<img src="${vehiclePhoto}" style="width:36px;height:36px;border-radius:9999px;object-fit:cover;" />`
                 : `<div style="width:32px;height:32px;border-radius:9999px;background:#eef2ff;display:flex;align-items:center;justify-content:center;font-size:16px;">🏍️</div>`
             }
           </div>
@@ -152,7 +209,25 @@ function LiveRiderTrackingMap({ order, buyerAvatarUrl }) {
       iconSize: [84, 68],
       iconAnchor: [0, 0],
     });
-  };
+  }, [driverPlate, driverName, order.shop_name, driverAvatar, vehiclePhoto, fallbackDriverImg]);
+
+  const buildDestIcon = useCallback(() => {
+    return L.divIcon({
+      className: "dest-buyer-pin",
+      html: `
+        <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-85%);">
+          <div style="width:36px;height:36px;border-radius:9999px;border:3px solid #e11d48;overflow:hidden;background:#fff;box-shadow:0 3px 8px rgba(0,0,0,0.4);">
+            <img src="${resolvedBuyerAvatar}" onerror="this.onerror=null;this.src='${fallbackBuyerImg}';" style="width:100%;height:100%;object-fit:cover;" />
+          </div>
+          <div style="margin-top:2px;background:#e11d48;color:#fff;font-size:9px;font-weight:800;padding:1px 6px;border-radius:9999px;white-space:nowrap;">
+            จุดรับสินค้าของคุณ
+          </div>
+        </div>
+      `,
+      iconSize: [36, 50],
+      iconAnchor: [0, 0],
+    });
+  }, [resolvedBuyerAvatar, fallbackBuyerImg]);
 
   useEffect(() => {
     if (!mapElRef.current) return;
@@ -179,27 +254,7 @@ function LiveRiderTrackingMap({ order, buyerAvatarUrl }) {
         .bindTooltip(`ร้าน: ${order.shop_name}`, { direction: "top" })
         .addTo(map);
 
-      const buyerImg =
-        buyerAvatarUrl ||
-        `https://ui-avatars.com/api/?name=${encodeURIComponent(
-          order.buyer_name || "U"
-        )}&background=e11d48&color=fff&size=64`;
-      const destIcon = L.divIcon({
-        className: "dest-buyer-pin",
-        html: `
-          <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-85%);">
-            <div style="width:36px;height:36px;border-radius:9999px;border:3px solid #e11d48;overflow:hidden;background:#fff;box-shadow:0 3px 8px rgba(0,0,0,0.4);">
-              <img src="${buyerImg}" style="width:100%;height:100%;object-fit:cover;" />
-            </div>
-            <div style="margin-top:2px;background:#e11d48;color:#fff;font-size:9px;font-weight:800;padding:1px 6px;border-radius:9999px;white-space:nowrap;">
-              จุดรับสินค้าของคุณ
-            </div>
-          </div>
-        `,
-        iconSize: [36, 50],
-        iconAnchor: [0, 0],
-      });
-      L.marker([destLat, destLng], { icon: destIcon }).addTo(map);
+      const dMarker = L.marker([destLat, destLng], { icon: buildDestIcon() }).addTo(map);
 
       const rMarker = L.marker([riderLat, riderLng], {
         icon: buildRiderIcon(),
@@ -220,26 +275,43 @@ function LiveRiderTrackingMap({ order, buyerAvatarUrl }) {
         [destLat, destLng],
       ]);
       map.fitBounds(bounds, { padding: [45, 45], maxZoom: 17 });
+      hasFittedRef.current = true;
 
       mapRef.current = map;
       riderMarkerRef.current = rMarker;
+      destMarkerRef.current = dMarker;
       lineRef.current = poly;
       setTimeout(() => map.invalidateSize(), 200);
     } else {
       riderMarkerRef.current?.setLatLng([riderLat, riderLng]);
       riderMarkerRef.current?.setIcon(buildRiderIcon());
+      destMarkerRef.current?.setLatLng([destLat, destLng]);
+      destMarkerRef.current?.setIcon(buildDestIcon());
       lineRef.current?.setLatLngs([
         [riderLat, riderLng],
         [destLat, destLng],
       ]);
     }
-  }, [riderLat, riderLng, destLat, destLng, shopLat, shopLng, order.rider_plate_no]);
+  }, [
+    riderLat,
+    riderLng,
+    destLat,
+    destLng,
+    shopLat,
+    shopLng,
+    order.shop_name,
+    buildRiderIcon,
+    buildDestIcon,
+  ]);
 
   useEffect(() => {
     return () => {
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
+        riderMarkerRef.current = null;
+        destMarkerRef.current = null;
+        lineRef.current = null;
       }
     };
   }, []);
@@ -263,36 +335,35 @@ function LiveRiderTrackingMap({ order, buyerAvatarUrl }) {
 
       <div className="bg-white rounded-xl p-2.5 border border-indigo-200 flex items-center gap-2.5">
         <img
-          src={
-            order.rider_avatar_url ||
-            `https://ui-avatars.com/api/?name=${encodeURIComponent(
-              order.rider_name || "Rider"
-            )}&background=4f46e5&color=fff&size=80`
-          }
+          src={driverAvatar}
+          onError={(e) => {
+            e.currentTarget.onerror = null;
+            e.currentTarget.src = fallbackDriverImg;
+          }}
           alt="Driver"
           className="w-12 h-12 rounded-full object-cover border-2 border-indigo-500 shrink-0"
         />
-        {order.rider_vehicle_photo_url && (
+        {vehiclePhoto && (
           <img
-            src={order.rider_vehicle_photo_url}
+            src={vehiclePhoto}
             alt="Vehicle"
             className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
           />
         )}
         <div className="flex-1 min-w-0">
           <div className="font-black text-slate-900 text-xs truncate">
-            ผู้ส่ง: {order.rider_name || "ไรเดอร์ Banrao"}
+            ผู้ส่ง: {driverName}
           </div>
           <div className="text-[11px] font-extrabold text-indigo-700">
-            ทะเบียน: {order.rider_plate_no || "-"} ({order.rider_vehicle_type || "รถจัดส่ง"})
+            ทะเบียน: {driverPlate} ({driverVehicleType})
           </div>
           <div className="text-[10px] text-slate-500 truncate">
             นำส่งออเดอร์จากร้าน: <b>{order.shop_name}</b> ({order.order_no})
           </div>
         </div>
-        {order.rider_phone && (
+        {driverPhone && (
           <a
-            href={`tel:${order.rider_phone}`}
+            href={`tel:${driverPhone}`}
             className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 hover:bg-emerald-700 shadow"
           >
             <Phone size={16} />
@@ -306,7 +377,12 @@ function LiveRiderTrackingMap({ order, buyerAvatarUrl }) {
 export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
   const accountId = userData.account_id || userData.id || "";
-  const buyerAvatarUrl = userData.profile_image_url || userData.avatar_url || null;
+  const buyerAvatarUrl =
+    userData.profile_image_url ||
+    userData.profile_image ||
+    userData.avatar_url ||
+    userData.photo_url ||
+    null;
 
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -538,9 +614,6 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
             const info = STATUS_INFO[order.status] || STATUS_INFO.PENDING;
             const isCancelledOrRejected = ["REJECTED", "CANCELLED"].includes(order.status);
 
-            // =================================================================
-            // รูปแบบการ์ดเฉพาะสำหรับ "รายการยกเลิก / ร้านไม่รับ"
-            // =================================================================
             if (isCancelledOrRejected) {
               const isRejected = order.status === "REJECTED";
               return (
@@ -548,7 +621,6 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                   key={order.order_id}
                   className="bg-slate-50/90 rounded-2xl border border-dashed border-slate-300 overflow-hidden text-xs"
                 >
-                  {/* หัวการ์ดสีเทาหม่น / ชมพูอ่อน พร้อมป้ายยกเลิกชัดเจน */}
                   <div
                     className={`px-3.5 py-2.5 flex items-center justify-between gap-2 border-b ${
                       isRejected
@@ -575,7 +647,6 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                   </div>
 
                   <div className="p-3.5 space-y-2.5">
-                    {/* เลขที่ออเดอร์ขีดฆ่า + เวลา */}
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <div className="font-bold text-slate-400 line-through">
@@ -595,7 +666,6 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                       </span>
                     </div>
 
-                    {/* กล่องระบุเหตุผล */}
                     <div
                       className={`p-2.5 rounded-xl border text-[11px] space-y-0.5 ${
                         isRejected
@@ -606,12 +676,9 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                       <div className="font-extrabold">
                         {isRejected ? "ร้านค้าปฏิเสธคำสั่งซื้อนี้" : "คำสั่งซื้อนี้ถูกยกเลิกแล้ว"}
                       </div>
-                      {order.reject_reason && (
-                        <div>เหตุผล: {order.reject_reason}</div>
-                      )}
+                      {order.reject_reason && <div>เหตุผล: {order.reject_reason}</div>}
                     </div>
 
-                    {/* รายการสินค้า (ขีดฆ่าสีเทา) */}
                     <div className="border-t border-dashed border-slate-200 pt-2 space-y-1 text-slate-400">
                       {order.items?.map((it) => (
                         <div key={it.order_item_id} className="flex justify-between line-through">
@@ -633,9 +700,6 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
               );
             }
 
-            // =================================================================
-            // รูปแบบการ์ดปกติสำหรับออเดอร์ "กำลังดำเนินการ / สำเร็จแล้ว"
-            // =================================================================
             const beforePack = order.evidences?.find((e) => e.evidence_type === "BEFORE_PACK");
             const afterPack = order.evidences?.find((e) => e.evidence_type === "AFTER_PACK");
 
@@ -721,7 +785,9 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                   </div>
 
                   {/* แผนที่เรียลไทม์แสดงรูปรถ + Profile คนส่ง + ทะเบียนรถ */}
-                  {(order.status === "DELIVERING" || order.rider_account_id) &&
+                  {(order.status === "DELIVERING" ||
+                    order.status === "READY_FOR_PICKUP" ||
+                    order.rider_account_id) &&
                     order.fulfillment_type === "DELIVERY" && (
                       <LiveRiderTrackingMap
                         order={order}
@@ -791,13 +857,13 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                     </div>
                   </div>
 
-                        {order.status !== "COMPLETED" &&
+                  {order.status !== "COMPLETED" &&
                     order.status !== "REJECTED" &&
                     order.status !== "CANCELLED" && (
                       <BuyerLiveTrackingPanel
                         orderId={order.order_id}
                         buyerAccountId={order.buyer_account_id}
-                        onOrderCompleted={() => {}}
+                        onOrderCompleted={() => fetchMyOrders(true)}
                       />
                     )}
 
