@@ -386,9 +386,10 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
 
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("ACTIVE"); // ACTIVE | COMPLETED | CANCELLED
+  const [activeTab, setActiveTab] = useState("ACTIVE");
   const [qrOrder, setQrOrder] = useState(null);
   const [cancellingId, setCancellingId] = useState("");
+  const [confirmingQr, setConfirmingQr] = useState(false);
 
   const fetchMyOrders = useCallback(
     async (silent = false) => {
@@ -468,6 +469,31 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
       alert("ยกเลิกไม่สำเร็จ: " + err.message);
     } finally {
       setCancellingId("");
+    }
+  };
+
+  const handleConfirmFromQrModal = async (order) => {
+    if (!order?.order_id) return;
+    setConfirmingQr(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/delivery/buyer/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          order_id: order.order_id,
+          rating: 5,
+          review_note: "",
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.message);
+      alert(data.message || "ยืนยันรับสินค้าและจบออเดอร์เรียบร้อยแล้ว!");
+      setQrOrder(null);
+      await fetchMyOrders(true);
+    } catch (err) {
+      alert(err.message || "ไม่สามารถยืนยันรับสินค้าได้");
+    } finally {
+      setConfirmingQr(false);
     }
   };
 
@@ -702,6 +728,11 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
 
             const beforePack = order.evidences?.find((e) => e.evidence_type === "BEFORE_PACK");
             const afterPack = order.evidences?.find((e) => e.evidence_type === "AFTER_PACK");
+            const hasTopLiveMap =
+              (order.status === "DELIVERING" ||
+                order.status === "READY_FOR_PICKUP" ||
+                order.rider_account_id) &&
+              order.fulfillment_type === "DELIVERY";
 
             return (
               <div
@@ -785,15 +816,12 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                   </div>
 
                   {/* แผนที่เรียลไทม์แสดงรูปรถ + Profile คนส่ง + ทะเบียนรถ */}
-                  {(order.status === "DELIVERING" ||
-                    order.status === "READY_FOR_PICKUP" ||
-                    order.rider_account_id) &&
-                    order.fulfillment_type === "DELIVERY" && (
-                      <LiveRiderTrackingMap
-                        order={order}
-                        buyerAvatarUrl={buyerAvatarUrl}
-                      />
-                    )}
+                  {hasTopLiveMap && (
+                    <LiveRiderTrackingMap
+                      order={order}
+                      buyerAvatarUrl={buyerAvatarUrl}
+                    />
+                  )}
 
                   {/* รูปถ่ายหลักฐานก่อนแพ็ค - หลังแพ็ค จากทางร้าน */}
                   {(beforePack || afterPack) && (
@@ -856,12 +884,14 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                       </span>
                     </div>
                   </div>
-                          {order.status !== "COMPLETED" &&
+
+                  {order.status !== "COMPLETED" &&
                     order.status !== "REJECTED" &&
                     order.status !== "CANCELLED" && (
                       <BuyerLiveTrackingPanel
                         orderId={order.order_id}
                         buyerAccountId={order.buyer_account_id}
+                        hideDuplicateMapAndDriver={hasTopLiveMap}
                         onOrderCompleted={() => fetchMyOrders(true)}
                         onGoToReceive={() => setQrOrder(order)}
                       />
@@ -890,7 +920,7 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
                         onClick={() => setQrOrder(order)}
                         className="flex-1 py-2 rounded-xl bg-slate-900 text-white font-extrabold flex items-center justify-center gap-1.5 hover:bg-slate-800"
                       >
-                        <QrCode size={14} /> แสดง QR รับสินค้า + PIN
+                        <QrCode size={14} /> แสดง QR รับสินค้า + ยืนยันรับของ
                       </button>
                     </div>
                   )}
@@ -901,7 +931,7 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
         )}
       </div>
 
-      {/* Modal แสดง QR Code รับสินค้า */}
+      {/* Modal แสดง QR Code + ปุ่มยืนยันรับสินค้าจบออเดอร์ทันที */}
       {qrOrder && (
         <div
           className="fixed inset-0 z-[160] bg-black/75 flex items-center justify-center p-4"
@@ -931,8 +961,17 @@ export default function BuyerMyOrdersModal({ onClose, onActiveCountChange }) {
               className="w-44 h-44 mx-auto rounded-2xl border border-slate-200 p-2"
             />
             <p className="text-xs text-slate-600 leading-relaxed">
-              แสดง QR Code นี้ให้ผู้ส่งสแกนเมื่อตรวจรับสินค้าครบถ้วน เพื่อยืนยันตัวตนด้วย PIN
+              แสดง QR Code นี้ให้ผู้ส่ง หรือกดปุ่มสีเขียวด้านล่างเพื่อยืนยันรับสินค้าเรียบร้อยทันที
             </p>
+            <button
+              type="button"
+              disabled={confirmingQr}
+              onClick={() => handleConfirmFromQrModal(qrOrder)}
+              className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow"
+            >
+              <CheckCircle2 size={16} />
+              {confirmingQr ? "กำลังบันทึก..." : "ยืนยันรับสินค้าเรียบร้อย & จบออเดอร์"}
+            </button>
           </div>
         </div>
       )}
