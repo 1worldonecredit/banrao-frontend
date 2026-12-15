@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import {
   ChevronLeft,
   MapPin,
@@ -256,7 +257,6 @@ export default function ShopCheckoutModal({
     });
   }, [buyerInfo.avatar_url, buyerInfo.full_name]);
 
-
 const attachTileLayer = useCallback((map, layerType) => {
     if (!map) return;
     if (tileLayerRef.current) {
@@ -264,34 +264,51 @@ const attachTileLayer = useCallback((map, layerType) => {
       tileLayerRef.current = null;
     }
 
+    let hasLoadedAnyTile = false;
     let switchedToFallback = false;
-    const primaryUrl =
-      layerType === "y"
-        ? "https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
-        : "https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
 
-    const layer = L.tileLayer(primaryUrl, {
-      subdomains: ["0", "1", "2", "3"],
-      maxZoom: 19,
-    });
-
-    layer.on("tileerror", () => {
+    const switchToFallbackLayer = () => {
       if (switchedToFallback || !mapRef.current) return;
       switchedToFallback = true;
-      mapRef.current.removeLayer(layer);
-
+      if (tileLayerRef.current) {
+        mapRef.current.removeLayer(tileLayerRef.current);
+      }
       const fallbackUrl =
         layerType === "y"
           ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-          : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+          : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
       tileLayerRef.current = L.tileLayer(fallbackUrl, {
         maxZoom: 19,
       }).addTo(mapRef.current);
+    };
+
+    const primaryUrl =
+      layerType === "y"
+        ? "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
+        : "https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
+
+    const layer = L.tileLayer(primaryUrl, {
+      maxZoom: 19,
+    });
+
+    layer.on("tileload", () => {
+      hasLoadedAnyTile = true;
+    });
+
+    layer.on("tileerror", () => {
+      switchToFallbackLayer();
     });
 
     layer.addTo(map);
     tileLayerRef.current = layer;
+
+    // หากผ่านไป 1.5 วินาทีแล้วยังไม่มีภาพพื้นหลังขึ้น ให้สลับไปใช้แผนที่สำรองทันที
+    setTimeout(() => {
+      if (!hasLoadedAnyTile && mapRef.current) {
+        switchToFallbackLayer();
+      }
+    }, 1500);
   }, []);
 
   useEffect(() => {
@@ -368,6 +385,12 @@ const attachTileLayer = useCallback((map, layerType) => {
 
       mapRef.current = map;
       markerRef.current = marker;
+
+      map.whenReady(() => {
+        setTimeout(() => {
+          mapRef.current?.invalidateSize({ animate: false });
+        }, 80);
+      });
     };
 
     initMapWhenSized();
@@ -382,13 +405,7 @@ const attachTileLayer = useCallback((map, layerType) => {
         tileLayerRef.current = null;
       }
     };
-  }, [fulfillmentType, createdOrder, shop?.lat, shop?.lng, attachTileLayer]);
-
-  useEffect(() => {
-    if (mapRef.current) {
-      attachTileLayer(mapRef.current, mapLayerType);
-    }
-  }, [mapLayerType, attachTileLayer]);
+  }, [fulfillmentType, createdOrder, shop?.lat, shop?.lng, mapLayerType, attachTileLayer]);
 
   useEffect(() => {
     if (markerRef.current) {
@@ -899,14 +916,30 @@ const attachTileLayer = useCallback((map, layerType) => {
                 </div>
 
                 <div className="space-y-1.5">
-                 <div className="relative">
+                <div className="relative">
+                    <style>{`
+                      .banrao-checkout-map .leaflet-pane,
+                      .banrao-checkout-map .leaflet-tile-pane,
+                      .banrao-checkout-map .leaflet-tile-container {
+                        opacity: 1 !important;
+                        visibility: visible !important;
+                      }
+                      .banrao-checkout-map .leaflet-tile {
+                        max-width: none !important;
+                        max-height: none !important;
+                      }
+                      .banrao-checkout-map .leaflet-tile-loaded {
+                        opacity: 1 !important;
+                        visibility: visible !important;
+                      }
+                    `}</style>
                     <div
                       ref={mapElRef}
                       style={{
                         height: isMapUnlocked ? "220px" : "136px",
                         width: "100%",
                       }}
-                      className={`w-full rounded-2xl overflow-hidden border-2 border-slate-200 bg-slate-200 z-0 ${
+                      className={`banrao-checkout-map w-full rounded-2xl overflow-hidden border-2 border-slate-200 bg-slate-200 z-0 ${
                         isMapUnlocked ? "" : "pointer-events-none"
                       }`}
                     />
