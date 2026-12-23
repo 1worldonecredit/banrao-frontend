@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Home, Users, UserPlus, Plus, MapPin, Save, Loader2, X, Edit, CheckSquare, Square, Globe } from 'lucide-react';
+import { Home, Users, UserPlus, Plus, MapPin, Save, Loader2, X, Edit, CheckSquare, Square, Globe, ScanLine } from 'lucide-react';
 import TopNavbar from '../components/TopNavbar'; 
 import BottomNavbar from '../components/BottomNavbar'; 
 import PopulationVoiceAssistant from '../components/PopulationVoiceAssistant';
+import IdCardScannerModal from '../components/IdCardScannerModal';
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
+const RAW_API_URL = import.meta.env.VITE_API_URL || '[https://api.banrao.life](https://api.banrao.life)';
+const API_URL = String(RAW_API_URL).trim().replace(/^\[.*\]\((.*)\)$/, '$1').replace(/\/+$/, '');
 
 const thaiMonths = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const currentThaiYear = new Date().getFullYear() + 543;
@@ -28,8 +30,8 @@ const ManagePopulation = () => {
   const [locationContext, setLocationContext] = useState(null);
   
   const [showMemberModal, setShowMemberModal] = useState(false);
+  const [showIdScannerModal, setShowIdScannerModal] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
-  
   const [editingHouseId, setEditingHouseId] = useState(null);
 
   const [isLoadingHouses, setIsLoadingHouses] = useState(false);
@@ -106,8 +108,7 @@ const ManagePopulation = () => {
     else setHouseholdMembers([]);
   }, [selectedHousehold, fetchMembers]);
 
-  // เมื่อผู้ช่วยเสียงบันทึกข้อมูลสำเร็จ ให้รีเฟรชรายการบ้านและสมาชิกอัตโนมัติ
-  const handleVoiceDataChanged = useCallback(async (focusHouseholdId) => {
+  const handleExternalDataChanged = useCallback(async (focusHouseholdId) => {
     await fetchHouseholds(focusHouseholdId);
     const targetId = focusHouseholdId || selectedHousehold?.household_id;
     if (targetId) {
@@ -275,16 +276,27 @@ const ManagePopulation = () => {
       <div style={{ flex: '1 1 auto', overflowY: 'auto', padding: '90px 16px 120px 16px', width: '100%' }}>
         <div className="max-w-7xl mx-auto">
           
-          <div className="flex items-center gap-4 mb-6 bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
-            <div className="w-14 h-14 rounded-full bg-blue-50 flex items-center justify-center border border-blue-100 text-blue-600">
-              <Users size={26} />
+          {/* หัวข้อหน้า + ปุ่มโหมดสแกนบัตรประชาชน */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
+            <div className="flex items-center gap-4">
+              <div className="w-14 h-14 rounded-full bg-blue-50 flex items-center justify-center border border-blue-100 text-blue-600 shrink-0">
+                <Users size={26} />
+              </div>
+              <div>
+                <h1 className="text-xl font-extrabold text-slate-700">จัดการข้อมูลประชากร</h1>
+                <p className="text-sm font-medium text-blue-600 mt-1 flex items-center gap-1.5">
+                  <MapPin size={14}/> หมู่ที่ {loc.village_no} บ้าน{loc.village_name} ต.{loc.tambon_name_th} อ.{loc.amphure_name_th} จ.{loc.province_name_th}
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-xl font-extrabold text-slate-700">จัดการข้อมูลประชากร</h1>
-              <p className="text-sm font-medium text-blue-600 mt-1 flex items-center gap-1.5">
-                <MapPin size={14}/> หมู่ที่ {loc.village_no} บ้าน{loc.village_name} ต.{loc.tambon_name_th} อ.{loc.amphure_name_th} จ.{loc.province_name_th}
-              </p>
-            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowIdScannerModal(true)}
+              className="px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-sm flex items-center justify-center gap-2 shadow-md transition-all shrink-0"
+            >
+              <ScanLine size={19} /> สแกนบัตรประชาชน (AI)
+            </button>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -369,18 +381,38 @@ const ManagePopulation = () => {
 
             <div className="lg:col-span-8">
               {!selectedHousehold ? (
-                <div className="bg-white h-full rounded-2xl border border-slate-200 border-dashed flex flex-col items-center justify-center p-10 text-slate-400 min-h-[400px]">
-                  <h2 className="text-xl font-bold text-slate-500">เลือกลิสต์บ้านด้านซ้าย หรือคุยกับผู้ช่วยเสียงเพื่อจัดการข้อมูลได้เลย</h2>
+                <div className="bg-white h-full rounded-2xl border border-slate-200 border-dashed flex flex-col items-center justify-center p-10 text-slate-400 min-h-[400px] gap-4 text-center">
+                  <h2 className="text-xl font-bold text-slate-500">เลือกลิสต์บ้านด้านซ้าย คุยกับผู้ช่วยเสียง หรือสแกนบัตรประชาชนได้เลย</h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowIdScannerModal(true)}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center gap-2 shadow-sm"
+                  >
+                    <ScanLine size={17} /> เริ่มสแกนบัตรประชาชนทันที
+                  </button>
                 </div>
               ) : (
                 <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 h-full flex flex-col min-h-[400px]">
-                  <div className="flex justify-between items-center mb-4 pb-4 border-b border-slate-100">
+                  <div className="flex flex-wrap justify-between items-center gap-2 mb-4 pb-4 border-b border-slate-100">
                     <div>
                       <h2 className="text-xl font-black text-slate-700">บ้านเลขที่ <span className="text-blue-600">{selectedHousehold.house_no}</span></h2>
                     </div>
-                    <button onClick={openAddMemberModal} className="px-5 py-2.5 bg-blue-600 text-white text-sm rounded-xl font-bold hover:bg-blue-700 flex items-center gap-2 shadow-sm transition-all">
-                      <UserPlus size={16}/> เพิ่มสมาชิก
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowIdScannerModal(true)}
+                        className="px-4 py-2.5 bg-emerald-600 text-white text-sm rounded-xl font-bold hover:bg-emerald-700 flex items-center gap-1.5 shadow-sm transition-all"
+                      >
+                        <ScanLine size={16}/> สแกนบัตรเข้าบ้านนี้
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openAddMemberModal}
+                        className="px-4 py-2.5 bg-blue-600 text-white text-sm rounded-xl font-bold hover:bg-blue-700 flex items-center gap-1.5 shadow-sm transition-all"
+                      >
+                        <UserPlus size={16}/> พิมพ์เพิ่มเอง
+                      </button>
+                    </div>
                   </div>
 
                   {isLoadingMembers ? (
@@ -454,14 +486,25 @@ const ManagePopulation = () => {
         </div>
       </div>
 
-      {/* ผู้ช่วยสนทนาด้วยเสียง (ทักทายระบุชื่อผู้ใช้ + ชื่อหมู่บ้าน + คุยบันทึกข้อมูลต่อเนื่อง) */}
+      {/* ผู้ช่วยสนทนาด้วยเสียง */}
       <PopulationVoiceAssistant
         villageId={currentVillageId}
         userName={currentUserName}
         locationContext={locationContext}
         households={households}
         selectedHousehold={selectedHousehold}
-        onDataChanged={handleVoiceDataChanged}
+        onDataChanged={handleExternalDataChanged}
+        onOpenIdScanner={() => setShowIdScannerModal(true)}
+      />
+
+      {/* หน้าต่างสแกนบัตรประชาชนด้วย AI */}
+      <IdCardScannerModal
+        isOpen={showIdScannerModal}
+        onClose={() => setShowIdScannerModal(false)}
+        villageId={currentVillageId}
+        households={households}
+        selectedHousehold={selectedHousehold}
+        onSavedSuccess={handleExternalDataChanged}
       />
 
       <div style={{ flexShrink: 0, position: 'fixed', bottom: 0, width: '100%', zIndex: 40 }}><BottomNavbar /></div>

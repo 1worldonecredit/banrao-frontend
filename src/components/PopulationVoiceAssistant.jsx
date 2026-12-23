@@ -12,15 +12,15 @@ import {
   Loader2,
   RotateCcw,
   StopCircle,
+  ScanLine,
 } from "lucide-react";
 
-const RAW_API_URL = import.meta.env.VITE_API_URL || "https://api.banrao.life";
+const RAW_API_URL = import.meta.env.VITE_API_URL || "[https://api.banrao.life](https://api.banrao.life)";
 const API_URL = String(RAW_API_URL)
   .trim()
   .replace(/^\[.*\]\((.*)\)$/, "$1")
   .replace(/\/+$/, "");
 
-// ตัดข้อความยาวๆ เป็นท่อนละไม่เกิน 150 ตัวอักษร เพื่อให้ /api/public/tts พูดได้ครบไม่ตัดจบ
 function splitTextForTTS(text, maxLen = 150) {
   const clean = String(text || "").replace(/\s+/g, " ").trim();
   if (!clean) return [];
@@ -56,12 +56,12 @@ export default function PopulationVoiceAssistant({
   households = [],
   selectedHousehold,
   onDataChanged,
+  onOpenIdScanner,
 }) {
   const [isOpen, setIsOpen] = useState(true);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [autoListen, setAutoListen] = useState(true);
 
-  // สถานะ: IDLE | SPEAKING | LISTENING | THINKING
   const [status, setStatus] = useState("IDLE");
   const [interimText, setInterimText] = useState("");
   const [manualInput, setManualInput] = useState("");
@@ -88,14 +88,12 @@ export default function PopulationVoiceAssistant({
   useEffect(() => { messagesRef.current = messages; }, [messages]);
   useEffect(() => { draftStateRef.current = draftState; }, [draftState]);
 
-  // โหลดรายชื่อเสียงภาษาไทยในเบราว์เซอร์เตรียมไว้ล่วงหน้า
   useEffect(() => {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.getVoices();
     }
   }, []);
 
-  // ซิงก์บ้านที่ผู้ใช้กดเลือกจากหน้าจอเข้าสู่ความจำผู้ช่วย
   useEffect(() => {
     if (selectedHousehold?.household_id) {
       setDraftState((prev) => ({
@@ -149,11 +147,24 @@ export default function PopulationVoiceAssistant({
     };
   }, [stopSpeaking, stopListening]);
 
-  // ส่งข้อความที่พูดไปให้สมอง AI ฝั่ง Backend
   const sendMessageToAI = useCallback(
     async (spokenText) => {
       const cleanText = String(spokenText || "").trim();
       if (!cleanText) return;
+
+      // สั่งเปิดกล้องสแกนบัตรด้วยเสียงได้ทันที!
+      if (/สแกนบัตร|แสกนบัตร|ถ่ายรูปบัตร|ถ่ายบัตร/i.test(cleanText) && onOpenIdScanner) {
+        stopSpeaking();
+        stopListening();
+        setMessages((prev) => [
+          ...prev,
+          { role: "user", text: cleanText },
+          { role: "assistant", text: "เปิดโหมดสแกนบัตรประชาชนให้แล้วครับ สามารถถ่ายรูปบัตรได้เลยครับ" },
+        ]);
+        speakText("เปิดโหมดสแกนบัตรประชาชนให้แล้วครับ สามารถถ่ายรูปบัตรได้เลยครับ", false);
+        onOpenIdScanner();
+        return;
+      }
 
       setNeedTapToStartAudio(false);
       stopSpeaking();
@@ -189,7 +200,10 @@ export default function PopulationVoiceAssistant({
 
         if (!isMountedRef.current) return;
 
-        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        setMessages((prev) => [
+          ...prev,
+          { role: "assistant", text: reply, debug: data.debug_error || "" },
+        ]);
         if (data.draft_state) setDraftState(data.draft_state);
         setConfirmationCard(
           data.needs_confirmation && data.confirmation_card ? data.confirmation_card : null
@@ -199,25 +213,25 @@ export default function PopulationVoiceAssistant({
           onDataChanged?.(data.focus_household_id || null);
         }
 
-        speakText(reply, true);
+        speakText(reply, Boolean(data.success));
       } catch (err) {
         if (!isMountedRef.current) return;
         let errMsg = "ขออภัยครับ เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ ลองพูดใหม่อีกครั้งนะครับ";
         if (err?.message === "HTTP_404") {
           errMsg =
             "ยังไม่พบเส้น API ผู้ช่วยเสียงบนเซิร์ฟเวอร์ (404) กรุณาเช็กการเชื่อม populationVoiceRoutes ในไฟล์ server.js ของ Backend ครับ";
-        } else if (err?.message === "HTTP_405") {
-          errMsg = "ที่อยู่ API_URL ไม่ถูกต้อง (405) กรุณาตรวจสอบบรรทัด API_URL ครับ";
         }
-        setMessages((prev) => [...prev, { role: "assistant", text: errMsg }]);
+        setMessages((prev) => [
+          ...prev,
+          { role: "assistant", text: errMsg, debug: err?.message || "" },
+        ]);
         speakText(errMsg, false);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [villageId, userName, locationContext, onDataChanged, stopSpeaking, stopListening]
+    [villageId, userName, locationContext, onDataChanged, onOpenIdScanner, stopSpeaking, stopListening]
   );
 
-  // เปิดไมโครโฟนรับเสียงภาษาไทย (Speech-to-Text)
   const startListening = useCallback(() => {
     const SpeechRec =
       typeof window !== "undefined" &&
@@ -288,7 +302,6 @@ export default function PopulationVoiceAssistant({
     }
   }, [stopSpeaking, stopListening, sendMessageToAI]);
 
-  // พูดตอบกลับด้วยเสียงภาษาไทย (/api/public/tts ทีละท่อน + สำรองเสียงไทยในเบราว์เซอร์ทันทีหากมีปัญหา)
   const speakText = useCallback(
     (text, shouldAutoListenAfter = true) => {
       if (!text) return;
@@ -390,7 +403,6 @@ export default function PopulationVoiceAssistant({
     [stopSpeaking, stopListening, startListening]
   );
 
-  // สร้างคำทักทายจากข้อมูลจริงในตารางบ้านและประชากรของหมู่บ้านนี้
   const buildWelcomeGreetingFromRows = useCallback(
     (rows) => {
       const list = Array.isArray(rows) ? rows : [];
@@ -403,12 +415,10 @@ export default function PopulationVoiceAssistant({
 
       const totalHouses = list.length;
 
-      // กรณีที่ 1: ยังไม่พบข้อมูลบ้านในหมู่บ้านนี้ -> แนะนำให้เริ่มเพิ่ม
       if (totalHouses === 0) {
-        return `${intro} ตอนนี้ยังไม่พบข้อมูลบ้านและประชากรในหมู่บ้านนี้ครับ แนะนำให้เริ่มเพิ่มบ้านเลขที่และข้อมูลลูกบ้านได้เลยครับ วันนี้ต้องการเริ่มเพิ่มบ้านเลขที่ไหนก่อนดีครับ?`;
+        return `${intro} ตอนนี้ยังไม่พบข้อมูลบ้านและประชากรในหมู่บ้านนี้ครับ แนะนำให้เริ่มเพิ่มบ้านเลขที่และข้อมูลลูกบ้านได้เลย หรือจะใช้โหมดสแกนบัตรประชาชนก็ได้ครับ วันนี้ต้องการเริ่มจากบ้านเลขที่ไหนดีครับ?`;
       }
 
-      // คำนวณยอดประชากรจริงทั้งหมด และยอดที่ยังบันทึกไม่ครบตามทะเบียนบ้าน
       const totalRecorded = list.reduce(
         (sum, h) => sum + Number(h.current_count || 0),
         0
@@ -427,7 +437,6 @@ export default function PopulationVoiceAssistant({
 
       const totalMissing = incompleteHouses.reduce((sum, h) => sum + h.missing, 0);
 
-      // กรณีที่ 2: พบข้อมูลบ้านแล้ว แต่ยังมีประชากรที่บันทึกขาดอยู่ -> แจ้งยอดที่พบ ยอดที่ขาด และแนะนำให้เพิ่มให้ครบ
       if (totalMissing > 0) {
         let missingDetail = "";
         if (incompleteHouses.length === 1) {
@@ -442,16 +451,14 @@ export default function PopulationVoiceAssistant({
           missingDetail = `ใน ${incompleteHouses.length} บ้านเลขที่ เช่น บ้านเลขที่ ${incompleteHouses[0].house_no}`;
         }
 
-        return `${intro} ตอนนี้พบข้อมูลในหมู่บ้านแล้ว ${totalHouses} บ้านเลขที่ มีประชากรทั้งหมด ${totalRecorded} คน และยังขาดอีก ${totalMissing} คน ${missingDetail} ครับ แนะนำให้เพิ่มข้อมูลประชากรที่ยังขาดให้ครบนะครับ วันนี้ต้องการเริ่มจากบ้านเลขที่ไหนดีครับ?`;
+        return `${intro} ตอนนี้พบข้อมูลในหมู่บ้านแล้ว ${totalHouses} บ้านเลขที่ มีประชากรทั้งหมด ${totalRecorded} คน และยังขาดอีก ${totalMissing} คน ${missingDetail} ครับ แนะนำให้เพิ่มข้อมูลประชากรที่ยังขาดให้ครบนะครับ สามารถพูดสั่งหรือสแกนบัตรประชาชนได้เลยครับ`;
       }
 
-      // กรณีที่ 3: บันทึกครบถ้วนทุกหลังแล้ว -> ไม่ต้องแนะนำให้เพิ่มของเดิม แต่ถามว่ามีลูกบ้านหรือข้อมูลอื่นต้องการเพิ่มหรือไม่
       return `${intro} ตอนนี้พบข้อมูลในหมู่บ้านทั้งหมด ${totalHouses} บ้านเลขที่ และมีประชากรทั้งหมด ${totalRecorded} คน บันทึกครบถ้วนแล้วครับ วันนี้มีลูกบ้านหรือข้อมูลที่ต้องการเพิ่มอื่นๆ หรือไม่ครับ?`;
     },
     [userName, locationContext]
   );
 
-  // ดึงข้อมูลจริงจากตารางบ้านและประชากรในฐานข้อมูลก่อนพูดทักทายทุกครั้ง
   const runFreshGreeting = useCallback(async () => {
     let latestRows = households;
     if (villageId) {
@@ -461,9 +468,7 @@ export default function PopulationVoiceAssistant({
         if (json?.success && Array.isArray(json.data)) {
           latestRows = json.data;
         }
-      } catch {
-        // หากดึงไม่สำเร็จ ใช้ข้อมูลจาก props สำรอง
-      }
+      } catch {}
     }
 
     if (!isMountedRef.current) return;
@@ -473,7 +478,6 @@ export default function PopulationVoiceAssistant({
     speakText(greeting, true);
   }, [villageId, households, buildWelcomeGreetingFromRows, speakText]);
 
-  // ทักทายอัตโนมัติ 1 ครั้งเมื่อข้อมูลชื่อหมู่บ้านและรหัสหมู่บ้านพร้อม
   useEffect(() => {
     if (hasGreetedRef.current) return;
     if (!locationContext?.village_name || !villageId) return;
@@ -556,12 +560,27 @@ export default function PopulationVoiceAssistant({
               </span>
             </div>
             <div className="text-[10px] text-slate-300 truncate">
-              พูดสั่งเพิ่มบ้าน/เพิ่มประชากรได้เลย ไม่ต้องพิมพ์
+              พูดสั่งหรือสแกนบัตรประชาชนได้เลย
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {onOpenIdScanner && (
+            <button
+              type="button"
+              onClick={() => {
+                stopSpeaking();
+                stopListening();
+                setStatus("IDLE");
+                onOpenIdScanner();
+              }}
+              title="สแกนบัตรประชาชน"
+              className="px-2 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-[11px] font-black flex items-center gap-1"
+            >
+              <ScanLine size={13} /> สแกนบัตร
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -598,7 +617,6 @@ export default function PopulationVoiceAssistant({
         </div>
       </div>
 
-      {/* ปุ่มปลดล็อกเสียงกรณีเบราว์เซอร์บล็อก Autoplay ครั้งแรก */}
       {needTapToStartAudio && messages.length > 0 && (
         <button
           type="button"
@@ -627,7 +645,12 @@ export default function PopulationVoiceAssistant({
                   : "bg-white text-slate-800 border border-slate-200 rounded-bl-sm"
               }`}
             >
-              {m.text}
+              <div>{m.text}</div>
+              {m.debug && (
+                <div className="mt-1.5 p-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-mono text-rose-800 break-all">
+                  สาเหตุ: {m.debug}
+                </div>
+              )}
             </div>
           </div>
         ))}
@@ -651,7 +674,7 @@ export default function PopulationVoiceAssistant({
         <div ref={chatEndRef} />
       </div>
 
-      {/* การ์ดยืนยันข้อมูลตัวหนังสือใหญ่ชัดเจน (ก่อนบันทึกจริง) */}
+      {/* การ์ดยืนยันข้อมูล */}
       {confirmationCard && (
         <div className="mx-3 my-2 p-3.5 rounded-2xl bg-emerald-50 border-2 border-emerald-400 shadow-sm space-y-2">
           <div className="font-black text-xs text-emerald-900 flex items-center gap-1.5">
@@ -694,7 +717,7 @@ export default function PopulationVoiceAssistant({
         </div>
       )}
 
-      {/* แผงปุ่มไมค์ใหญ่ตรงกลาง + สวิตช์คุยต่อเนื่อง */}
+      {/* แผงปุ่มไมค์ */}
       <div className="p-3 bg-white border-t border-slate-200 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 cursor-pointer select-none">
@@ -714,47 +737,45 @@ export default function PopulationVoiceAssistant({
           )}
         </div>
 
-        <div className="flex items-center justify-center gap-3">
-          <button
-            type="button"
-            disabled={status === "THINKING"}
-            onClick={handleMicButtonClick}
-            className={`relative flex items-center justify-center gap-2 px-6 py-3 rounded-full font-black text-sm text-white shadow-lg transition-all w-full ${
-              status === "LISTENING"
-                ? "bg-rose-600 hover:bg-rose-700 ring-4 ring-rose-200"
-                : status === "SPEAKING"
-                ? "bg-emerald-600 hover:bg-emerald-700"
-                : status === "THINKING"
-                ? "bg-amber-500 cursor-wait"
-                : "bg-blue-600 hover:bg-blue-700"
-            }`}
-          >
-            {status === "LISTENING" ? (
-              <>
-                <MicOff size={18} className="animate-pulse" /> กำลังฟังเสียงคุณ... (แตะเพื่อหยุด)
-              </>
-            ) : status === "SPEAKING" ? (
-              <>
-                <StopCircle size={18} /> กำลังพูดอยู่ (แตะเพื่อพูดแทรก)
-              </>
-            ) : status === "THINKING" ? (
-              <>
-                <Loader2 size={18} className="animate-spin" /> กำลังคิดและบันทึกข้อมูล...
-              </>
-            ) : (
-              <>
-                <Mic size={18} /> แตะเพื่อพูดคุยกับผู้ช่วย
-              </>
-            )}
-          </button>
-        </div>
+        <button
+          type="button"
+          disabled={status === "THINKING"}
+          onClick={handleMicButtonClick}
+          className={`relative flex items-center justify-center gap-2 px-6 py-3 rounded-full font-black text-sm text-white shadow-lg transition-all w-full ${
+            status === "LISTENING"
+              ? "bg-rose-600 hover:bg-rose-700 ring-4 ring-rose-200"
+              : status === "SPEAKING"
+              ? "bg-emerald-600 hover:bg-emerald-700"
+              : status === "THINKING"
+              ? "bg-amber-500 cursor-wait"
+              : "bg-blue-600 hover:bg-blue-700"
+          }`}
+        >
+          {status === "LISTENING" ? (
+            <>
+              <MicOff size={18} className="animate-pulse" /> กำลังฟังเสียงคุณ... (แตะเพื่อหยุด)
+            </>
+          ) : status === "SPEAKING" ? (
+            <>
+              <StopCircle size={18} /> กำลังพูดอยู่ (แตะเพื่อพูดแทรก)
+            </>
+          ) : status === "THINKING" ? (
+            <>
+              <Loader2 size={18} className="animate-spin" /> กำลังคิดและบันทึกข้อมูล...
+            </>
+          ) : (
+            <>
+              <Mic size={18} /> แตะเพื่อพูดคุยกับผู้ช่วย
+            </>
+          )}
+        </button>
 
         <form onSubmit={handleManualSubmit} className="flex items-center gap-1.5">
           <input
             type="text"
             value={manualInput}
             onChange={(e) => setManualInput(e.target.value)}
-            placeholder="หรือพิมพ์ตอบตรงนี้ได้ เช่น เพิ่มบ้านเลขที่ 25/3 มี 3 คน..."
+            placeholder="หรือพิมพ์ตอบตรงนี้ได้ เช่น เพิ่มบ้านเลขที่ 4 มี 4 คน..."
             className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-slate-800"
           />
           <button
