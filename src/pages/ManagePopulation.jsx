@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { Home, Users, UserPlus, Plus, MapPin, Save, Loader2, X, Edit, Trash2, CheckSquare, Square, Globe } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Home, Users, UserPlus, Plus, MapPin, Save, Loader2, X, Edit, CheckSquare, Square, Globe } from 'lucide-react';
 import TopNavbar from '../components/TopNavbar'; 
 import BottomNavbar from '../components/BottomNavbar'; 
+import PopulationVoiceAssistant from '../components/PopulationVoiceAssistant';
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
+const API_URL = import.meta.env.VITE_API_URL || '[https://api.banrao.life](https://api.banrao.life)';
 
 const thaiMonths = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const currentThaiYear = new Date().getFullYear() + 543;
@@ -21,7 +22,6 @@ const formatCitizenId = (value) => {
 };
 
 const ManagePopulation = () => {
-
   const [households, setHouseholds] = useState([]);
   const [householdMembers, setHouseholdMembers] = useState([]);
   const [selectedHousehold, setSelectedHousehold] = useState(null);
@@ -30,7 +30,6 @@ const ManagePopulation = () => {
   const [showMemberModal, setShowMemberModal] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
   
-  // State สำหรับแก้ไขบ้าน
   const [editingHouseId, setEditingHouseId] = useState(null);
 
   const [isLoadingHouses, setIsLoadingHouses] = useState(false);
@@ -47,19 +46,24 @@ const ManagePopulation = () => {
     status: 'ACTIVE', resident_type: 'REGISTERED', household_status: 'ผู้อาศัย', note: ''
   });
 
-  const currentUser = JSON.parse(localStorage.getItem('userData')) || {};
+  const currentUser = JSON.parse(localStorage.getItem('userData') || '{}');
   const currentVillageId = currentUser.village_id || currentUser.scope_village_id;
+  const currentUserName =
+    currentUser.first_name ||
+    currentUser.full_name ||
+    currentUser.nickname ||
+    'ผู้ใช้งาน';
 
-  const fetchLocationContext = async () => {
+  const fetchLocationContext = useCallback(async () => {
     if (!currentVillageId) return;
     try {
       const res = await fetch(`${API_URL}/api/location-context/${currentVillageId}`);
       const result = await res.json();
       if (result.success) setLocationContext(result.data);
     } catch (error) { console.error("Error location:", error); }
-  };
+  }, [currentVillageId]);
 
-  const fetchHouseholds = async () => {
+  const fetchHouseholds = useCallback(async (focusHouseId = null) => {
     if (!currentVillageId) return;
     setIsLoadingHouses(true);
     try {
@@ -67,16 +71,21 @@ const ManagePopulation = () => {
       const result = await res.json();
       if (result.success) {
         setHouseholds(result.data);
-        if (selectedHousehold) {
-          const updatedHouse = result.data.find(h => h.household_id === selectedHousehold.household_id);
-          if (updatedHouse) setSelectedHousehold(updatedHouse);
+        if (focusHouseId) {
+          const target = result.data.find(h => String(h.household_id) === String(focusHouseId));
+          if (target) setSelectedHousehold(target);
+        } else {
+          setSelectedHousehold(prev => {
+            if (!prev) return prev;
+            return result.data.find(h => h.household_id === prev.household_id) || prev;
+          });
         }
       }
     } catch (error) { console.error("Error houses:", error); } 
     finally { setIsLoadingHouses(false); }
-  };
+  }, [currentVillageId]);
 
-  const fetchMembers = async (householdId) => {
+  const fetchMembers = useCallback(async (householdId) => {
     if (!householdId) return;
     setIsLoadingMembers(true);
     try {
@@ -85,19 +94,27 @@ const ManagePopulation = () => {
       if (result.success) setHouseholdMembers(result.data);
     } catch (error) { console.error("Error members:", error); } 
     finally { setIsLoadingMembers(false); }
-  };
+  }, []);
 
   useEffect(() => {
     fetchLocationContext(); 
     fetchHouseholds();      
-  }, [currentVillageId]);
+  }, [fetchLocationContext, fetchHouseholds]);
 
   useEffect(() => {
     if (selectedHousehold) fetchMembers(selectedHousehold.household_id);
     else setHouseholdMembers([]);
-  }, [selectedHousehold]);
+  }, [selectedHousehold, fetchMembers]);
 
-  // ฟังก์ชัน เพิ่ม/แก้ไข บ้าน
+  // เมื่อผู้ช่วยเสียงบันทึกข้อมูลสำเร็จ ให้รีเฟรชรายการบ้านและสมาชิกอัตโนมัติ
+  const handleVoiceDataChanged = useCallback(async (focusHouseholdId) => {
+    await fetchHouseholds(focusHouseholdId);
+    const targetId = focusHouseholdId || selectedHousehold?.household_id;
+    if (targetId) {
+      await fetchMembers(targetId);
+    }
+  }, [fetchHouseholds, fetchMembers, selectedHousehold]);
+
   const handleAddHousehold = async (e) => {
     e.preventDefault();
     const finalHouseNo = isNoHouseNumber ? `ไม่มีเลขที่ (${newHouseholdForm.owner_name})` : newHouseholdForm.house_no;
@@ -125,7 +142,6 @@ const ManagePopulation = () => {
     finally { setIsSaving(false); }
   };
 
-  // เปิดโหมดแก้ไขบ้าน
   const handleEditHouseClick = (house) => {
     setEditingHouseId(house.household_id);
     const isNoNum = house.house_no.startsWith('ไม่มีเลขที่');
@@ -147,14 +163,12 @@ const ManagePopulation = () => {
     });
   };
 
-  // ยกเลิกแก้ไขบ้าน
   const cancelEditHouse = () => {
     setEditingHouseId(null);
     setNewHouseholdForm({ house_no: '', expected_member_count: '', owner_name: '' });
     setIsNoHouseNumber(false);
   };
 
-  // สมาชิก
   const openAddMemberModal = () => {
     setEditingMember(null);
     setMemberForm({ 
@@ -258,7 +272,7 @@ const ManagePopulation = () => {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', backgroundColor: '#f8fafc' }}>
       <div style={{ flexShrink: 0, zIndex: 40, position: 'sticky', top: 0, width: '100%' }}><TopNavbar /></div>
 
-      <div style={{ flex: '1 1 auto', overflowY: 'auto', padding: '90px 16px 80px 16px', width: '100%' }}>
+      <div style={{ flex: '1 1 auto', overflowY: 'auto', padding: '90px 16px 120px 16px', width: '100%' }}>
         <div className="max-w-7xl mx-auto">
           
           <div className="flex items-center gap-4 mb-6 bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
@@ -323,29 +337,32 @@ const ManagePopulation = () => {
               <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex-1 flex flex-col">
                 <h3 className="text-md font-bold text-slate-700 mb-4 flex items-center gap-2 pb-3 border-b border-slate-100"><MapPin size={18} className="text-slate-400" /> รายการบ้าน ({households.length})</h3>
                 <div className="flex flex-col gap-2.5 overflow-y-auto flex-1 custom-scrollbar max-h-[350px]">
-                  {households.map(h => {
-                    const cCount = Number(h.current_count || 0);
-                    const eCount = Number(h.expected_member_count || 0);
-                    const isSelect = selectedHousehold?.household_id === h.household_id;
-                    return (
-                      <div key={h.household_id} className={`relative w-full p-4 rounded-xl border text-left transition-all flex flex-col justify-between ${isSelect ? 'border-blue-500 bg-blue-50/50 shadow-sm' : 'border-slate-100 hover:border-blue-200 hover:bg-slate-50'}`}>
-                        {/* ไอคอนดินสอแก้ไขบ้าน (แสดงเฉพาะตอนไม่ได้ Edit อยู่) */}
-                        {!editingHouseId && (
-                          <button onClick={(e) => { e.stopPropagation(); handleEditHouseClick(h); }} className="absolute top-3 right-3 p-1.5 text-slate-400 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition-colors">
-                            <Edit size={14} />
-                          </button>
-                        )}
-                        
-                        <div className="cursor-pointer" onClick={() => setSelectedHousehold(h)}>
-                          <div className="font-bold text-slate-700 text-[15px] pr-6">บ้านเลขที่ {h.house_no}</div>
-                          <div className="text-[11px] font-semibold text-slate-500 mt-1.5 flex justify-between">
-                            <span>ประชากรที่บันทึกแล้ว:</span>
-                            <span className={cCount >= eCount ? 'text-emerald-600' : 'text-amber-600'}>{cCount} / {eCount}</span>
+                  {isLoadingHouses && households.length === 0 ? (
+                    <div className="text-center py-6 text-xs text-slate-400">กำลังโหลดรายการบ้าน...</div>
+                  ) : (
+                    households.map(h => {
+                      const cCount = Number(h.current_count || 0);
+                      const eCount = Number(h.expected_member_count || 0);
+                      const isSelect = selectedHousehold?.household_id === h.household_id;
+                      return (
+                        <div key={h.household_id} className={`relative w-full p-4 rounded-xl border text-left transition-all flex flex-col justify-between ${isSelect ? 'border-blue-500 bg-blue-50/50 shadow-sm' : 'border-slate-100 hover:border-blue-200 hover:bg-slate-50'}`}>
+                          {!editingHouseId && (
+                            <button onClick={(e) => { e.stopPropagation(); handleEditHouseClick(h); }} className="absolute top-3 right-3 p-1.5 text-slate-400 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition-colors">
+                              <Edit size={14} />
+                            </button>
+                          )}
+                          
+                          <div className="cursor-pointer" onClick={() => setSelectedHousehold(h)}>
+                            <div className="font-bold text-slate-700 text-[15px] pr-6">บ้านเลขที่ {h.house_no}</div>
+                            <div className="text-[11px] font-semibold text-slate-500 mt-1.5 flex justify-between">
+                              <span>ประชากรที่บันทึกแล้ว:</span>
+                              <span className={cCount >= eCount ? 'text-emerald-600' : 'text-amber-600'}>{cCount} / {eCount}</span>
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })
+                  )}
                 </div>
               </div>
             </div>
@@ -353,7 +370,7 @@ const ManagePopulation = () => {
             <div className="lg:col-span-8">
               {!selectedHousehold ? (
                 <div className="bg-white h-full rounded-2xl border border-slate-200 border-dashed flex flex-col items-center justify-center p-10 text-slate-400 min-h-[400px]">
-                  <h2 className="text-xl font-bold text-slate-500">เลือกลิสต์บ้านด้านซ้ายเพื่อจัดการสมาชิก</h2>
+                  <h2 className="text-xl font-bold text-slate-500">เลือกลิสต์บ้านด้านซ้าย หรือคุยกับผู้ช่วยเสียงเพื่อจัดการข้อมูลได้เลย</h2>
                 </div>
               ) : (
                 <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 h-full flex flex-col min-h-[400px]">
@@ -366,7 +383,11 @@ const ManagePopulation = () => {
                     </button>
                   </div>
 
-                  {householdMembers.length === 0 ? (
+                  {isLoadingMembers ? (
+                    <div className="flex-1 flex items-center justify-center text-slate-400 py-10 text-sm">
+                      <Loader2 size={20} className="animate-spin mr-2" /> กำลังโหลดรายชื่อสมาชิก...
+                    </div>
+                  ) : householdMembers.length === 0 ? (
                     <div className="flex-1 flex items-center justify-center flex-col text-slate-400 py-10">
                       <Users size={40} className="mb-3 opacity-20" />
                       <p className="font-medium text-sm">ยังไม่มีสมาชิกในบ้านนี้</p>
@@ -432,6 +453,17 @@ const ManagePopulation = () => {
           </div>
         </div>
       </div>
+
+      {/* ผู้ช่วยสนทนาด้วยเสียง (ทักทายระบุชื่อผู้ใช้ + ชื่อหมู่บ้าน + คุยบันทึกข้อมูลต่อเนื่อง) */}
+      <PopulationVoiceAssistant
+        villageId={currentVillageId}
+        userName={currentUserName}
+        locationContext={locationContext}
+        households={households}
+        selectedHousehold={selectedHousehold}
+        onDataChanged={handleVoiceDataChanged}
+      />
+
       <div style={{ flexShrink: 0, position: 'fixed', bottom: 0, width: '100%', zIndex: 40 }}><BottomNavbar /></div>
 
       {showMemberModal && (
