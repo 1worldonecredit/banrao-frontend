@@ -377,11 +377,9 @@ export default function PopulationVoiceAssistant({
           if (speakSessionRef.current !== mySession) return;
           audioRef.current = null;
           if (err && err.name === "NotAllowedError") {
-            // เบราว์เซอร์บล็อก Autoplay ก่อนผู้ใช้แตะหน้าจอครั้งแรก
             setNeedTapToStartAudio(true);
             setStatus("IDLE");
           } else {
-            // หากไฟล์เสียงจากเซิร์ฟเวอร์เล่นไม่ได้ ให้ใช้เสียงภาษาไทยในเครื่องพูดแทนทันที
             speakWithBrowser(remainingText);
           }
         });
@@ -392,42 +390,97 @@ export default function PopulationVoiceAssistant({
     [stopSpeaking, stopListening, startListening]
   );
 
-  // สร้างคำทักทายต้อนรับระบุชื่อผู้ใช้ + ชื่อหมู่บ้าน + สถานะงานค้างจริง
-  const buildWelcomeGreeting = useCallback(() => {
-    const loc = locationContext || {};
-    const villageText = loc.village_name
-      ? `หมู่ที่ ${loc.village_no || "-"} บ้าน${loc.village_name}`
-      : "หมู่บ้านของคุณ";
+  // สร้างคำทักทายจากข้อมูลจริงในตารางบ้านและประชากรของหมู่บ้านนี้
+  const buildWelcomeGreetingFromRows = useCallback(
+    (rows) => {
+      const list = Array.isArray(rows) ? rows : [];
+      const loc = locationContext || {};
+      const villageText = loc.village_name
+        ? `หมู่ที่ ${loc.village_no || "-"} บ้าน${loc.village_name}`
+        : "หมู่บ้านของคุณ";
 
-    const incompleteHouses = (households || []).filter(
-      (h) => Number(h.current_count || 0) < Number(h.expected_member_count || 0)
-    );
+      const intro = `สวัสดีครับคุณ${userName} หน้านี้เป็นหน้าสำหรับจัดการข้อมูลทะเบียนประชากรและที่อยู่อาศัยของทุกคนใน${villageText} เพื่อใช้เป็นข้อมูลหลักของระบบครับ`;
 
-    let statusHint = "";
-    if (households.length === 0) {
-      statusHint = "ตอนนี้ยังไม่มีข้อมูลบ้านในระบบครับ ";
-    } else if (incompleteHouses.length > 0) {
-      const firstInc = incompleteHouses[0];
-      const missing =
-        Number(firstInc.expected_member_count || 0) - Number(firstInc.current_count || 0);
-      statusHint = `ตอนนี้มีข้อมูลบ้านแล้ว ${households.length} หลัง และบ้านเลขที่ ${firstInc.house_no} ยังบันทึกสมาชิกไม่ครบอีก ${missing} คนครับ `;
-    } else {
-      statusHint = `ตอนนี้มีข้อมูลบ้านบันทึกไว้แล้ว ${households.length} หลังครับ `;
+      const totalHouses = list.length;
+
+      // กรณีที่ 1: ยังไม่พบข้อมูลบ้านในหมู่บ้านนี้ -> แนะนำให้เริ่มเพิ่ม
+      if (totalHouses === 0) {
+        return `${intro} ตอนนี้ยังไม่พบข้อมูลบ้านและประชากรในหมู่บ้านนี้ครับ แนะนำให้เริ่มเพิ่มบ้านเลขที่และข้อมูลลูกบ้านได้เลยครับ วันนี้ต้องการเริ่มเพิ่มบ้านเลขที่ไหนก่อนดีครับ?`;
+      }
+
+      // คำนวณยอดประชากรจริงทั้งหมด และยอดที่ยังบันทึกไม่ครบตามทะเบียนบ้าน
+      const totalRecorded = list.reduce(
+        (sum, h) => sum + Number(h.current_count || 0),
+        0
+      );
+
+      const incompleteHouses = list
+        .map((h) => {
+          const cur = Number(h.current_count || 0);
+          const exp = Number(h.expected_member_count || 0);
+          return {
+            house_no: h.house_no,
+            missing: Math.max(0, exp - cur),
+          };
+        })
+        .filter((h) => h.missing > 0);
+
+      const totalMissing = incompleteHouses.reduce((sum, h) => sum + h.missing, 0);
+
+      // กรณีที่ 2: พบข้อมูลบ้านแล้ว แต่ยังมีประชากรที่บันทึกขาดอยู่ -> แจ้งยอดที่พบ ยอดที่ขาด และแนะนำให้เพิ่มให้ครบ
+      if (totalMissing > 0) {
+        let missingDetail = "";
+        if (incompleteHouses.length === 1) {
+          missingDetail = `ที่บ้านเลขที่ ${incompleteHouses[0].house_no}`;
+        } else if (incompleteHouses.length <= 3) {
+          missingDetail =
+            "ได้แก่ " +
+            incompleteHouses
+              .map((h) => `บ้านเลขที่ ${h.house_no} ขาด ${h.missing} คน`)
+              .join(" และ ");
+        } else {
+          missingDetail = `ใน ${incompleteHouses.length} บ้านเลขที่ เช่น บ้านเลขที่ ${incompleteHouses[0].house_no}`;
+        }
+
+        return `${intro} ตอนนี้พบข้อมูลในหมู่บ้านแล้ว ${totalHouses} บ้านเลขที่ มีประชากรทั้งหมด ${totalRecorded} คน และยังขาดอีก ${totalMissing} คน ${missingDetail} ครับ แนะนำให้เพิ่มข้อมูลประชากรที่ยังขาดให้ครบนะครับ วันนี้ต้องการเริ่มจากบ้านเลขที่ไหนดีครับ?`;
+      }
+
+      // กรณีที่ 3: บันทึกครบถ้วนทุกหลังแล้ว -> ไม่ต้องแนะนำให้เพิ่มของเดิม แต่ถามว่ามีลูกบ้านหรือข้อมูลอื่นต้องการเพิ่มหรือไม่
+      return `${intro} ตอนนี้พบข้อมูลในหมู่บ้านทั้งหมด ${totalHouses} บ้านเลขที่ และมีประชากรทั้งหมด ${totalRecorded} คน บันทึกครบถ้วนแล้วครับ วันนี้มีลูกบ้านหรือข้อมูลที่ต้องการเพิ่มอื่นๆ หรือไม่ครับ?`;
+    },
+    [userName, locationContext]
+  );
+
+  // ดึงข้อมูลจริงจากตารางบ้านและประชากรในฐานข้อมูลก่อนพูดทักทายทุกครั้ง
+  const runFreshGreeting = useCallback(async () => {
+    let latestRows = households;
+    if (villageId) {
+      try {
+        const res = await fetch(`${API_URL}/api/households/${villageId}`);
+        const json = await res.json();
+        if (json?.success && Array.isArray(json.data)) {
+          latestRows = json.data;
+        }
+      } catch {
+        // หากดึงไม่สำเร็จ ใช้ข้อมูลจาก props สำรอง
+      }
     }
 
-    return `สวัสดีครับคุณ${userName} หน้านี้เป็นหน้าสำหรับจัดการข้อมูลทะเบียนประชากรและที่อยู่อาศัยของทุกคนใน${villageText} เพื่อใช้เป็นข้อมูลหลักของระบบครับ ${statusHint}วันนี้คุณ${userName}ต้องการเพิ่มบ้านใหม่ เพิ่มสมาชิก หรือแก้ไขข้อมูลอะไรดีครับ?`;
-  }, [userName, locationContext, households]);
+    if (!isMountedRef.current) return;
+    const greeting = buildWelcomeGreetingFromRows(latestRows);
+    setMessages([{ role: "assistant", text: greeting }]);
+    setNeedTapToStartAudio(false);
+    speakText(greeting, true);
+  }, [villageId, households, buildWelcomeGreetingFromRows, speakText]);
 
-  // ทักทายอัตโนมัติทันทีที่ข้อมูลหมู่บ้านโหลดเสร็จ
+  // ทักทายอัตโนมัติ 1 ครั้งเมื่อข้อมูลชื่อหมู่บ้านและรหัสหมู่บ้านพร้อม
   useEffect(() => {
     if (hasGreetedRef.current) return;
-    if (!locationContext?.village_name) return;
+    if (!locationContext?.village_name || !villageId) return;
 
     hasGreetedRef.current = true;
-    const greeting = buildWelcomeGreeting();
-    setMessages([{ role: "assistant", text: greeting }]);
-    speakText(greeting, true);
-  }, [locationContext, buildWelcomeGreeting, speakText]);
+    runFreshGreeting();
+  }, [locationContext, villageId, runFreshGreeting]);
 
   const handleManualSubmit = (e) => {
     e.preventDefault();
@@ -442,10 +495,7 @@ export default function PopulationVoiceAssistant({
     stopListening();
     setDraftState({});
     setConfirmationCard(null);
-    const greeting = buildWelcomeGreeting();
-    setMessages([{ role: "assistant", text: greeting }]);
-    setNeedTapToStartAudio(false);
-    speakText(greeting, true);
+    runFreshGreeting();
   };
 
   const handleMicButtonClick = () => {
@@ -527,7 +577,7 @@ export default function PopulationVoiceAssistant({
           <button
             type="button"
             onClick={handleResetConversation}
-            title="เริ่มคุยใหม่ / ฟังคำทักทายอีกครั้ง"
+            title="เริ่มคุยใหม่ / ตรวจสอบยอดล่าสุดอีกครั้ง"
             className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"
           >
             <RotateCcw size={15} />
