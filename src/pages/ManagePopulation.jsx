@@ -4,7 +4,7 @@ import TopNavbar from '../components/TopNavbar';
 import BottomNavbar from '../components/BottomNavbar'; 
 import PopulationVoiceAssistant from '../components/PopulationVoiceAssistant';
 
-const API_URL = import.meta.env.VITE_API_URL || '[https://api.banrao.life](https://api.banrao.life)';
+const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 
 const thaiMonths = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const currentThaiYear = new Date().getFullYear() + 543;
