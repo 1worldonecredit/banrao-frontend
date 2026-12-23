@@ -12,10 +12,42 @@ import {
   Loader2,
   RotateCcw,
   StopCircle,
-  MessageCircle,
 } from "lucide-react";
 
-const API_URL = import.meta.env.VITE_API_URL || "[https://api.banrao.life](https://api.banrao.life)";
+const RAW_API_URL = import.meta.env.VITE_API_URL || "https://api.banrao.life";
+const API_URL = String(RAW_API_URL)
+  .trim()
+  .replace(/^\[.*\]\((.*)\)$/, "$1")
+  .replace(/\/+$/, "");
+
+// ตัดข้อความยาวๆ เป็นท่อนละไม่เกิน 150 ตัวอักษร เพื่อให้ /api/public/tts พูดได้ครบไม่ตัดจบ
+function splitTextForTTS(text, maxLen = 150) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+
+  const words = clean.split(" ");
+  const chunks = [];
+  let current = "";
+
+  for (const w of words) {
+    if ((current + " " + w).trim().length <= maxLen) {
+      current = (current + " " + w).trim();
+    } else {
+      if (current) chunks.push(current);
+      if (w.length > maxLen) {
+        for (let i = 0; i < w.length; i += maxLen) {
+          chunks.push(w.slice(i, i + maxLen));
+        }
+        current = "";
+      } else {
+        current = w;
+      }
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
 
 export default function PopulationVoiceAssistant({
   villageId,
@@ -39,6 +71,8 @@ export default function PopulationVoiceAssistant({
   const [needTapToStartAudio, setNeedTapToStartAudio] = useState(false);
 
   const audioRef = useRef(null);
+  const utterRef = useRef(null);
+  const speakSessionRef = useRef(0);
   const recognitionRef = useRef(null);
   const chatEndRef = useRef(null);
   const hasGreetedRef = useRef(false);
@@ -53,6 +87,13 @@ export default function PopulationVoiceAssistant({
   useEffect(() => { autoListenRef.current = autoListen; }, [autoListen]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
   useEffect(() => { draftStateRef.current = draftState; }, [draftState]);
+
+  // โหลดรายชื่อเสียงภาษาไทยในเบราว์เซอร์เตรียมไว้ล่วงหน้า
+  useEffect(() => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+    }
+  }, []);
 
   // ซิงก์บ้านที่ผู้ใช้กดเลือกจากหน้าจอเข้าสู่ความจำผู้ช่วย
   useEffect(() => {
@@ -71,6 +112,7 @@ export default function PopulationVoiceAssistant({
   }, [messages, confirmationCard, interimText]);
 
   const stopSpeaking = useCallback(() => {
+    speakSessionRef.current += 1;
     if (audioRef.current) {
       try {
         audioRef.current.pause();
@@ -84,6 +126,7 @@ export default function PopulationVoiceAssistant({
         window.speechSynthesis.cancel();
       } catch {}
     }
+    utterRef.current = null;
   }, []);
 
   const stopListening = useCallback(() => {
@@ -112,6 +155,7 @@ export default function PopulationVoiceAssistant({
       const cleanText = String(spokenText || "").trim();
       if (!cleanText) return;
 
+      setNeedTapToStartAudio(false);
       stopSpeaking();
       stopListening();
       setStatus("THINKING");
@@ -133,6 +177,11 @@ export default function PopulationVoiceAssistant({
           }),
         });
 
+        const contentType = res.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+          throw new Error(`HTTP_${res.status}`);
+        }
+
         const data = await res.json();
         const reply =
           data.reply_speech ||
@@ -151,9 +200,15 @@ export default function PopulationVoiceAssistant({
         }
 
         speakText(reply, true);
-      } catch {
+      } catch (err) {
         if (!isMountedRef.current) return;
-        const errMsg = "ขออภัยครับ เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ ลองพูดใหม่อีกครั้งนะครับ";
+        let errMsg = "ขออภัยครับ เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ ลองพูดใหม่อีกครั้งนะครับ";
+        if (err?.message === "HTTP_404") {
+          errMsg =
+            "ยังไม่พบเส้น API ผู้ช่วยเสียงบนเซิร์ฟเวอร์ (404) กรุณาเช็กการเชื่อม populationVoiceRoutes ในไฟล์ server.js ของ Backend ครับ";
+        } else if (err?.message === "HTTP_405") {
+          errMsg = "ที่อยู่ API_URL ไม่ถูกต้อง (405) กรุณาตรวจสอบบรรทัด API_URL ครับ";
+        }
         setMessages((prev) => [...prev, { role: "assistant", text: errMsg }]);
         speakText(errMsg, false);
       }
@@ -233,19 +288,23 @@ export default function PopulationVoiceAssistant({
     }
   }, [stopSpeaking, stopListening, sendMessageToAI]);
 
-  // พูดตอบกลับด้วยเสียงระบบเดิม (/api/public/tts) + สำรองด้วยเสียงเบราว์เซอร์
+  // พูดตอบกลับด้วยเสียงภาษาไทย (/api/public/tts ทีละท่อน + สำรองเสียงไทยในเบราว์เซอร์ทันทีหากมีปัญหา)
   const speakText = useCallback(
     (text, shouldAutoListenAfter = true) => {
       if (!text) return;
       stopSpeaking();
       stopListening();
 
+      const mySession = speakSessionRef.current;
+
       const afterFinish = () => {
-        if (!isMountedRef.current) return;
+        if (!isMountedRef.current || speakSessionRef.current !== mySession) return;
         setStatus("IDLE");
         if (shouldAutoListenAfter && autoListenRef.current) {
           setTimeout(() => {
-            if (isMountedRef.current) startListening();
+            if (isMountedRef.current && speakSessionRef.current === mySession) {
+              startListening();
+            }
           }, 350);
         }
       };
@@ -257,34 +316,78 @@ export default function PopulationVoiceAssistant({
 
       setStatus("SPEAKING");
 
-      const speakWithBrowser = () => {
+      const speakWithBrowser = (fallbackText) => {
+        if (!isMountedRef.current || speakSessionRef.current !== mySession) return;
         if (typeof window === "undefined" || !("speechSynthesis" in window)) {
           afterFinish();
           return;
         }
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = "th-TH";
-        utter.rate = 1.05;
-        utter.onend = afterFinish;
-        utter.onerror = afterFinish;
-        window.speechSynthesis.speak(utter);
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(fallbackText);
+          utter.lang = "th-TH";
+          utter.rate = 1.02;
+          const voices = window.speechSynthesis.getVoices() || [];
+          const thaiVoice = voices.find(
+            (v) => v.lang && v.lang.toLowerCase().includes("th")
+          );
+          if (thaiVoice) utter.voice = thaiVoice;
+          utter.onend = afterFinish;
+          utter.onerror = afterFinish;
+          utterRef.current = utter;
+          window.speechSynthesis.speak(utter);
+        } catch {
+          afterFinish();
+        }
       };
 
-      const audio = new Audio(`${API_URL}/api/public/tts?text=${encodeURIComponent(text)}`);
-      audio.playbackRate = 1.08;
-      audioRef.current = audio;
+      const chunks = splitTextForTTS(text, 150);
+      if (chunks.length === 0) {
+        afterFinish();
+        return;
+      }
 
-      audio.onended = afterFinish;
-      audio.onerror = () => {
-        audioRef.current = null;
-        speakWithBrowser();
+      const playChunk = (index) => {
+        if (!isMountedRef.current || speakSessionRef.current !== mySession) return;
+        if (index >= chunks.length) {
+          afterFinish();
+          return;
+        }
+
+        const chunkText = chunks[index];
+        const remainingText = chunks.slice(index).join(" ");
+        const audio = new Audio(
+          `${API_URL}/api/public/tts?text=${encodeURIComponent(chunkText)}`
+        );
+        audio.playbackRate = 1.08;
+        audioRef.current = audio;
+
+        audio.onended = () => {
+          if (speakSessionRef.current !== mySession) return;
+          playChunk(index + 1);
+        };
+
+        audio.onerror = () => {
+          if (speakSessionRef.current !== mySession) return;
+          audioRef.current = null;
+          speakWithBrowser(remainingText);
+        };
+
+        audio.play().catch((err) => {
+          if (speakSessionRef.current !== mySession) return;
+          audioRef.current = null;
+          if (err && err.name === "NotAllowedError") {
+            // เบราว์เซอร์บล็อก Autoplay ก่อนผู้ใช้แตะหน้าจอครั้งแรก
+            setNeedTapToStartAudio(true);
+            setStatus("IDLE");
+          } else {
+            // หากไฟล์เสียงจากเซิร์ฟเวอร์เล่นไม่ได้ ให้ใช้เสียงภาษาไทยในเครื่องพูดแทนทันที
+            speakWithBrowser(remainingText);
+          }
+        });
       };
 
-      audio.play().catch(() => {
-        // กรณีเบราว์เซอร์บล็อกเสียงอัตโนมัติก่อนผู้ใช้แตะจอครั้งแรก
-        setNeedTapToStartAudio(true);
-        setStatus("IDLE");
-      });
+      playChunk(0);
     },
     [stopSpeaking, stopListening, startListening]
   );
@@ -315,7 +418,7 @@ export default function PopulationVoiceAssistant({
     return `สวัสดีครับคุณ${userName} หน้านี้เป็นหน้าสำหรับจัดการข้อมูลทะเบียนประชากรและที่อยู่อาศัยของทุกคนใน${villageText} เพื่อใช้เป็นข้อมูลหลักของระบบครับ ${statusHint}วันนี้คุณ${userName}ต้องการเพิ่มบ้านใหม่ เพิ่มสมาชิก หรือแก้ไขข้อมูลอะไรดีครับ?`;
   }, [userName, locationContext, households]);
 
-  // ทักทายอัตโนมัติทันทีที่ข้อมูลหมู่บ้านและบ้านโหลดเสร็จ
+  // ทักทายอัตโนมัติทันทีที่ข้อมูลหมู่บ้านโหลดเสร็จ
   useEffect(() => {
     if (hasGreetedRef.current) return;
     if (!locationContext?.village_name) return;
@@ -351,7 +454,6 @@ export default function PopulationVoiceAssistant({
       stopListening();
       setStatus("IDLE");
     } else if (status === "SPEAKING") {
-      // แตะไมค์เพื่อพูดแทรกได้ทันที
       stopSpeaking();
       startListening();
     } else if (status === "IDLE") {
@@ -359,7 +461,6 @@ export default function PopulationVoiceAssistant({
     }
   };
 
-  // ปุ่มลอยตอนย่อหน้าต่าง
   if (!isOpen) {
     return (
       <button
@@ -426,7 +527,7 @@ export default function PopulationVoiceAssistant({
           <button
             type="button"
             onClick={handleResetConversation}
-            title="เริ่มคุยใหม่"
+            title="เริ่มคุยใหม่ / ฟังคำทักทายอีกครั้ง"
             className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"
           >
             <RotateCcw size={15} />
@@ -481,7 +582,6 @@ export default function PopulationVoiceAssistant({
           </div>
         ))}
 
-        {/* แสดงข้อความที่กำลังพูดอยู่แบบสดๆ */}
         {interimText && (
           <div className="flex justify-end">
             <div className="max-w-[88%] px-3.5 py-2 rounded-2xl text-xs bg-blue-100 text-blue-900 border border-blue-300 italic">
@@ -599,7 +699,6 @@ export default function PopulationVoiceAssistant({
           </button>
         </div>
 
-        {/* ช่องพิมพ์สำรอง (เผื่ออยากพิมพ์ตัวสะกดชื่อ-นามสกุล) */}
         <form onSubmit={handleManualSubmit} className="flex items-center gap-1.5">
           <input
             type="text"
