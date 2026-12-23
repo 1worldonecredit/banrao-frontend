@@ -15,11 +15,78 @@ import {
   ScanLine,
 } from "lucide-react";
 
-const RAW_API_URL = import.meta.env.VITE_API_URL || "[https://api.banrao.life](https://api.banrao.life)";
+const RAW_API_URL = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 const API_URL = String(RAW_API_URL)
   .trim()
   .replace(/^\[.*\]\((.*)\)$/, "$1")
   .replace(/\/+$/, "");
+
+const THAI_DIGITS = [
+  "ศูนย์",
+  "หนึ่ง",
+  "สอง",
+  "สาม",
+  "สี่",
+  "ห้า",
+  "หก",
+  "เจ็ด",
+  "แปด",
+  "เก้า",
+];
+
+function digitsToThaiWords(digitStr) {
+  return String(digitStr)
+    .split("")
+    .map((ch) => THAI_DIGITS[Number(ch)] ?? ch)
+    .join(" ");
+}
+
+// จัดรูปแบบเลขบัตรประชาชน 13 หลักบนหน้าจอและในแชตให้เป็น x-xxxx-xxxxx-xx-x
+function formatCitizenIdsInDisplayText(text) {
+  if (!text) return "";
+  return String(text).replace(
+    /(^|[^\d])(\d{13})(?!\d)/g,
+    (_, prefix, d) =>
+      `${prefix}${d.slice(0, 1)}-${d.slice(1, 5)}-${d.slice(5, 10)}-${d.slice(10, 12)}-${d.slice(12, 13)}`
+  );
+}
+
+// แปลงเลขบัตรประชาชนก่อนส่งให้ระบบเสียง (TTS) อ่านเป็นตัวเลขทีละหลัก เว้นจังหวะแบบฟอร์มบัตร (1 - 4 - 5 - 2 - 1)
+function formatTextForThaiSpeech(text) {
+  if (!text) return "";
+  let out = String(text);
+
+  // 1) เลขบัตรที่มีขีดหรือเว้นวรรคตามฟอร์มบัตรอยู่แล้ว (เช่น 3-6701-01158-57-2)
+  out = out.replace(
+    /(^|[^\d])(\d)[\s-](\d{4})[\s-](\d{5})[\s-](\d{2})[\s-](\d)(?!\d)/g,
+    (_, prefix, g1, g2, g3, g4, g5) => {
+      const sep = prefix && !/\s$/.test(prefix) ? " " : "";
+      return `${prefix}${sep}${digitsToThaiWords(g1)}, ${digitsToThaiWords(g2)}, ${digitsToThaiWords(g3)}, ${digitsToThaiWords(g4)}, ${digitsToThaiWords(g5)}`;
+    }
+  );
+
+  // 2) เลขบัตร 13 หลักติดกัน (เช่น 3670101158572) -> แบ่ง 1 - 4 - 5 - 2 - 1 แล้วอ่านทีละหลัก
+  out = out.replace(/(^|[^\d])(\d{13})(?!\d)/g, (_, prefix, d) => {
+    const sep = prefix && !/\s$/.test(prefix) ? " " : "";
+    const g1 = d.slice(0, 1);
+    const g2 = d.slice(1, 5);
+    const g3 = d.slice(5, 10);
+    const g4 = d.slice(10, 12);
+    const g5 = d.slice(12, 13);
+    return `${prefix}${sep}${digitsToThaiWords(g1)}, ${digitsToThaiWords(g2)}, ${digitsToThaiWords(g3)}, ${digitsToThaiWords(g4)}, ${digitsToThaiWords(g5)}`;
+  });
+
+  // 3) ตัวเลขยาว 9-12 หลัก (เช่น ตอนแจ้งว่าเลขบัตรไม่ครบ) ให้อ่านทีละตัวเช่นกัน
+  out = out.replace(/(^|[^\d])(\d{9,12})(?!\d)/g, (_, prefix, d) => {
+    const sep = prefix && !/\s$/.test(prefix) ? " " : "";
+    return `${prefix}${sep}${digitsToThaiWords(d)}`;
+  });
+
+  // 4) ตัดวงเล็บวันที่ ค.ศ. เช่น (1971-01-10) ออกตอนอ่านเสียง เพื่อไม่ให้อ่านวันที่ซ้ำสองรอบ
+  out = out.replace(/\s*\(\d{4}-\d{2}-\d{2}\)/g, "");
+
+  return out;
+}
 
 function splitTextForTTS(text, maxLen = 150) {
   const clean = String(text || "").replace(/\s+/g, " ").trim();
@@ -152,7 +219,6 @@ export default function PopulationVoiceAssistant({
       const cleanText = String(spokenText || "").trim();
       if (!cleanText) return;
 
-      // สั่งเปิดกล้องสแกนบัตรด้วยเสียงได้ทันที!
       if (/สแกนบัตร|แสกนบัตร|ถ่ายรูปบัตร|ถ่ายบัตร/i.test(cleanText) && onOpenIdScanner) {
         stopSpeaking();
         stopListening();
@@ -213,7 +279,12 @@ export default function PopulationVoiceAssistant({
           onDataChanged?.(data.focus_household_id || null);
         }
 
-        speakText(reply, Boolean(data.success));
+        // หากผู้ใช้บอกพัก/จบการสนทนา หรือผู้ช่วยกล่าวลา ไม่ต้องเปิดไมค์ฟังต่ออัตโนมัติ
+        const isFarewell =
+          /พักแค่นี้|พอแค่นี้|หยุดก่อน|เลิกคุย|ปิดไมค์|ไม่ทำแล้ว|ไม่มีแล้ว/i.test(cleanText) ||
+          /พักผ่อนตามสบาย|เรียกผมได้ตลอดเวลา|สวัสดีครับ\s*$/i.test(reply);
+
+        speakText(reply, Boolean(data.success) && !isFarewell);
       } catch (err) {
         if (!isMountedRef.current) return;
         let errMsg = "ขออภัยครับ เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ ลองพูดใหม่อีกครั้งนะครับ";
@@ -329,6 +400,9 @@ export default function PopulationVoiceAssistant({
 
       setStatus("SPEAKING");
 
+      // แปลงเลขบัตรประชาชนให้อ่านทีละหลักเว้นจังหวะแบบฟอร์มบัตรก่อนส่งออกเสียง
+      const speechReadyText = formatTextForThaiSpeech(text);
+
       const speakWithBrowser = (fallbackText) => {
         if (!isMountedRef.current || speakSessionRef.current !== mySession) return;
         if (typeof window === "undefined" || !("speechSynthesis" in window)) {
@@ -354,7 +428,7 @@ export default function PopulationVoiceAssistant({
         }
       };
 
-      const chunks = splitTextForTTS(text, 150);
+      const chunks = splitTextForTTS(speechReadyText, 150);
       if (chunks.length === 0) {
         afterFinish();
         return;
@@ -645,7 +719,7 @@ export default function PopulationVoiceAssistant({
                   : "bg-white text-slate-800 border border-slate-200 rounded-bl-sm"
               }`}
             >
-              <div>{m.text}</div>
+              <div>{formatCitizenIdsInDisplayText(m.text)}</div>
               {m.debug && (
                 <div className="mt-1.5 p-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-mono text-rose-800 break-all">
                   สาเหตุ: {m.debug}
@@ -693,7 +767,9 @@ export default function PopulationVoiceAssistant({
             {(confirmationCard.rows || []).map((r, i) => (
               <div key={i} className="flex justify-between gap-2 text-xs">
                 <span className="text-slate-500 font-semibold shrink-0">{r.label}:</span>
-                <span className="text-slate-900 font-black text-right">{r.value}</span>
+                <span className="text-slate-900 font-black text-right font-mono">
+                  {formatCitizenIdsInDisplayText(r.value)}
+                </span>
               </div>
             ))}
           </div>
