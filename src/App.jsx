@@ -64,6 +64,8 @@ import ChatPage from './pages/ChatPage';
 import CustomerDeliveryTrackerPill from "./components/shop/CustomerDeliveryTrackerPill";
 //import ShipperFleetManager from "./pages/ShipperFleetManager";
 import CyrusGlobalAssistant from './components/CyrusGlobalAssistant';
+import MerchantVoiceStudio from './pages/MerchantVoiceStudio';
+
 
 
 function App() {
@@ -172,11 +174,13 @@ function App() {
             </VillageAccessGuard>
           }
         />
-      </Routes>
+           <Route path="/merchant-studio" element={<MerchantVoiceStudio />} />
+    </Routes>
 
-      <CustomerDeliveryTrackerPill />
-        <CyrusGlobalAssistant />
-    </BrowserRouter>
+    <CustomerDeliveryTrackerPill />
+    <CyrusGlobalAssistant />
+  </BrowserRouter>
+
   );
 }
 
