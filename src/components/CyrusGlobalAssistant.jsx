@@ -545,7 +545,7 @@ export default function CyrusGlobalAssistant() {
         onClick={() => setIsOpen(true)}
         className="fixed bottom-24 right-4 z-[90] flex items-center gap-2 px-4 py-3 rounded-full bg-gradient-to-r from-slate-900 via-blue-700 to-emerald-600 text-white font-black text-sm shadow-2xl border-2 border-white hover:scale-105 transition-all"
       >
-        <Sparkles className="text-emerald-300 animate-pulse" size="{18}"/>
+        <Sparkles className="text-emerald-300 animate-pulse" size={18}/>
         <span>ไซรัส</span>
         {isVerified && (
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-white" title="ยืนยันตัวตนแล้ว" />
@@ -560,7 +560,7 @@ export default function CyrusGlobalAssistant() {
       <div className="bg-gradient-to-r from-slate-900 via-blue-900 to-emerald-900 text-white px-4 py-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-2xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0">
-            <Sparkles className="text-emerald-300" size="{18}"/>
+            <Sparkles className="text-emerald-300" size={18}/>
           </div>
           <div className="min-w-0">
             <div className="font-black text-sm flex items-center gap-1.5 truncate">
@@ -602,7 +602,7 @@ export default function CyrusGlobalAssistant() {
             title={voiceEnabled ? "ปิดเสียงพูด" : "เปิดเสียงพูด"}
             className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"
           >
-            {voiceEnabled ? <Volume2 size="{15}"/> : <VolumeX size="{15}"/>}
+            {voiceEnabled ? <Volume2 size={15}/> : <VolumeX size={15}/>}
           </button>
           <button
             type="button"
@@ -622,7 +622,7 @@ export default function CyrusGlobalAssistant() {
             title="เริ่มคุยใหม่"
             className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"
           >
-            <RotateCcw size="{15}"/>
+            <RotateCcw size={15}/>
           </button>
           <button
             type="button"
@@ -635,7 +635,7 @@ export default function CyrusGlobalAssistant() {
             title="ย่อหน้าต่าง"
             className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"
           >
-            <X size="{16}"/>
+            <X size={16}/>
           </button>
         </div>
       </div>
@@ -651,14 +651,14 @@ export default function CyrusGlobalAssistant() {
         <div className="flex items-center gap-1.5 min-w-0 truncate">
           {isVerified ? (
             <>
-              <ShieldCheck className="text-emerald-600 shrink-0" size="{14}"/>
+              <ShieldCheck className="text-emerald-600 shrink-0" size={14}/>
               <span className="truncate">
                 ยืนยันตัวตนแล้ว (ระดับ {trustSession.trust_level} • เหลือ ~{remainMinutes} นาที)
               </span>
             </>
           ) : (
             <>
-              <Lock className="text-slate-500 shrink-0" size="{13}"/>
+              <Lock className="text-slate-500 shrink-0" size={13}/>
               <span className="truncate">โหมดทั่วไป (ข้อมูลลับต้องยืนยันตัวตนก่อน)</span>
             </>
           )}
@@ -684,7 +684,7 @@ export default function CyrusGlobalAssistant() {
               }}
               className="px-2 py-0.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 text-[10px] font-black flex items-center gap-1"
             >
-              <KeyRound size="{11}"/> กด PIN
+              <KeyRound size={11}/> กด PIN
             </button>
             <button
               type="button"
@@ -727,7 +727,7 @@ export default function CyrusGlobalAssistant() {
         {status === "THINKING" && (
           <div className="flex justify-start">
             <div className="px-3.5 py-2 rounded-2xl text-xs bg-white border border-slate-200 text-slate-500 flex items-center gap-2">
-              <Loader2 className="animate-spin text-blue-600" size="{14}"/>
+              <Loader2 className="animate-spin text-blue-600" size={14}/>
               ไซรัสกำลังตรวจสอบ...
             </div>
           </div>
@@ -739,7 +739,7 @@ export default function CyrusGlobalAssistant() {
       {showVerifyChoice && !showPinPad && !isVerified && (
         <div className="mx-3 my-2 p-3 rounded-2xl bg-amber-50 border border-amber-300 space-y-2">
           <div className="text-[11px] font-black text-amber-900 flex items-center gap-1.5">
-            <ShieldAlert className="text-amber-600 shrink-0" size="{14}"/>
+            <ShieldAlert className="text-amber-600 shrink-0" size={14}/>
             เลือกวิธียืนยันตัวตนเพื่อเปิดสิทธิ์ 10 นาที
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -752,14 +752,14 @@ export default function CyrusGlobalAssistant() {
               }}
               className="py-2 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs flex items-center justify-center gap-1"
             >
-              <KeyRound size="{14}"/> กด PIN 6 หลัก (เงียบ)
+              <KeyRound size={14}/> กด PIN 6 หลัก (เงียบ)
             </button>
             <button
               type="button"
               onClick={requestDynamicChallenge}
               className="py-2 px-2 rounded-xl bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-extrabold text-xs flex items-center justify-center gap-1"
             >
-              <HelpCircle size="{14}"/> สุ่มถามข้อมูลจริง
+              <HelpCircle size={14}/> สุ่มถามข้อมูลจริง
             </button>
           </div>
         </div>
@@ -770,7 +770,7 @@ export default function CyrusGlobalAssistant() {
         <div className="mx-3 my-2 p-3.5 rounded-2xl bg-slate-900 text-white space-y-3 shadow-lg">
           <div className="flex items-center justify-between">
             <div className="text-xs font-black flex items-center gap-1.5 text-emerald-300">
-              <KeyRound size="{14}"/> กดรหัส PIN 6 หลัก (แบบเงียบ)
+              <KeyRound size={14}/> กดรหัส PIN 6 หลัก (แบบเงียบ)
             </div>
             <button
               type="button"
@@ -781,7 +781,7 @@ export default function CyrusGlobalAssistant() {
               }}
               className="text-slate-400 hover:text-white p-1"
             >
-              <X size="{14}"/>
+              <X size={14}/>
             </button>
           </div>
 
@@ -807,7 +807,7 @@ export default function CyrusGlobalAssistant() {
 
           {isVerifyingPin ? (
             <div className="py-4 flex items-center justify-center gap-2 text-xs text-emerald-300">
-              <Loader2 className="animate-spin" size="{16}"/> กำลังตรวจรหัส PIN...
+              <Loader2 className="animate-spin" size={16}/> กำลังตรวจรหัส PIN...
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-2">
@@ -840,7 +840,7 @@ export default function CyrusGlobalAssistant() {
                 onClick={() => setPinDigits((p) => p.slice(0, -1))}
                 className="py-2.5 rounded-xl bg-slate-800/70 hover:bg-rose-900 flex items-center justify-center text-slate-300"
               >
-                <Delete size="{16}"/>
+                <Delete size={16}/>
               </button>
             </div>
           )}
@@ -888,19 +888,19 @@ export default function CyrusGlobalAssistant() {
         >
           {status === "LISTENING" ? (
             <>
-              <MicOff className="animate-pulse" size="{17}"/> กำลังฟัง... (แตะหยุด)
+              <MicOff className="animate-pulse" size={17}/> กำลังฟัง... (แตะหยุด)
             </>
           ) : status === "SPEAKING" ? (
             <>
-              <StopCircle size="{17}"/> ไซรัสกำลังพูด (แตะพูดแทรก)
+              <StopCircle size={17}/> ไซรัสกำลังพูด (แตะพูดแทรก)
             </>
           ) : status === "THINKING" ? (
             <>
-              <Loader2 className="animate-spin" size="{17}"/> กำลังประมวลผล...
+              <Loader2 className="animate-spin" size={17}/> กำลังประมวลผล...
             </>
           ) : (
             <>
-              <Mic size="{17}"/> แตะเพื่อคุยกับไซรัส
+              <Mic size={17}/> แตะเพื่อคุยกับไซรัส
             </>
           )}
         </button>
@@ -922,7 +922,7 @@ export default function CyrusGlobalAssistant() {
             disabled={status === "THINKING" || !manualInput.trim()}
             className="p-2 rounded-xl bg-slate-900 hover:bg-blue-600 disabled:opacity-40 text-white transition"
           >
-            <Send size="{15}"/>
+            <Send size={15}/>
           </button>
         </form>
       </div>
