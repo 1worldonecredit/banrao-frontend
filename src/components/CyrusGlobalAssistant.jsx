@@ -77,11 +77,13 @@ export default function CyrusGlobalAssistant() {
   const cleanName = cleanUserDisplayName(rawName);
 
   const pathname = String(location.pathname || "/").toLowerCase();
-  const shouldHide =
-    !accountId ||
-    pathname.startsWith("/manage-population") ||
-    pathname.startsWith("/login") ||
-    pathname.startsWith("/register");
+ const shouldHide =
+  !accountId ||
+  pathname.startsWith("/manage-population") ||
+  pathname.startsWith("/merchant-studio") ||
+  pathname.startsWith("/login") ||
+  pathname.startsWith("/register");
+
 
   const [isOpen, setIsOpen] = useState(false);
   const [isVrFullMode, setIsVrFullMode] = useState(false);
