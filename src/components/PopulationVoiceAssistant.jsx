@@ -525,6 +525,22 @@ export default function PopulationVoiceAssistant({
         );
       }
 
+            // รายงานแจ้งเตือนชาวต่างชาติที่เกินกำหนดพำนัก (Overstay) หรือใกล้หมดสิทธิ์
+      const stayAlerts = briefing?.stay_alerts || [];
+      const overstayList = stayAlerts.filter((a) => a.stay_status?.is_overstay);
+      const expiringList = stayAlerts.filter((a) => a.stay_status?.is_expiring_soon);
+      if (overstayList.length > 0) {
+        const firstO = overstayList[0];
+        parts.push(
+          `และขอแจ้งเตือนเร่งด่วนค่ะ พบชาวต่างชาติเกินกำหนดพำนัก หรือโอเวอร์สเตย์ ${overstayList.length} คน เช่น คุณ${firstO.full_name} ที่บ้านเลขที่ ${firstO.house_no} เกินกำหนดมาแล้ว ${firstO.stay_status.days_overdue} วันค่ะ`
+        );
+      } else if (expiringList.length > 0) {
+        parts.push(
+          `นอกจากนี้มีชาวต่างชาติที่สิทธิ์การพำนักใกล้หมดอายุภายใน 30 วัน จำนวน ${expiringList.length} คน สามารถดูรายชื่อที่แถบสีแดงด้านบนได้เลยนะคะ`
+        );
+      }
+
+
       if (stats.is_all_complete) {
         parts.push(
           `วันนี้${callName}มีลูกบ้านแจ้งเกิด ย้ายเข้า ย้ายออก หรือข้อมูลอื่นที่อยากให้ไซรัสช่วยดูแลเพิ่มเติมไหมคะ?`
