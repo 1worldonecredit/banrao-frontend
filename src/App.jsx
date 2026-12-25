@@ -63,6 +63,8 @@ import ShipperJobBoardPage from "./pages/ShipperJobBoardPage";
 import ChatPage from './pages/ChatPage';
 import CustomerDeliveryTrackerPill from "./components/shop/CustomerDeliveryTrackerPill";
 //import ShipperFleetManager from "./pages/ShipperFleetManager";
+import CyrusGlobalAssistant from './components/CyrusGlobalAssistant';
+
 
 function App() {
   return (
@@ -173,6 +175,7 @@ function App() {
       </Routes>
 
       <CustomerDeliveryTrackerPill />
+        <CyrusGlobalAssistant />
     </BrowserRouter>
   );
 }
