@@ -299,37 +299,7 @@ export default function CyrusGlobalAssistant() {
     [stopSpeaking, stopListening]
   );
 
-      const mySession = speakSessionRef.current;
-
-      const afterFinish = () => {
-        if (!isMountedRef.current || speakSessionRef.current !== mySession) return;
-        setStatus("IDLE");
-        if (shouldAutoListenAfter && autoListenRef.current) {
-          setTimeout(() => {
-            if (isMountedRef.current && speakSessionRef.current === mySession) startListening();
-          }, 350);
-        }
-      };
-
-      if (!voiceEnabledRef.current) { afterFinish(); return; }
-      setStatus("SPEAKING");
-      const chunks = splitTextForTTS(text, 150);
-
-      const playChunk = (index) => {
-        if (!isMountedRef.current || speakSessionRef.current !== mySession) return;
-        if (index >= chunks.length) { afterFinish(); return; }
-        const audio = new Audio(`${API_URL}/api/public/tts?text=${encodeURIComponent(chunks[index])}`);
-        audio.playbackRate = 1.08;
-        audioRef.current = audio;
-        audio.onended = () => playChunk(index + 1);
-        audio.onerror = () => afterFinish();
-        audio.play().catch(() => afterFinish());
-      };
-      playChunk(0);
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [stopSpeaking, stopListening]
-  );
+    
 
   const requestDynamicChallenge = useCallback(async () => {
     if (!accountId) return;
