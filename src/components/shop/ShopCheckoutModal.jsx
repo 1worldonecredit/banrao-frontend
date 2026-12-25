@@ -23,6 +23,9 @@ import {
   X,
   QrCode,
   AlertTriangle,
+  HeartHandshake,
+  Info,
+  Sparkles,
 } from "lucide-react";
 
 import CompactNumPad from "../CompactNumPad";
@@ -113,7 +116,7 @@ export default function ShopCheckoutModal({
     : "DINE_IN";
 
   const [fulfillmentType, setFulfillmentType] = useState(defaultFulfillment);
-  const [addressMode, setAddressMode] = useState("CURRENT_GPS"); // HOME | CURRENT_GPS
+  const [addressMode, setAddressMode] = useState("CURRENT_GPS");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [pinAddressText, setPinAddressText] = useState("");
   const [deliveryPin, setDeliveryPin] = useState({
@@ -121,6 +124,12 @@ export default function ShopCheckoutModal({
     lng: Number(initialLng.toFixed(6)),
   });
   const [buyerNote, setBuyerNote] = useState("");
+
+  // ทิปกำลังใจไรเดอร์ + พรีวิววิเคราะห์ความเป็นไปได้จัดส่ง & เหตุผลหักเงินจากหลังบ้าน
+  const [tipAmount, setTipAmount] = useState(0);
+  const [customTipText, setCustomTipText] = useState("");
+  const [previewData, setPreviewData] = useState(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
 
   // Modal ยืนยัน PIN + สลิปเต็มรูปแบบหลังสั่งซื้อสำเร็จ
   const [showPinModal, setShowPinModal] = useState(false);
@@ -135,6 +144,8 @@ export default function ShopCheckoutModal({
   const markerRef = useRef(null);
   const tileLayerRef = useRef(null);
 
+  const effectiveTip = fulfillmentType === "DELIVERY" ? Math.max(0, Number(tipAmount || 0)) : 0;
+
   const moveMapAndPin = useCallback((lat, lng, zoomLevel = 17) => {
     const nLat = Number(Number(lat).toFixed(6));
     const nLng = Number(Number(lng).toFixed(6));
@@ -147,7 +158,7 @@ export default function ShopCheckoutModal({
     }
   }, []);
 
-  // ดึงข้อมูลผู้ซื้อจริง (ชื่อ-นามสกุล, รูปโปรไฟล์, ยอด Wallet, ที่อยู่บ้าน) + ค่าบริการกลาง
+  // ดึงข้อมูลผู้ซื้อจริง + ค่าบริการกลาง
   useEffect(() => {
     if (!accountId) return setLoadingCtx(false);
     setLoadingCtx(true);
@@ -178,7 +189,67 @@ export default function ShopCheckoutModal({
       .finally(() => setLoadingCtx(false));
   }, [accountId]);
 
-  // แปลงพิกัดหมุดเป็นที่อยู่ละเอียดภาษาไทย (Reverse Geocoding)
+  // เรียก API พรีวิวความเป็นไปได้ในการจัดส่ง + ค่าส่งจริง + เหตุผลหักเงินทุกบรรทัด
+  const cartSignature = useMemo(
+    () => cartEntries.map((c) => `${c.item.item_id}:${c.qty}`).join("|"),
+    [cartEntries]
+  );
+
+  useEffect(() => {
+    if (!shop?.shop_id || cartEntries.length === 0 || createdOrder) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setLoadingPreview(true);
+      try {
+        const res = await fetch(`${API_BASE}/api/shops/orders/checkout-preview`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            shop_id: shop.shop_id,
+            buyer_account_id: accountId || null,
+            fulfillment_type: fulfillmentType,
+            delivery_lat: fulfillmentType === "DELIVERY" ? Number(deliveryPin.lat) : null,
+            delivery_lng: fulfillmentType === "DELIVERY" ? Number(deliveryPin.lng) : null,
+            tip_amount: effectiveTip,
+            items: cartEntries.map((c) => ({
+              item_id: c.item.item_id,
+              quantity: c.qty,
+            })),
+          }),
+        });
+        const json = await res.json();
+        if (json.success && json.data) {
+          setPreviewData(json.data);
+          if (typeof json.data.wallet_balance === "number") {
+            setBuyerInfo((prev) => ({ ...prev, wallet_balance: json.data.wallet_balance }));
+          }
+        }
+      } catch (err) {
+        if (err?.name !== "AbortError") {
+          // ใช้สูตรสำรองฝั่งหน้าบ้านต่อได้ปกติ
+        }
+      } finally {
+        setLoadingPreview(false);
+      }
+    }, 220);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    shop?.shop_id,
+    accountId,
+    fulfillmentType,
+    deliveryPin.lat,
+    deliveryPin.lng,
+    effectiveTip,
+    cartSignature,
+    createdOrder,
+  ]);
+
+  // แปลงพิกัดหมุดเป็นที่อยู่ภาษาไทย
   const fetchPinAddress = useCallback(async (lat, lng) => {
     if (!isValidCoord(lat, lng)) return;
     try {
@@ -186,12 +257,8 @@ export default function ShopCheckoutModal({
         `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=th`
       );
       const d = await r.json();
-      if (d?.display_name) {
-        setPinAddressText(d.display_name);
-      }
-    } catch {
-      // ignore
-    }
+      if (d?.display_name) setPinAddressText(d.display_name);
+    } catch {}
   }, []);
 
   useEffect(() => {
@@ -200,7 +267,6 @@ export default function ShopCheckoutModal({
     }
   }, [deliveryPin.lat, deliveryPin.lng, fulfillmentType, fetchPinAddress]);
 
-  // แปลงที่อยู่ข้อความเป็นพิกัด (Forward Geocoding) เมื่อเลือก "ส่งที่บ้าน (ตามระบบ)"
   const geocodeAddressToPin = useCallback(
     async (addrText, fallbackLat, fallbackLng) => {
       const cleaned = String(addrText || "").trim();
@@ -209,7 +275,6 @@ export default function ShopCheckoutModal({
         return;
       }
       if (!cleaned) return;
-
       setLocatingPin(true);
       try {
         const query =
@@ -225,16 +290,14 @@ export default function ShopCheckoutModal({
         if (Array.isArray(list) && list[0]?.lat && list[0]?.lon) {
           moveMapAndPin(list[0].lat, list[0].lon, 17);
         }
-      } catch {
-        // ignore
-      } finally {
+      } catch {}
+      finally {
         setLocatingPin(false);
       }
     },
     [moveMapAndPin]
   );
 
-  // สร้างหมุดรูปโปรไฟล์ผู้ซื้อบนแผนที่ดาวเทียม
   const buildBuyerAvatarIcon = useCallback(() => {
     const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(
       buyerInfo.full_name || "U"
@@ -257,30 +320,24 @@ export default function ShopCheckoutModal({
     });
   }, [buyerInfo.avatar_url, buyerInfo.full_name]);
 
-const attachTileLayer = useCallback((map, layerType) => {
+  const attachTileLayer = useCallback((map, layerType) => {
     if (!map) return;
     if (tileLayerRef.current) {
       map.removeLayer(tileLayerRef.current);
       tileLayerRef.current = null;
     }
-
     let hasLoadedAnyTile = false;
     let switchedToFallback = false;
 
     const switchToFallbackLayer = () => {
       if (switchedToFallback || !mapRef.current) return;
       switchedToFallback = true;
-      if (tileLayerRef.current) {
-        mapRef.current.removeLayer(tileLayerRef.current);
-      }
+      if (tileLayerRef.current) mapRef.current.removeLayer(tileLayerRef.current);
       const fallbackUrl =
         layerType === "y"
           ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
           : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-
-      tileLayerRef.current = L.tileLayer(fallbackUrl, {
-        maxZoom: 19,
-      }).addTo(mapRef.current);
+      tileLayerRef.current = L.tileLayer(fallbackUrl, { maxZoom: 19 }).addTo(mapRef.current);
     };
 
     const primaryUrl =
@@ -288,26 +345,14 @@ const attachTileLayer = useCallback((map, layerType) => {
         ? "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
         : "https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
 
-    const layer = L.tileLayer(primaryUrl, {
-      maxZoom: 19,
-    });
-
-    layer.on("tileload", () => {
-      hasLoadedAnyTile = true;
-    });
-
-    layer.on("tileerror", () => {
-      switchToFallbackLayer();
-    });
-
+    const layer = L.tileLayer(primaryUrl, { maxZoom: 19 });
+    layer.on("tileload", () => { hasLoadedAnyTile = true; });
+    layer.on("tileerror", () => { switchToFallbackLayer(); });
     layer.addTo(map);
     tileLayerRef.current = layer;
 
-    // หากผ่านไป 1.5 วินาทีแล้วยังไม่มีภาพพื้นหลังขึ้น ให้สลับไปใช้แผนที่สำรองทันที
     setTimeout(() => {
-      if (!hasLoadedAnyTile && mapRef.current) {
-        switchToFallbackLayer();
-      }
+      if (!hasLoadedAnyTile && mapRef.current) switchToFallbackLayer();
     }, 1500);
   }, []);
 
@@ -345,7 +390,6 @@ const attachTileLayer = useCallback((map, layerType) => {
 
       map.dragging.disable();
       map.scrollWheelZoom.disable();
-
       attachTileLayer(map, mapLayerType);
 
       if (isValidCoord(shop?.lat, shop?.lng)) {
@@ -408,9 +452,7 @@ const attachTileLayer = useCallback((map, layerType) => {
   }, [fulfillmentType, createdOrder, shop?.lat, shop?.lng, mapLayerType, attachTileLayer]);
 
   useEffect(() => {
-    if (markerRef.current) {
-      markerRef.current.setIcon(buildBuyerAvatarIcon());
-    }
+    if (markerRef.current) markerRef.current.setIcon(buildBuyerAvatarIcon());
   }, [buildBuyerAvatarIcon]);
 
   useEffect(() => {
@@ -431,9 +473,7 @@ const attachTileLayer = useCallback((map, layerType) => {
       if (!mapRef.current) return;
       mapRef.current.invalidateSize({ animate: false });
       const pos = markerRef.current?.getLatLng();
-      if (pos) {
-        mapRef.current.setView(pos, mapRef.current.getZoom(), { animate: false });
-      }
+      if (pos) mapRef.current.setView(pos, mapRef.current.getZoom(), { animate: false });
     };
 
     const observer = el ? new ResizeObserver(syncMapSize) : null;
@@ -448,44 +488,21 @@ const attachTileLayer = useCallback((map, layerType) => {
     };
   }, [isMapUnlocked]);
 
-  const {
-    totalQty,
-    subtotal,
-    distanceKm,
-    deliveryFee,
-    buyerServiceFee,
-    grandTotal,
-    estTravelMin,
-    estTotalMin,
-  } = useMemo(() => {
+  // คำนวณยอด (ใช้ค่าจริงจาก /checkout-preview เมื่อโหลดเสร็จ เพื่อให้ตรงกับหลังบ้าน Banrao Escrow 100%)
+  const fallbackCalc = useMemo(() => {
     const qty = cartEntries.reduce((s, c) => s + c.qty, 0);
-    const sub = cartEntries.reduce(
-      (s, c) => s + Number(c.item.price || 0) * c.qty,
-      0
-    );
+    const sub = cartEntries.reduce((s, c) => s + Number(c.item.price || 0) * c.qty, 0);
     const dist =
       fulfillmentType === "DELIVERY" && isValidCoord(shop?.lat, shop?.lng)
-        ? calcDistanceKm(
-            Number(shop.lat),
-            Number(shop.lng),
-            deliveryPin.lat,
-            deliveryPin.lng
-          )
+        ? calcDistanceKm(Number(shop.lat), Number(shop.lng), deliveryPin.lat, deliveryPin.lng)
         : 0;
-    const baseFee = Number(feeSettings.delivery_base_fee || 10);
+    const baseFee = Number(feeSettings.delivery_base_fee || 25);
     const perKmFee = Number(feeSettings.delivery_per_km_fee || 10);
-    const dFee =
-      fulfillmentType === "DELIVERY"
-        ? Math.max(baseFee, Math.ceil(dist) * perKmFee)
-        : 0;
+    const extraKm = Math.max(0, Math.ceil(dist) - 1);
+    const dFee = fulfillmentType === "DELIVERY" ? Math.max(baseFee, baseFee + extraKm * perKmFee) : 0;
     const srvFee = Number(feeSettings.buyer_service_fee || 0);
-    const travelMin =
-      fulfillmentType === "DELIVERY"
-        ? Math.max(5, Math.ceil((dist / 30) * 60) + 5)
-        : 0;
-    const prepPackMin =
-      Number(feeSettings.sla_prep_minutes || 15) +
-      Number(feeSettings.sla_pack_minutes || 5);
+    const travelMin = fulfillmentType === "DELIVERY" ? Math.max(5, Math.ceil((dist / 30) * 60) + 5) : 0;
+    const prepPackMin = Number(feeSettings.sla_prep_minutes || 15) + Number(feeSettings.sla_pack_minutes || 5);
 
     return {
       totalQty: qty,
@@ -493,13 +510,88 @@ const attachTileLayer = useCallback((map, layerType) => {
       distanceKm: Number(dist.toFixed(2)),
       deliveryFee: dFee,
       buyerServiceFee: srvFee,
-      grandTotal: sub + dFee + srvFee,
+      grandTotal: sub + dFee + srvFee + effectiveTip,
       estTravelMin: travelMin,
       estTotalMin: prepPackMin + travelMin,
     };
-  }, [cartEntries, fulfillmentType, shop?.lat, shop?.lng, deliveryPin, feeSettings]);
+  }, [cartEntries, fulfillmentType, shop?.lat, shop?.lng, deliveryPin, feeSettings, effectiveTip]);
+
+  const totalQty = fallbackCalc.totalQty;
+  const subtotal = previewData?.subtotal_amount ?? fallbackCalc.subtotal;
+  const distanceKm = previewData?.distance_km ?? fallbackCalc.distanceKm;
+  const deliveryFee = previewData?.delivery_fee ?? fallbackCalc.deliveryFee;
+  const buyerServiceFee = previewData?.buyer_service_fee ?? fallbackCalc.buyerServiceFee;
+  const riderTip = previewData?.rider_tip_amount ?? effectiveTip;
+  const grandTotal = previewData?.total_amount ?? fallbackCalc.grandTotal;
+  const estTravelMin = previewData?.estimated_travel_minutes ?? fallbackCalc.estTravelMin;
+  const estTotalMin =
+    previewData?.feasibility?.estimated_total_minutes ?? fallbackCalc.estTotalMin;
+  const nextQueueNumber = previewData?.next_queue_number ?? null;
+  const feasibility = previewData?.feasibility ?? null;
+
+  // รายการอธิบายเหตุผลการหักเงิน (ใช้จากหลังบ้าน หรือสร้างสำรองให้อัตโนมัติ)
+  const deductionLines = useMemo(() => {
+    if (Array.isArray(previewData?.deduction_lines) && previewData.deduction_lines.length > 0) {
+      return previewData.deduction_lines;
+    }
+    const lines = [
+      {
+        key: "SUBTOTAL",
+        label: `ค่าสินค้า/อาหาร (${totalQty} ชิ้น)`,
+        amount: subtotal,
+        why: "พักเงินไว้ในระบบกลาง Banrao Escrow และจะโอนให้ร้านค้าเมื่อคุณได้รับสินค้าครบถ้วนถูกต้อง",
+      },
+    ];
+    if (fulfillmentType === "DELIVERY") {
+      lines.push({
+        key: "DELIVERY_FEE",
+        label: `ค่าบริการจัดส่ง (${distanceKm} กม.)`,
+        amount: deliveryFee,
+        why: "คำนวณจากค่าเริ่มต้น + ระยะทางจริง เพื่อเป็นค่าน้ำมันและค่าแรงพี่ไรเดอร์",
+      });
+    }
+    if (buyerServiceFee > 0) {
+      lines.push({
+        key: "BUYER_SERVICE_FEE",
+        label: "ค่าบริการดูแลระบบ (Escrow)",
+        amount: buyerServiceFee,
+        why: "ใช้ดูแลระบบพักเงินกลางและคุ้มครองสิทธิ์ผู้ซื้อจนกว่าจะได้รับสินค้าครบถ้วน",
+      });
+    }
+    if (fulfillmentType === "DELIVERY") {
+      lines.push({
+        key: "RIDER_TIP",
+        label: "ทิปกำลังใจไรเดอร์",
+        amount: riderTip,
+        why:
+          riderTip > 0
+            ? "คุณเลือกให้เพิ่มเป็นกำลังใจคนขับ — ส่งตรงถึงพี่ไรเดอร์ 100% ไม่หัก GP"
+            : "ไม่บังคับค่ะ (เลือกไม่ให้ทิป หรือให้เพิ่ม 10–50 บาทตามสะดวกได้)",
+      });
+    }
+    return lines;
+  }, [previewData?.deduction_lines, totalQty, subtotal, fulfillmentType, distanceKm, deliveryFee, buyerServiceFee, riderTip]);
 
   const insufficientBalance = !loadingCtx && buyerInfo.wallet_balance < grandTotal;
+
+  const appendNoteSnippet = (snippet) => {
+    setBuyerNote((prev) => {
+      if (prev.includes(snippet)) return prev;
+      return prev.trim() ? `${prev.trim()} • ${snippet}` : snippet;
+    });
+  };
+
+  const handleSelectTipPreset = (amt) => {
+    setTipAmount(amt);
+    setCustomTipText("");
+  };
+
+  const handleCustomTipChange = (val) => {
+    const clean = val.replace(/[^\d]/g, "").slice(0, 4);
+    setCustomTipText(clean);
+    const num = parseInt(clean || "0", 10);
+    setTipAmount(Math.min(5000, Math.max(0, num)));
+  };
 
   const handleUseCurrentGPS = useCallback(() => {
     if (!navigator.geolocation) return alert("อุปกรณ์นี้ไม่รองรับ GPS");
@@ -533,16 +625,28 @@ const attachTileLayer = useCallback((map, layerType) => {
     }
   };
 
-  // กดปุ่มสั่งซื้อ → เปิดหน้าต่างยืนยัน PIN 6 หลักก่อนตัดเงิน
+  // กดปุ่มสั่งซื้อ → ตรวจความเป็นไปได้จัดส่งก่อนเปิดหน้าต่างยืนยัน PIN 6 หลัก
   const handleOpenPinConfirm = () => {
     if (cartEntries.length === 0) return;
-    if (
-      fulfillmentType === "DELIVERY" &&
-      !deliveryAddress.trim() &&
-      !pinAddressText &&
-      !isValidCoord(deliveryPin.lat, deliveryPin.lng)
-    ) {
-      return alert("กรุณาระบุที่อยู่หรือปักหมุดจุดจัดส่งบนแผนที่ก่อนครับ");
+    if (fulfillmentType === "DELIVERY") {
+      if (feasibility && feasibility.can_deliver === false) {
+        return alert(
+          `ไม่สามารถจัดส่งได้: ${feasibility.headline}\n${feasibility.suggestion || "กรุณาเปลี่ยนเป็นมารับเองหรือกินที่ร้าน"}`
+        );
+      }
+      if (feasibility?.level === "NOT_RECOMMENDED") {
+        const ok = window.confirm(
+          `คำเตือนการจัดส่ง: ${feasibility.headline}\n${(feasibility.reasons || []).join("\n")}\n\n${feasibility.suggestion || ""}\n\nต้องการยืนยันสั่งจัดส่งต่อหรือไม่?`
+        );
+        if (!ok) return;
+      }
+      if (
+        !deliveryAddress.trim() &&
+        !pinAddressText &&
+        !isValidCoord(deliveryPin.lat, deliveryPin.lng)
+      ) {
+        return alert("กรุณาระบุที่อยู่หรือปักหมุดจุดจัดส่งบนแผนที่ก่อนครับ");
+      }
     }
     if (insufficientBalance) {
       return alert("ยอดเงินในกระเป๋าไม่เพียงพอ กรุณาเติมเงินก่อนสั่งซื้อ");
@@ -552,7 +656,7 @@ const attachTileLayer = useCallback((map, layerType) => {
     setShowPinModal(true);
   };
 
-  // ยืนยัน PIN แล้วส่งคำสั่งซื้อ + หักเงินพักกลาง (Escrow) โดยส่งพิกัดและที่อยู่จริงตามหมุดล่าสุด
+  // ยืนยัน PIN แล้วส่งคำสั่งซื้อ + ทิปไรเดอร์ เข้า Banrao Escrow จริง
   const handleSubmitOrderWithPin = async (e) => {
     e.preventDefault();
     if (pinInput.length < 6) {
@@ -581,6 +685,8 @@ const attachTileLayer = useCallback((map, layerType) => {
           delivery_lat: fulfillmentType === "DELIVERY" ? Number(deliveryPin.lat) : null,
           delivery_lng: fulfillmentType === "DELIVERY" ? Number(deliveryPin.lng) : null,
           buyer_note: buyerNote.trim(),
+          tip_amount: effectiveTip,
+          rider_tip_amount: effectiveTip,
           items: cartEntries.map((c) => ({
             item_id: c.item.item_id,
             item_name: c.item.item_name,
@@ -620,7 +726,6 @@ const attachTileLayer = useCallback((map, layerType) => {
     }
   };
 
-  // ยกเลิกคำสั่งซื้อจากหน้าสลิป (คืนเงินอัตโนมัติ)
   const handleCancelOrder = async () => {
     if (!createdOrder) return;
     if (!window.confirm("ยืนยันยกเลิกคำสั่งซื้อนี้? ระบบจะคืนเงินเข้ากระเป๋าของคุณทันที")) {
@@ -659,7 +764,7 @@ const attachTileLayer = useCallback((map, layerType) => {
   if (cartEntries.length === 0 && !createdOrder) return null;
 
   // =========================================================================
-  // สลิปหลักฐานคำสั่งซื้อเต็มรูปแบบ (แสดงทันทีหลังยืนยัน PIN และพักเงินสำเร็จ)
+  // สลิปหลักฐานคำสั่งซื้อเต็มรูปแบบ (หลังยืนยัน PIN และพักเงินสำเร็จ)
   // =========================================================================
   if (createdOrder) {
     const qrPayload = encodeURIComponent(
@@ -742,6 +847,18 @@ const attachTileLayer = useCallback((map, layerType) => {
                 <span>ค่าจัดส่ง</span>
                 <span>฿{Number(createdOrder.delivery_fee || 0).toLocaleString()}</span>
               </div>
+              {Number(createdOrder.buyer_service_fee || 0) > 0 && (
+                <div className="flex justify-between text-slate-500">
+                  <span>ค่าบริการดูแลระบบ (Escrow)</span>
+                  <span>฿{Number(createdOrder.buyer_service_fee).toLocaleString()}</span>
+                </div>
+              )}
+              {Number(createdOrder.rider_tip_amount || 0) > 0 && (
+                <div className="flex justify-between text-amber-700 font-bold">
+                  <span>ทิปกำลังใจไรเดอร์ (ส่งตรง 100%)</span>
+                  <span>฿{Number(createdOrder.rider_tip_amount).toLocaleString()}</span>
+                </div>
+              )}
               <div className="flex justify-between font-black text-base text-emerald-700 pt-1">
                 <span>ยอดพักเงินกลางสุทธิ</span>
                 <span>฿{Number(createdOrder.total_amount).toLocaleString()}</span>
@@ -769,11 +886,7 @@ const attachTileLayer = useCallback((map, layerType) => {
                 onClick={handleCancelOrder}
                 className="py-2.5 rounded-xl border border-rose-300 bg-rose-50 text-rose-700 font-extrabold hover:bg-rose-100 flex items-center justify-center gap-1"
               >
-                {cancelling ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <AlertTriangle size={14} />
-                )}
+                {cancelling ? <Loader2 size={14} className="animate-spin" /> : <AlertTriangle size={14} />}
                 ยกเลิกออเดอร์
               </button>
               <button
@@ -791,9 +904,9 @@ const attachTileLayer = useCallback((map, layerType) => {
   }
 
   // =========================================================================
-  // หน้า Preview สรุปคำสั่งซื้อ (ก่อนยืนยัน PIN)
+  // หน้า Preview สรุปคำสั่งซื้อ (ประเมินการจัดส่ง + ทิปไรเดอร์ + เหตุผลหักเงิน Banrao Escrow)
   // =========================================================================
- return createPortal(
+  return createPortal(
     <div
       onClick={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
@@ -916,7 +1029,7 @@ const attachTileLayer = useCallback((map, layerType) => {
                 </div>
 
                 <div className="space-y-1.5">
-                <div className="relative">
+                  <div className="relative">
                     <style>{`
                       .banrao-checkout-map .leaflet-pane,
                       .banrao-checkout-map .leaflet-tile-pane,
@@ -943,7 +1056,6 @@ const attachTileLayer = useCallback((map, layerType) => {
                         isMapUnlocked ? "" : "pointer-events-none"
                       }`}
                     />
-                    {/* แผ่นใสกันนิ้วโดนแผนที่ตอนไถหน้าจอบนมือถือ */}
                     {!isMapUnlocked && !locatingPin && (
                       <div
                         className="absolute inset-0 z-10 rounded-2xl bg-transparent"
@@ -953,9 +1065,7 @@ const attachTileLayer = useCallback((map, layerType) => {
                     <div className="absolute top-2 right-2 z-20 flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() =>
-                          setMapLayerType((prev) => (prev === "m" ? "y" : "m"))
-                        }
+                        onClick={() => setMapLayerType((prev) => (prev === "m" ? "y" : "m"))}
                         className="px-2 py-1.5 rounded-xl text-[11px] font-black shadow-md bg-white/95 text-slate-800 border border-slate-300"
                       >
                         {mapLayerType === "m" ? "🛰️ ดาวเทียม" : "🗺️ ถนน"}
@@ -1001,13 +1111,98 @@ const attachTileLayer = useCallback((map, layerType) => {
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 leading-snug">
-                      {pinAddressText ||
-                        `พิกัด ${deliveryPin.lat}, ${deliveryPin.lng}`}
+                      {pinAddressText || `พิกัด ${deliveryPin.lat}, ${deliveryPin.lng}`}
                     </div>
                     <div className="text-[10px] text-amber-800">
                       กดปุ่ม "แตะเพื่อขยับหมุด" มุมขวาบนของแผนที่ หากต้องการลากหมุดปรับจุดส่ง
                     </div>
                   </div>
+
+                  {/* === กล่องวิเคราะห์ความเป็นไปได้ในการจัดส่ง (กาแฟเย็น/อาหารร้อน/ไรเดอร์ออนไลน์) === */}
+                  {feasibility && (
+                    <div
+                      className={`p-3 rounded-xl border space-y-1.5 text-xs ${
+                        feasibility.level === "NOT_RECOMMENDED"
+                          ? "bg-rose-50 border-rose-300 text-rose-950"
+                          : feasibility.level === "RISKY_WITH_ADVICE"
+                          ? "bg-amber-50 border-amber-300 text-amber-950"
+                          : "bg-emerald-50 border-emerald-300 text-emerald-950"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-black flex items-center gap-1.5 text-xs">
+                          {feasibility.level === "FEASIBLE" ? (
+                            <Sparkles size={14} className="text-emerald-600 shrink-0" />
+                          ) : (
+                            <AlertTriangle
+                              size={14}
+                              className={
+                                feasibility.level === "NOT_RECOMMENDED"
+                                  ? "text-rose-600 shrink-0"
+                                  : "text-amber-600 shrink-0"
+                              }
+                            />
+                          )}
+                          <span>ประเมินการจัดส่ง: {feasibility.headline}</span>
+                        </div>
+                        {loadingPreview && <Loader2 size={13} className="animate-spin shrink-0 opacity-60" />}
+                      </div>
+
+                      {feasibility.sensitivity_label && (
+                        <div className="text-[10px] font-bold opacity-80">
+                          ประเภทสินค้า: {feasibility.sensitivity_label}
+                          {typeof feasibility.nearby_riders === "number" && (
+                            <> • ไรเดอร์ออนไลน์ใกล้พื้นที่ {feasibility.nearby_riders} คน</>
+                          )}
+                        </div>
+                      )}
+
+                      {(feasibility.reasons || []).length > 0 && (
+                        <div className="space-y-0.5 text-[11px] leading-snug">
+                          {feasibility.reasons.map((reason, idx) => (
+                            <div key={idx}>• {reason}</div>
+                          ))}
+                        </div>
+                      )}
+
+                      {feasibility.suggestion && (
+                        <div className="text-[11px] font-extrabold pt-0.5">
+                          คำแนะนำ: {feasibility.suggestion}
+                        </div>
+                      )}
+
+                      {/* ปุ่มตัวช่วยด่วนตามประเภทสินค้า */}
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {feasibility.sensitivity_group === "COLD_MELTING" && (
+                          <button
+                            type="button"
+                            onClick={() => appendNoteSnippet("แยกน้ำแข็ง / แยกช็อต")}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-[10px] font-black shadow-2xs hover:bg-amber-100"
+                          >
+                            + แจ้งร้าน "แยกน้ำแข็ง/แยกช็อต"
+                          </button>
+                        )}
+                        {feasibility.sensitivity_group === "HOT_SOUP_CRISPY" && (
+                          <button
+                            type="button"
+                            onClick={() => appendNoteSnippet("แยกน้ำซุป / แยกซอส")}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-[10px] font-black shadow-2xs hover:bg-amber-100"
+                          >
+                            + แจ้งร้าน "แยกน้ำซุป/แยกซอส"
+                          </button>
+                        )}
+                        {feasibility.level === "NOT_RECOMMENDED" && canPickup && (
+                          <button
+                            type="button"
+                            onClick={() => setFulfillmentType("SELF_PICKUP")}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black shadow-2xs hover:bg-emerald-700"
+                          >
+                            เปลี่ยนเป็นมารับเอง (ไม่เสียค่าส่ง)
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   <textarea
                     rows={2}
@@ -1024,12 +1219,18 @@ const attachTileLayer = useCallback((map, layerType) => {
           <div className="h-1 w-full rounded-full bg-[repeating-linear-gradient(90deg,#10b981_0_16px,transparent_16px_22px,#f43f5e_22px_38px,transparent_38px_44px)] opacity-70" />
         </div>
 
-        <div className="bg-amber-50 border-y border-amber-200 px-3.5 py-2 flex items-center gap-2 text-[11px] text-amber-900 font-bold">
-          <Clock size={14} className="shrink-0 text-amber-600" />
-          <span>
-            คาดว่าจะได้รับภายใน ~{estTotalMin} นาที (ร้านรับออเดอร์ภายใน{" "}
-            {feeSettings.sla_accept_minutes || 5} นาที)
-          </span>
+        <div className="bg-amber-50 border-y border-amber-200 px-3.5 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-900 font-bold">
+          <div className="flex items-center gap-2">
+            <Clock size={14} className="shrink-0 text-amber-600" />
+            <span>
+              คาดว่าจะได้รับภายใน ~{estTotalMin} นาที (ร้านรับใน {feeSettings.sla_accept_minutes || 5} นาที)
+            </span>
+          </div>
+          {nextQueueNumber && (
+            <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-950 font-black text-[10px]">
+              คิวถัดไป #{nextQueueNumber}
+            </span>
+          )}
         </div>
 
         <div className="bg-white p-3.5 space-y-3">
@@ -1091,43 +1292,127 @@ const attachTileLayer = useCallback((map, layerType) => {
               type="text"
               value={buyerNote}
               onChange={(e) => setBuyerNote(e.target.value)}
-              placeholder="เพิ่มข้อความถึงร้านค้า..."
+              placeholder="เพิ่มข้อความถึงร้านค้า (เช่น แยกน้ำแข็ง ไม่ใส่ผัก)..."
               className="w-full text-xs text-slate-700 focus:outline-none"
             />
           </div>
         </div>
 
-        <div className="bg-white p-3.5 space-y-2 text-xs">
-          <div className="font-black text-slate-900 text-sm mb-1">สรุปคำสั่งซื้อ</div>
-          <div className="flex justify-between text-slate-600">
-            <span>ยอดรวมค่าสินค้า ({totalQty} ชิ้น)</span>
-            <span className="font-bold text-slate-900">
-              ฿{subtotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-          <div className="flex justify-between text-slate-600">
-            <span>
-              ค่าจัดส่ง{" "}
-              {fulfillmentType === "DELIVERY"
-                ? `(${distanceKm} กม.)`
-                : "(รับเอง / กินที่ร้าน)"}
-            </span>
-            <span className="font-bold text-slate-900">
-              ฿{deliveryFee.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-          {buyerServiceFee > 0 && (
-            <div className="flex justify-between text-slate-600">
-              <span>ค่าบริการระบบ Banrao</span>
-              <span className="font-bold text-slate-900">
-                ฿{buyerServiceFee.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-              </span>
+        {/* === กล่องเลือกทิปกำลังใจไรเดอร์ (เฉพาะจัดส่งถึงที่ — ไม่บังคับ ส่งตรงคนขับ 100%) === */}
+        {fulfillmentType === "DELIVERY" && (
+          <div className="bg-white p-3.5 space-y-2.5 text-xs">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="font-black text-slate-900 text-sm flex items-center gap-1.5">
+                  <HeartHandshake size={16} className="text-amber-500" />
+                  ให้ทิปกำลังใจพี่ไรเดอร์ (ไม่บังคับ)
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  ส่งตรงถึงคนขับ 100% ไม่หัก GP หรือค่าธรรมเนียมใดๆ
+                </div>
+              </div>
+              {effectiveTip > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-black text-xs shrink-0">
+                  +฿{effectiveTip.toLocaleString()}
+                </span>
+              )}
             </div>
-          )}
-          <div className="border-t border-slate-100 pt-2 flex justify-between items-center">
-            <span className="font-black text-slate-900 text-sm">ยอดชำระทั้งหมด</span>
-            <span className="font-black text-slate-900 text-base">
-              ฿{grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+
+            <div className="grid grid-cols-5 gap-1.5">
+              {[0, 10, 20, 30, 50].map((amt) => {
+                const isSelected = customTipText === "" && tipAmount === amt;
+                return (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => handleSelectTipPreset(amt)}
+                    className={`py-2 rounded-xl border text-xs font-black transition ${
+                      isSelected
+                        ? "border-amber-500 bg-amber-400 text-slate-950 shadow-xs"
+                        : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-amber-50"
+                    }`}
+                  >
+                    {amt === 0 ? "ไม่ให้" : `+฿${amt}`}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2 pt-0.5">
+              <span className="text-[11px] font-bold text-slate-500 shrink-0">หรือระบุเอง:</span>
+              <div className="relative flex-1">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={customTipText}
+                  onChange={(e) => handleCustomTipChange(e.target.value)}
+                  placeholder="ใส่จำนวนเงินทิป (บาท)"
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-amber-500"
+                />
+                {customTipText && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTipPreset(0)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400 hover:text-rose-500"
+                  >
+                    ล้าง
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* === สรุปคำสั่งซื้อ + แจ้งเหตุผลการหักเงินทุกบรรทัด (โปร่งใส 100%) === */}
+        <div className="bg-white p-3.5 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between">
+            <div className="font-black text-slate-900 text-sm flex items-center gap-1.5">
+              <Info size={15} className="text-sky-600" />
+              สรุปยอดการหักเงิน (Banrao Escrow)
+            </div>
+            {loadingPreview && (
+              <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                <Loader2 size={11} className="animate-spin" /> กำลังคำนวณ...
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            {deductionLines.map((line) => (
+              <div
+                key={line.key}
+                className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 space-y-0.5"
+              >
+                <div className="flex justify-between items-center gap-2">
+                  <span className="font-bold text-slate-800">{line.label}</span>
+                  <span
+                    className={`font-black ${
+                      line.key === "RIDER_TIP" && Number(line.amount) > 0
+                        ? "text-amber-600"
+                        : "text-slate-900"
+                    }`}
+                  >
+                    ฿{Number(line.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+                {line.why && (
+                  <div className="text-[10.5px] text-slate-500 leading-snug">
+                    ทำไมต้องหัก: {line.why}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="border-t border-slate-200 pt-2.5 flex justify-between items-center">
+            <div>
+              <div className="font-black text-slate-900 text-sm">ยอดพักเงินกลางสุทธิ</div>
+              <div className="text-[10px] text-emerald-700 font-bold">
+                ระบบพักเงินไว้อย่างปลอดภัย หากยกเลิกก่อนร้านรับจะคืนเงินเต็มจำนวน
+              </div>
+            </div>
+            <span className="font-black text-rose-600 text-lg shrink-0">
+              ฿{Number(grandTotal).toLocaleString(undefined, { minimumFractionDigits: 2 })}
             </span>
           </div>
         </div>
@@ -1157,19 +1442,29 @@ const attachTileLayer = useCallback((map, layerType) => {
 
       <div className="bg-white border-t border-slate-200 px-4 py-3 space-y-2 shrink-0">
         <div className="flex items-center justify-between text-xs">
-          <span className="font-bold text-slate-700">ทั้งหมด ({totalQty} รายการ)</span>
+          <span className="font-bold text-slate-700">
+            ทั้งหมด ({totalQty} รายการ{effectiveTip > 0 ? ` + ทิป ฿${effectiveTip}` : ""})
+          </span>
           <span className="font-black text-rose-600 text-lg">
-            ฿{grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+            ฿{Number(grandTotal).toLocaleString(undefined, { minimumFractionDigits: 2 })}
           </span>
         </div>
         <button
           type="button"
-          disabled={loadingCtx || insufficientBalance}
+          disabled={
+            loadingCtx ||
+            insufficientBalance ||
+            (fulfillmentType === "DELIVERY" && feasibility?.can_deliver === false)
+          }
           onClick={handleOpenPinConfirm}
           className="w-full py-3 rounded-full bg-rose-500 hover:bg-rose-600 text-white font-black text-sm flex items-center justify-center gap-2 shadow-md transition disabled:opacity-50"
         >
           <Lock size={16} />
-          {insufficientBalance ? "ยอดเงินในกระเป๋าไม่พอ" : "ยืนยัน PIN และสั่งซื้อ"}
+          {insufficientBalance
+            ? "ยอดเงินในกระเป๋าไม่พอ"
+            : fulfillmentType === "DELIVERY" && feasibility?.can_deliver === false
+            ? "ร้าน/สินค้านี้ไม่รองรับจัดส่ง"
+            : "ยืนยัน PIN และสั่งซื้อ"}
         </button>
       </div>
 
@@ -1177,7 +1472,7 @@ const attachTileLayer = useCallback((map, layerType) => {
         <div className="fixed inset-0 z-[160] bg-black/70 backdrop-blur-xs flex items-center justify-center p-3">
           <form
             onSubmit={handleSubmitOrderWithPin}
-            className="bg-white rounded-2xl max-w-[265px] w-full p-3.5 space-y-2.5 shadow-2xl"
+            className="bg-white rounded-2xl max-w-[275px] w-full p-3.5 space-y-2.5 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <div className="font-black text-slate-900 text-xs flex items-center gap-1">
@@ -1193,9 +1488,11 @@ const attachTileLayer = useCallback((map, layerType) => {
             </div>
 
             <div className="text-center bg-rose-50/70 rounded-xl py-1.5 px-2 border border-rose-100">
-              <div className="text-[10px] text-slate-500">ยอดพักเงินกลาง Escrow</div>
+              <div className="text-[10px] text-slate-500">
+                ยอดพักเงินกลาง Escrow {effectiveTip > 0 ? `(รวมทิปไรเดอร์ ฿${effectiveTip})` : ""}
+              </div>
               <div className="font-black text-lg text-rose-600 leading-tight">
-                ฿{grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                ฿{Number(grandTotal).toLocaleString(undefined, { minimumFractionDigits: 2 })}
               </div>
             </div>
 
@@ -1233,7 +1530,7 @@ const attachTileLayer = useCallback((map, layerType) => {
           </form>
         </div>
       )}
- </div>,
+    </div>,
     document.body
   );
 }
