@@ -15,23 +15,15 @@ import {
   ScanLine,
 } from "lucide-react";
 
-const RAW_API_URL = import.meta.env.VITE_API_URL || "https://api.banrao.life";
+const RAW_API_URL = import.meta.env.VITE_API_URL || "[https://api.banrao.life](https://api.banrao.life)";
 const API_URL = String(RAW_API_URL)
   .trim()
   .replace(/^\[.*\]\((.*)\)$/, "$1")
   .replace(/\/+$/, "");
 
 const THAI_DIGITS = [
-  "ศูนย์",
-  "หนึ่ง",
-  "สอง",
-  "สาม",
-  "สี่",
-  "ห้า",
-  "หก",
-  "เจ็ด",
-  "แปด",
-  "เก้า",
+  "ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่",
+  "ห้า", "หก", "เจ็ด", "แปด", "เก้า",
 ];
 
 function digitsToThaiWords(digitStr) {
@@ -41,7 +33,6 @@ function digitsToThaiWords(digitStr) {
     .join(" ");
 }
 
-// จัดรูปแบบเลขบัตรประชาชน 13 หลักบนหน้าจอและในแชตให้เป็น x-xxxx-xxxxx-xx-x
 function formatCitizenIdsInDisplayText(text) {
   if (!text) return "";
   return String(text).replace(
@@ -51,12 +42,11 @@ function formatCitizenIdsInDisplayText(text) {
   );
 }
 
-// แปลงเลขบัตรประชาชนก่อนส่งให้ระบบเสียง (TTS) อ่านเป็นตัวเลขทีละหลัก เว้นจังหวะแบบฟอร์มบัตร (1 - 4 - 5 - 2 - 1)
+// แปลงเลขบัตรประชาชนให้อ่านทีละหลักเว้นจังหวะแบบฟอร์มบัตร (1 - 4 - 5 - 2 - 1)
 function formatTextForThaiSpeech(text) {
   if (!text) return "";
   let out = String(text);
 
-  // 1) เลขบัตรที่มีขีดหรือเว้นวรรคตามฟอร์มบัตรอยู่แล้ว (เช่น 3-6701-01158-57-2)
   out = out.replace(
     /(^|[^\d])(\d)[\s-](\d{4})[\s-](\d{5})[\s-](\d{2})[\s-](\d)(?!\d)/g,
     (_, prefix, g1, g2, g3, g4, g5) => {
@@ -65,26 +55,17 @@ function formatTextForThaiSpeech(text) {
     }
   );
 
-  // 2) เลขบัตร 13 หลักติดกัน (เช่น 3670101158572) -> แบ่ง 1 - 4 - 5 - 2 - 1 แล้วอ่านทีละหลัก
   out = out.replace(/(^|[^\d])(\d{13})(?!\d)/g, (_, prefix, d) => {
     const sep = prefix && !/\s$/.test(prefix) ? " " : "";
-    const g1 = d.slice(0, 1);
-    const g2 = d.slice(1, 5);
-    const g3 = d.slice(5, 10);
-    const g4 = d.slice(10, 12);
-    const g5 = d.slice(12, 13);
-    return `${prefix}${sep}${digitsToThaiWords(g1)}, ${digitsToThaiWords(g2)}, ${digitsToThaiWords(g3)}, ${digitsToThaiWords(g4)}, ${digitsToThaiWords(g5)}`;
+    return `${prefix}${sep}${digitsToThaiWords(d.slice(0, 1))}, ${digitsToThaiWords(d.slice(1, 5))}, ${digitsToThaiWords(d.slice(5, 10))}, ${digitsToThaiWords(d.slice(10, 12))}, ${digitsToThaiWords(d.slice(12, 13))}`;
   });
 
-  // 3) ตัวเลขยาว 9-12 หลัก (เช่น ตอนแจ้งว่าเลขบัตรไม่ครบ) ให้อ่านทีละตัวเช่นกัน
   out = out.replace(/(^|[^\d])(\d{9,12})(?!\d)/g, (_, prefix, d) => {
     const sep = prefix && !/\s$/.test(prefix) ? " " : "";
     return `${prefix}${sep}${digitsToThaiWords(d)}`;
   });
 
-  // 4) ตัดวงเล็บวันที่ ค.ศ. เช่น (1971-01-10) ออกตอนอ่านเสียง เพื่อไม่ให้อ่านวันที่ซ้ำสองรอบ
   out = out.replace(/\s*\(\d{4}-\d{2}-\d{2}\)/g, "");
-
   return out;
 }
 
@@ -116,12 +97,30 @@ function splitTextForTTS(text, maxLen = 150) {
   return chunks;
 }
 
+function getThaiTimeGreeting() {
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 12) return "สวัสดีตอนเช้าค่ะ";
+  if (hour >= 12 && hour < 16) return "สวัสดีตอนบ่ายค่ะ";
+  if (hour >= 16 && hour < 20) return "สวัสดีตอนเย็นค่ะ";
+  return "สวัสดีค่ะ";
+}
+
+function getWarmCarePhrase() {
+  const phrases = [
+    "วันนี้สบายดีไหมคะ ช่วงนี้อากาศเปลี่ยนแปลงบ่อย ดูแลสุขภาพด้วยนะคะ",
+    "วันนี้สบายดีไหมคะ พร้อมให้ไซรัสช่วยดูแลข้อมูลหมู่บ้านหรือยังคะ",
+    "วันนี้เป็นยังไงบ้างคะ สบายดีไหมคะ ไซรัสพร้อมเป็นผู้ช่วยให้เต็มที่เลยค่ะ",
+  ];
+  const dayIndex = new Date().getDate() % phrases.length;
+  return phrases[dayIndex];
+}
+
 export default function PopulationVoiceAssistant({
   villageId,
+  accountId = null,
   userName = "ผู้ใช้งาน",
-  locationContext,
-  households = [],
   selectedHousehold,
+  currentGps = null,
   onDataChanged,
   onOpenIdScanner,
 }) {
@@ -168,6 +167,7 @@ export default function PopulationVoiceAssistant({
         active_household_id: selectedHousehold.household_id,
         active_house_no: selectedHousehold.house_no,
         expected_member_count: selectedHousehold.expected_member_count,
+        occupancy_status: selectedHousehold.occupancy_status || "OWNER_OCCUPIED",
       }));
     }
   }, [selectedHousehold]);
@@ -187,9 +187,7 @@ export default function PopulationVoiceAssistant({
       audioRef.current = null;
     }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {}
+      try { window.speechSynthesis.cancel(); } catch {}
     }
     utterRef.current = null;
   }, []);
@@ -222,12 +220,13 @@ export default function PopulationVoiceAssistant({
       if (/สแกนบัตร|แสกนบัตร|ถ่ายรูปบัตร|ถ่ายบัตร/i.test(cleanText) && onOpenIdScanner) {
         stopSpeaking();
         stopListening();
+        const msg = "ไซรัสเปิดโหมดสแกนบัตรประชาชนให้แล้วค่ะ ถ่ายรูปบัตรได้เลยนะคะ";
         setMessages((prev) => [
           ...prev,
           { role: "user", text: cleanText },
-          { role: "assistant", text: "เปิดโหมดสแกนบัตรประชาชนให้แล้วครับ สามารถถ่ายรูปบัตรได้เลยครับ" },
+          { role: "assistant", text: msg },
         ]);
-        speakText("เปิดโหมดสแกนบัตรประชาชนให้แล้วครับ สามารถถ่ายรูปบัตรได้เลยครับ", false);
+        speakText(msg, false);
         onOpenIdScanner();
         return;
       }
@@ -246,11 +245,12 @@ export default function PopulationVoiceAssistant({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             village_id: villageId,
+            account_id: accountId,
             user_name: userName,
-            village_context: locationContext || {},
             user_message: cleanText,
             messages: nextHistory,
             draft_state: draftStateRef.current,
+            current_gps: currentGps,
           }),
         });
 
@@ -262,7 +262,7 @@ export default function PopulationVoiceAssistant({
         const data = await res.json();
         const reply =
           data.reply_speech ||
-          "ขออภัยครับ ระบบไม่ได้รับคำตอบ รบกวนลองพูดอีกครั้งนะครับ";
+          "ขออภัยค่ะ ไซรัสไม่ได้รับคำตอบ รบกวนลองพูดอีกครั้งนะคะ";
 
         if (!isMountedRef.current) return;
 
@@ -279,19 +279,14 @@ export default function PopulationVoiceAssistant({
           onDataChanged?.(data.focus_household_id || null);
         }
 
-        // หากผู้ใช้บอกพัก/จบการสนทนา หรือผู้ช่วยกล่าวลา ไม่ต้องเปิดไมค์ฟังต่ออัตโนมัติ
         const isFarewell =
-          /พักแค่นี้|พอแค่นี้|หยุดก่อน|เลิกคุย|ปิดไมค์|ไม่ทำแล้ว|ไม่มีแล้ว/i.test(cleanText) ||
-          /พักผ่อนตามสบาย|เรียกผมได้ตลอดเวลา|สวัสดีครับ\s*$/i.test(reply);
+          /พักแค่นี้|พอแค่นี้|หยุดก่อน|เลิกคุย|ปิดไมค์|ไม่ทำแล้ว|ไม่มีแล้ว|พักก่อน/i.test(cleanText) ||
+          /พักผ่อนตามสบาย|เรียกไซรัสได้ตลอดเวลา|สวัสดีค่ะ\s*$|สวัสดีครับ\s*$/i.test(reply);
 
         speakText(reply, Boolean(data.success) && !isFarewell);
       } catch (err) {
         if (!isMountedRef.current) return;
-        let errMsg = "ขออภัยครับ เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ ลองพูดใหม่อีกครั้งนะครับ";
-        if (err?.message === "HTTP_404") {
-          errMsg =
-            "ยังไม่พบเส้น API ผู้ช่วยเสียงบนเซิร์ฟเวอร์ (404) กรุณาเช็กการเชื่อม populationVoiceRoutes ในไฟล์ server.js ของ Backend ครับ";
-        }
+        const errMsg = "ขออภัยค่ะ เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ ลองพูดใหม่อีกครั้งนะคะ";
         setMessages((prev) => [
           ...prev,
           { role: "assistant", text: errMsg, debug: err?.message || "" },
@@ -300,7 +295,7 @@ export default function PopulationVoiceAssistant({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [villageId, userName, locationContext, onDataChanged, onOpenIdScanner, stopSpeaking, stopListening]
+    [villageId, accountId, userName, currentGps, onDataChanged, onOpenIdScanner, stopSpeaking, stopListening]
   );
 
   const startListening = useCallback(() => {
@@ -309,7 +304,7 @@ export default function PopulationVoiceAssistant({
       (window.SpeechRecognition || window.webkitSpeechRecognition);
 
     if (!SpeechRec) {
-      alert("เบราว์เซอร์นี้ไม่รองรับการสั่งงานด้วยเสียง แนะนำใช้ Google Chrome หรือพิมพ์ในช่องด้านล่างแทนครับ");
+      alert("เบราว์เซอร์นี้ไม่รองรับการสั่งงานด้วยเสียง แนะนำใช้ Google Chrome หรือพิมพ์ในช่องด้านล่างแทนค่ะ");
       setStatus("IDLE");
       return;
     }
@@ -335,11 +330,8 @@ export default function PopulationVoiceAssistant({
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const piece = event.results[i][0].transcript;
-        if (event.results[i].isFinal) {
-          finalTranscript += piece;
-        } else {
-          interim += piece;
-        }
+        if (event.results[i].isFinal) finalTranscript += piece;
+        else interim += piece;
       }
       setInterimText(finalTranscript || interim);
     };
@@ -347,7 +339,7 @@ export default function PopulationVoiceAssistant({
     recognition.onerror = (event) => {
       if (!isMountedRef.current) return;
       if (event.error === "not-allowed") {
-        alert("กรุณากดอนุญาตการใช้ไมโครโฟนที่มุมบนของเบราว์เซอร์เพื่อคุยกับผู้ช่วยครับ");
+        alert("กรุณากดอนุญาตการใช้ไมโครโฟนที่มุมบนของเบราว์เซอร์เพื่อคุยกับไซรัสนะคะ");
       }
       setStatus("IDLE");
       setInterimText("");
@@ -358,19 +350,12 @@ export default function PopulationVoiceAssistant({
       recognitionRef.current = null;
       const textToSend = finalTranscript.trim();
       setInterimText("");
-      if (textToSend) {
-        sendMessageToAI(textToSend);
-      } else {
-        setStatus("IDLE");
-      }
+      if (textToSend) sendMessageToAI(textToSend);
+      else setStatus("IDLE");
     };
 
     recognitionRef.current = recognition;
-    try {
-      recognition.start();
-    } catch {
-      setStatus("IDLE");
-    }
+    try { recognition.start(); } catch { setStatus("IDLE"); }
   }, [stopSpeaking, stopListening, sendMessageToAI]);
 
   const speakText = useCallback(
@@ -399,8 +384,6 @@ export default function PopulationVoiceAssistant({
       }
 
       setStatus("SPEAKING");
-
-      // แปลงเลขบัตรประชาชนให้อ่านทีละหลักเว้นจังหวะแบบฟอร์มบัตรก่อนส่งออกเสียง
       const speechReadyText = formatTextForThaiSpeech(text);
 
       const speakWithBrowser = (fallbackText) => {
@@ -415,9 +398,7 @@ export default function PopulationVoiceAssistant({
           utter.lang = "th-TH";
           utter.rate = 1.02;
           const voices = window.speechSynthesis.getVoices() || [];
-          const thaiVoice = voices.find(
-            (v) => v.lang && v.lang.toLowerCase().includes("th")
-          );
+          const thaiVoice = voices.find((v) => v.lang && v.lang.toLowerCase().includes("th"));
           if (thaiVoice) utter.voice = thaiVoice;
           utter.onend = afterFinish;
           utter.onerror = afterFinish;
@@ -443,9 +424,7 @@ export default function PopulationVoiceAssistant({
 
         const chunkText = chunks[index];
         const remainingText = chunks.slice(index).join(" ");
-        const audio = new Audio(
-          `${API_URL}/api/public/tts?text=${encodeURIComponent(chunkText)}`
-        );
+        const audio = new Audio(`${API_URL}/api/public/tts?text=${encodeURIComponent(chunkText)}`);
         audio.playbackRate = 1.08;
         audioRef.current = audio;
 
@@ -453,13 +432,11 @@ export default function PopulationVoiceAssistant({
           if (speakSessionRef.current !== mySession) return;
           playChunk(index + 1);
         };
-
         audio.onerror = () => {
           if (speakSessionRef.current !== mySession) return;
           audioRef.current = null;
           speakWithBrowser(remainingText);
         };
-
         audio.play().catch((err) => {
           if (speakSessionRef.current !== mySession) return;
           audioRef.current = null;
@@ -477,88 +454,120 @@ export default function PopulationVoiceAssistant({
     [stopSpeaking, stopListening, startListening]
   );
 
-  const buildWelcomeGreetingFromRows = useCallback(
-    (rows) => {
-      const list = Array.isArray(rows) ? rows : [];
-      const loc = locationContext || {};
-      const villageText = loc.village_name
-        ? `หมู่ที่ ${loc.village_no || "-"} บ้าน${loc.village_name}`
-        : "หมู่บ้านของคุณ";
+  // สร้างคำทักทายของ "ไซรัส" (ผู้ช่วยหญิง) เรียงลำดับ เป้าหมาย -> บ้าน/ประชากร -> ผู้มาอาศัยแฝง
+  const buildCyrusGreeting = useCallback(
+    (briefing) => {
+      const village = briefing?.village || {};
+      const stats = briefing?.stats || {};
+      const arrivals = briefing?.floating_arrivals || [];
+      const callName = briefing?.caller_info?.display_call_name || `คุณ${userName}`;
 
-      const intro = `สวัสดีครับคุณ${userName} หน้านี้เป็นหน้าสำหรับจัดการข้อมูลทะเบียนประชากรและที่อยู่อาศัยของทุกคนใน${villageText} เพื่อใช้เป็นข้อมูลหลักของระบบครับ`;
+      const timeGreet = getThaiTimeGreeting();
+      const carePhrase = getWarmCarePhrase();
+      const villageLabel = village.village_name
+        ? `หมู่ที่ ${village.village_no || "-"} บ้าน${village.village_name}`
+        : "หมู่บ้านของเรา";
 
-      const totalHouses = list.length;
+      const parts = [];
+      parts.push(`${timeGreet} ${callName} ไซรัสเองค่ะ ${carePhrase}`);
 
-      if (totalHouses === 0) {
-        return `${intro} ตอนนี้ยังไม่พบข้อมูลบ้านและประชากรในหมู่บ้านนี้ครับ แนะนำให้เริ่มเพิ่มบ้านเลขที่และข้อมูลลูกบ้านได้เลย หรือจะใช้โหมดสแกนบัตรประชาชนก็ได้ครับ วันนี้ต้องการเริ่มจากบ้านเลขที่ไหนดีครับ?`;
-      }
-
-      const totalRecorded = list.reduce(
-        (sum, h) => sum + Number(h.current_count || 0),
-        0
-      );
-
-      const incompleteHouses = list
-        .map((h) => {
-          const cur = Number(h.current_count || 0);
-          const exp = Number(h.expected_member_count || 0);
-          return {
-            house_no: h.house_no,
-            missing: Math.max(0, exp - cur),
-          };
-        })
-        .filter((h) => h.missing > 0);
-
-      const totalMissing = incompleteHouses.reduce((sum, h) => sum + h.missing, 0);
-
-      if (totalMissing > 0) {
-        let missingDetail = "";
-        if (incompleteHouses.length === 1) {
-          missingDetail = `ที่บ้านเลขที่ ${incompleteHouses[0].house_no}`;
-        } else if (incompleteHouses.length <= 3) {
-          missingDetail =
-            "ได้แก่ " +
-            incompleteHouses
-              .map((h) => `บ้านเลขที่ ${h.house_no} ขาด ${h.missing} คน`)
-              .join(" และ ");
-        } else {
-          missingDetail = `ใน ${incompleteHouses.length} บ้านเลขที่ เช่น บ้านเลขที่ ${incompleteHouses[0].house_no}`;
+      // ลำดับที่ 1: ตรวจสอบว่าตั้ง "เป้าหมายการลงพื้นที่" แล้วหรือยัง
+      if (!stats.is_target_set) {
+        parts.push(
+          `ตอนนี้${villageLabel}ยังไม่ได้ตั้งเป้าหมายจำนวนบ้านและจำนวนประชากรทั้งหมดของหมู่บ้านค่ะ แนะนำให้ตั้งเป้าหมายก่อนเป็นอันดับแรกนะคะ สามารถบอกไซรัสได้เลย เช่น ตั้งเป้าบ้าน 100 หลัง ประชากร 350 คน ค่ะ`
+        );
+      } else if (stats.actual_houses === 0) {
+        parts.push(
+          `ตอนนี้ตั้งเป้าหมายของ${villageLabel}ไว้ที่ ${stats.target_houses} บ้านเลขที่ และประชากร ${stats.target_population} คน แต่ยังไม่ได้เพิ่มข้อมูลบ้านเลยค่ะ วันนี้เริ่มเพิ่มบ้านเลขที่แรกกันเลยไหมคะ?`
+        );
+      } else if (!stats.is_all_complete) {
+        const gaps = [];
+        if (stats.missing_houses_to_target > 0) {
+          gaps.push(`ยังขาดอีก ${stats.missing_houses_to_target} บ้านเลขที่`);
         }
-
-        return `${intro} ตอนนี้พบข้อมูลในหมู่บ้านแล้ว ${totalHouses} บ้านเลขที่ มีประชากรทั้งหมด ${totalRecorded} คน และยังขาดอีก ${totalMissing} คน ${missingDetail} ครับ แนะนำให้เพิ่มข้อมูลประชากรที่ยังขาดให้ครบนะครับ สามารถพูดสั่งหรือสแกนบัตรประชาชนได้เลยครับ`;
+        if (stats.missing_pop_to_target > 0) {
+          gaps.push(`ประชากรยังขาดจากเป้าหมายอีก ${stats.missing_pop_to_target} คน`);
+        }
+        if (stats.total_missing_in_houses > 0 && stats.incomplete_houses?.length > 0) {
+          const firstInc = stats.incomplete_houses[0];
+          gaps.push(`บ้านเลขที่ ${firstInc.house_no} ยังบันทึกไม่ครบอีก ${firstInc.missing} คน`);
+        }
+        parts.push(
+          `สรุปข้อมูล${villageLabel}ตอนนี้มี ${stats.actual_houses} จากเป้า ${stats.target_houses} บ้านเลขที่ และประชากร ${stats.actual_population} จากเป้า ${stats.target_population} คนค่ะ ${gaps.join(" และ ")} แนะนำให้เพิ่มข้อมูลที่ยังขาดให้ครบนะคะ`
+        );
+      } else {
+        parts.push(
+          `ข้อมูล${villageLabel}ตอนนี้ครบถ้วนตามเป้าหมายแล้วค่ะ มีทั้งหมด ${stats.actual_houses} บ้านเลขที่ และประชากร ${stats.actual_population} คน เยี่ยมมากเลยค่ะ`
+        );
       }
 
-      return `${intro} ตอนนี้พบข้อมูลในหมู่บ้านทั้งหมด ${totalHouses} บ้านเลขที่ และมีประชากรทั้งหมด ${totalRecorded} คน บันทึกครบถ้วนแล้วครับ วันนี้มีลูกบ้านหรือข้อมูลที่ต้องการเพิ่มอื่นๆ หรือไม่ครับ?`;
+      // ลำดับที่ 3: รายงานผู้มาอาศัยแฝงใหม่ (วันนี้ / เมื่อวาน) จากบ้านเช่า / โรงแรม / รีสอร์ท
+      if (arrivals.length > 0) {
+        const grouped = {};
+        for (const item of arrivals) {
+          const key = `${item.day_label}|${item.place_type_label}|${item.house_no}`;
+          if (!grouped[key]) {
+            grouped[key] = {
+              day: item.day_label,
+              type: item.place_type_label,
+              houseNo: item.house_no,
+              count: 0,
+            };
+          }
+          grouped[key].count += 1;
+        }
+        const summaryList = Object.values(grouped)
+          .slice(0, 3)
+          .map((g) => `${g.day}ที่${g.type}เลขที่ ${g.houseNo} จำนวน ${g.count} คน`)
+          .join(" และ");
+        parts.push(
+          `อ้อ ขอรายงานผู้มาอาศัยแฝงเพิ่มเติมค่ะ มีเจ้าของที่พักบันทึกผู้เข้าพักใหม่เข้ามาในระบบ รวม ${arrivals.length} คน ได้แก่ ${summaryList}ค่ะ`
+        );
+      }
+
+      if (stats.is_all_complete) {
+        parts.push(
+          `วันนี้${callName}มีลูกบ้านแจ้งเกิด ย้ายเข้า ย้ายออก หรือข้อมูลอื่นที่อยากให้ไซรัสช่วยดูแลเพิ่มเติมไหมคะ?`
+        );
+      } else if (stats.is_target_set) {
+        parts.push(
+          `วันนี้${callName}อยากเพิ่มบ้านเลขที่ใหม่ เพิ่มประชากร หรือใช้โหมดสแกนบัตรประชาชนดีคะ?`
+        );
+      }
+
+      return parts.join(" ");
     },
-    [userName, locationContext]
+    [userName]
   );
 
   const runFreshGreeting = useCallback(async () => {
-    let latestRows = households;
-    if (villageId) {
-      try {
-        const res = await fetch(`${API_URL}/api/households/${villageId}`);
-        const json = await res.json();
-        if (json?.success && Array.isArray(json.data)) {
-          latestRows = json.data;
-        }
-      } catch {}
-    }
+    if (!villageId) return;
+    try {
+      const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+      const res = await fetch(`${API_URL}/api/ai/population-briefing/${villageId}${qs}`);
+      const json = await res.json();
+      if (!isMountedRef.current) return;
 
-    if (!isMountedRef.current) return;
-    const greeting = buildWelcomeGreetingFromRows(latestRows);
-    setMessages([{ role: "assistant", text: greeting }]);
-    setNeedTapToStartAudio(false);
-    speakText(greeting, true);
-  }, [villageId, households, buildWelcomeGreetingFromRows, speakText]);
+      const greeting = json?.success
+        ? buildCyrusGreeting(json.data)
+        : `${getThaiTimeGreeting()} คุณ${userName} ไซรัสเองค่ะ วันนี้สบายดีไหมคะ มีข้อมูลบ้านหรือประชากรอะไรให้ไซรัสช่วยดูแลดีคะ?`;
+
+      setMessages([{ role: "assistant", text: greeting }]);
+      setNeedTapToStartAudio(false);
+      speakText(greeting, true);
+    } catch {
+      if (!isMountedRef.current) return;
+      const fallback = `${getThaiTimeGreeting()} คุณ${userName} ไซรัสเองค่ะ วันนี้สบายดีไหมคะ ต้องการให้ไซรัสช่วยเพิ่มบ้านหรือประชากรส่วนไหนดีคะ?`;
+      setMessages([{ role: "assistant", text: fallback }]);
+      speakText(fallback, true);
+    }
+  }, [villageId, accountId, userName, buildCyrusGreeting, speakText]);
 
   useEffect(() => {
-    if (hasGreetedRef.current) return;
-    if (!locationContext?.village_name || !villageId) return;
-
+    if (hasGreetedRef.current || !villageId) return;
     hasGreetedRef.current = true;
     runFreshGreeting();
-  }, [locationContext, villageId, runFreshGreeting]);
+  }, [villageId, runFreshGreeting]);
 
   const handleManualSubmit = (e) => {
     e.preventDefault();
@@ -597,14 +606,14 @@ export default function PopulationVoiceAssistant({
         className="fixed bottom-24 right-4 z-[90] flex items-center gap-2.5 px-4 py-3 rounded-full bg-gradient-to-r from-blue-600 to-emerald-600 text-white font-extrabold text-sm shadow-2xl border-2 border-white hover:scale-105 transition-all"
       >
         <Sparkles size={18} className="animate-pulse" />
-        <span>คุยกับผู้ช่วยเสียง</span>
+        <span>คุยกับไซรัส (Cyrus)</span>
       </button>
     );
   }
 
   return (
-    <div className="fixed bottom-20 right-3 left-3 sm:left-auto sm:w-[410px] z-[95] bg-white rounded-3xl shadow-2xl border-2 border-blue-200 overflow-hidden flex flex-col max-h-[78vh]">
-      {/* ส่วนหัว */}
+    <div className="fixed bottom-20 right-3 left-3 sm:left-auto sm:w-[410px] z-[95] bg-white rounded-3xl shadow-2xl border-2 border-blue-200 overflow-hidden flex flex-col max-h-[76vh]">
+      {/* ส่วนหัว Cyrus */}
       <div className="bg-gradient-to-r from-slate-900 via-blue-900 to-emerald-900 text-white px-4 py-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-2xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0">
@@ -612,7 +621,7 @@ export default function PopulationVoiceAssistant({
           </div>
           <div className="min-w-0">
             <div className="font-black text-sm flex items-center gap-1.5 truncate">
-              ผู้ช่วยเสียงบ้านเรา
+              ไซรัส (Cyrus)
               <span
                 className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
                   status === "LISTENING"
@@ -629,12 +638,12 @@ export default function PopulationVoiceAssistant({
                   : status === "SPEAKING"
                   ? "กำลังพูด..."
                   : status === "THINKING"
-                  ? "กำลังประมวลผล..."
+                  ? "กำลังคิด..."
                   : "พร้อมคุย"}
               </span>
             </div>
             <div className="text-[10px] text-slate-300 truncate">
-              พูดสั่งหรือสแกนบัตรประชาชนได้เลย
+              ตั้งเป้า • เพิ่มบ้าน • เพิ่มประชากร • สแกนบัตร
             </div>
           </div>
         </div>
@@ -670,7 +679,7 @@ export default function PopulationVoiceAssistant({
           <button
             type="button"
             onClick={handleResetConversation}
-            title="เริ่มคุยใหม่ / ตรวจสอบยอดล่าสุดอีกครั้ง"
+            title="อัปเดตรายงานล่าสุดจากไซรัส"
             className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"
           >
             <RotateCcw size={15} />
@@ -701,12 +710,12 @@ export default function PopulationVoiceAssistant({
           className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-xs font-extrabold text-amber-900 flex items-center justify-center gap-2 hover:bg-amber-100 transition"
         >
           <Volume2 size={16} className="text-amber-600 animate-bounce" />
-          แตะตรงนี้ 1 ครั้ง เพื่อให้ผู้ช่วยเริ่มพูดทักทายและเปิดไมค์อัตโนมัติ
+          แตะตรงนี้ 1 ครั้ง เพื่อให้ไซรัสพูดทักทายและเปิดไมค์อัตโนมัติ
         </button>
       )}
 
-      {/* พื้นที่บทสนทนา */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5 bg-slate-50 min-h-[180px] max-h-[34vh]">
+      {/* บทสนทนา */}
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5 bg-slate-50 min-h-[170px] max-h-[34vh]">
         {messages.map((m, idx) => (
           <div
             key={idx}
@@ -741,7 +750,7 @@ export default function PopulationVoiceAssistant({
           <div className="flex justify-start">
             <div className="px-3.5 py-2 rounded-2xl text-xs bg-white border border-slate-200 text-slate-500 flex items-center gap-2">
               <Loader2 size={14} className="animate-spin text-blue-600" />
-              กำลังตรวจสอบและบันทึกข้อมูล...
+              ไซรัสกำลังตรวจสอบและบันทึกข้อมูล...
             </div>
           </div>
         )}
@@ -793,7 +802,7 @@ export default function PopulationVoiceAssistant({
         </div>
       )}
 
-      {/* แผงปุ่มไมค์ */}
+      {/* แผงควบคุมไมโครโฟน */}
       <div className="p-3 bg-white border-t border-slate-200 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 cursor-pointer select-none">
@@ -833,7 +842,7 @@ export default function PopulationVoiceAssistant({
             </>
           ) : status === "SPEAKING" ? (
             <>
-              <StopCircle size={18} /> กำลังพูดอยู่ (แตะเพื่อพูดแทรก)
+              <StopCircle size={18} /> ไซรัสกำลังพูด (แตะเพื่อพูดแทรก)
             </>
           ) : status === "THINKING" ? (
             <>
@@ -841,7 +850,7 @@ export default function PopulationVoiceAssistant({
             </>
           ) : (
             <>
-              <Mic size={18} /> แตะเพื่อพูดคุยกับผู้ช่วย
+              <Mic size={18} /> แตะเพื่อพูดคุยกับไซรัส
             </>
           )}
         </button>
@@ -851,7 +860,7 @@ export default function PopulationVoiceAssistant({
             type="text"
             value={manualInput}
             onChange={(e) => setManualInput(e.target.value)}
-            placeholder="หรือพิมพ์ตอบตรงนี้ได้ เช่น เพิ่มบ้านเลขที่ 4 มี 4 คน..."
+            placeholder="เช่น ตั้งเป้าบ้าน 50 หลัง, เพิ่มบ้านเลขที่ 5 มี 4 คน..."
             className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-slate-800"
           />
           <button
