@@ -228,17 +228,77 @@ export default function CyrusGlobalAssistant() {
           const callName = prof?.display_call_name || `คุณ${cleanName}`;
           const greet = `สวัสดีค่ะ ${callName} ไซรัสเองค่ะ อยากให้ช่วยค้นหาร้านอาหาร ร้านกาแฟ ดูเมนูพร้อมภาพ หรือสั่งอาหารจองโต๊ะ บอกไซรัสได้เลยนะคะ`;
           setMessages([{ role: "assistant", text: greet }]);
+          speakText(greet, true);
+
         }
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, accountId]);
 
-  const speakText = useCallback(
+   const speakText = useCallback(
     (text, shouldAutoListenAfter = false) => {
       if (!text) return;
       stopSpeaking();
       stopListening();
+      const mySession = speakSessionRef.current;
+
+      const afterFinish = () => {
+        if (!isMountedRef.current || speakSessionRef.current !== mySession) return;
+        setStatus("IDLE");
+        if (shouldAutoListenAfter && autoListenRef.current) {
+          setTimeout(() => {
+            if (isMountedRef.current && speakSessionRef.current === mySession) startListening();
+          }, 350);
+        }
+      };
+
+      if (!voiceEnabledRef.current) {
+        afterFinish();
+        return;
+      }
+
+      setStatus("SPEAKING");
+
+      // เสียงภาษาไทยสำรองจากเครื่อง (ทำงานทันทีหากเสียงจากเซิร์ฟเวอร์ขัดข้อง)
+      const playBrowserFallback = (fallbackText) => {
+        if (typeof window !== "undefined" && "speechSynthesis" in window && fallbackText) {
+          try {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(fallbackText);
+            utter.lang = "th-TH";
+            utter.rate = 1.05;
+            utter.onend = () => afterFinish();
+            utter.onerror = () => afterFinish();
+            window.speechSynthesis.speak(utter);
+            return;
+          } catch {}
+        }
+        afterFinish();
+      };
+
+      const chunks = splitTextForTTS(text, 150);
+
+      const playChunk = (index) => {
+        if (!isMountedRef.current || speakSessionRef.current !== mySession) return;
+        if (index >= chunks.length) {
+          afterFinish();
+          return;
+        }
+        const audio = new Audio(`${API_URL}/api/public/tts?text=${encodeURIComponent(chunks[index])}`);
+        audio.playbackRate = 1.08;
+        audioRef.current = audio;
+        audio.onended = () => playChunk(index + 1);
+        audio.onerror = () => playBrowserFallback(chunks.slice(index).join(" "));
+        audio.play().catch(() => playBrowserFallback(chunks.slice(index).join(" ")));
+      };
+
+      playChunk(0);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [stopSpeaking, stopListening]
+  );
+
       const mySession = speakSessionRef.current;
 
       const afterFinish = () => {
