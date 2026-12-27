@@ -1019,7 +1019,8 @@ if (/(80\s?%|ขยายจอ|จอใหญ่|ขอภาพใหญ่)/
       : status === "THINKING" ? "from-amber-400 via-orange-500 to-cyan-400 shadow-[0_0_85px_rgba(251,191,36,0.65)]"
       : "from-cyan-500 via-blue-600 to-emerald-500 shadow-[0_0_70px_rgba(6,182,212,0.45)]";
 
-    const dynamicScale = status === "SPEAKING" ? 1 + voiceEnergy * 0.14 : status === "LISTENING" ? 1.06 : 1;
+    const hasFocusContent = Boolean(visualStage);
+
 
     return (
       <div className="fixed inset-0 z-[200] bg-slate-950 text-white flex flex-col justify-between overflow-hidden select-none">
@@ -1099,7 +1100,9 @@ if (/(80\s?%|ขยายจอ|จอใหญ่|ขอภาพใหญ่)/
             onClose={() => setVisualStage(null)}
             onSendCommand={sendMessageToCyrus}
             userGps={userGps}
+            isGlassesFocus={hasFocusContent}
           />
+
 
         </div>
 
