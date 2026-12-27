@@ -10,6 +10,8 @@ import {
 import { matchVoiceNavigation } from "../utils/cyrus/cyrusRoutesConfig";
 import { parseEmotionFromText, extractYoutubeCommand } from "../utils/cyrus/cyrusVoiceEngine";
 import { learnFromUserSpeech, buildCyrusPersona } from "../utils/cyrus/cyrusPersonaEngine";
+import CyrusInfoCard from "./CyrusInfoCard";
+
 
 
 const RAW_API_URL = import.meta.env.VITE_API_URL || "https://api.banrao.life";
@@ -1059,6 +1061,10 @@ export default function CyrusGlobalAssistant() {
                 <span className="text-xs font-black text-cyan-300">ข้อมูลที่เรียกดู</span>
                 <button type="button" onClick={() => setVisualStage(null)} className="text-[11px] text-slate-400 hover:text-white">ซ่อนภาพ</button>
               </div>
+                    {visualStage.mode === "INFO_CARD" && visualStage.card && (
+                 <CyrusInfoCard card={visualStage.card} onClose={() => setVisualStage(null)} onAction={sendMessageToCyrus} />
+                )}
+
               {visualStage.mode === "SHOP_LIST" && Array.isArray(visualStage.shops) && (
                 <div className="space-y-2">
                   {visualStage.shops.map((s) => (
@@ -1278,6 +1284,10 @@ export default function CyrusGlobalAssistant() {
               </div>
             </div>
           )}
+
+            {visualStage.mode === "INFO_CARD" && visualStage.card && (
+             <CyrusInfoCard card={visualStage.card} onClose={() => setVisualStage(null)} onAction={sendMessageToCyrus} />
+            )}
 
           {visualStage.mode === "SHOP_LIST" && Array.isArray(visualStage.shops) && (
             <div className="space-y-2">
