@@ -7,6 +7,10 @@ import {
   Navigation, PhoneCall, Maximize2, Minimize2, CheckCircle2, GripVertical,
   Store, Truck, LocateFixed, Award, PackageCheck, Eye, EyeOff
 } from "lucide-react";
+import { matchVoiceNavigation } from "../utils/cyrus/cyrusRoutesConfig";
+import { parseEmotionFromText, extractYoutubeCommand } from "../utils/cyrus/cyrusVoiceEngine";
+import { learnFromUserSpeech, buildCyrusPersona } from "../utils/cyrus/cyrusPersonaEngine";
+
 
 const RAW_API_URL = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 const API_URL = String(RAW_API_URL).trim().replace(/^\[.*\]\((.*)\)$/, "$1").replace(/\/+$/, "");
@@ -16,74 +20,6 @@ const FAB_POS_KEY = "cyrus_fab_pos_v1";
 
 // รองรับสำเนียงไทย, ลาว/อีสาน, อักษรลาว และภาษาอังกฤษ
 const WAKE_WORD_REGEX = /(?:(?:ไซ|ไซย|ไช|ไชย|ไส|ไสย|ซาย|ซัย|ซี|ซิ|เซ)(?:รัส|รัด|รัตน์|รัต|รัป|รุต|ลัส|ลัด|ลาส|หลัส|หลัด|หลาส)|(?:ໄຊ|ໄຊຍ|ຊາຍ)(?:ຣັດ|ລັດ|ຣັສ|ລັສ|ຣັບ|ລັບ)|(?:cy|sy|si|sai|say|zy|xy)\s?(?:rus|russ|ras|rat|lat|lus|las))/i;
-
-// ตารางเส้นทางครบทุกหน้าจาก App.jsx
-const VOICE_NAV_ROUTES = [
-  // ระบบบัญชี (ใช้ได้ตั้งแต่ก่อน Login)
-  { path: "/login", label: "หน้าเข้าสู่ระบบ", regex: /(เข้าสู่ระบบ|ล็อกอิน|ล็อคอิน|ลงชื่อเข้าใช้)/i },
-  { path: "/register", label: "หน้าสมัครสมาชิก", regex: /(สมัครสมาชิก|ลงทะเบียน|สร้างบัญชี)/i },
-
-  // ร้านค้าและออเดอร์
-  { path: "/my-shop", label: "หน้าร้านค้าของฉัน", regex: /(ร้านค้าของฉัน|ร้านของฉัน|จัดการร้าน|หลังร้าน|เปิดร้านฉัน)/i },
-  { path: "/merchant-studio", label: "หน้าสตูดิโอร้านค้าและสแกนบาร์โค้ด", regex: /(สตูดิโอ|สแกนบาร์โค้ด|จัดการสต็อก|สต็อกสินค้า)/i },
-  { path: "/orders", label: "หน้ารายการคำสั่งซื้อและออเดอร์", regex: /(คำสั่งซื้อ|ออเดอร์ของฉัน|ดูออเดอร์|เช็กออเดอร์|เช็คออเดอร์|ติดตามพัสดุ)/i },
-  { path: "/bookings", label: "หน้ารายการจอง", regex: /(รายการจอง|การจองของฉัน|ดูการจอง)/i },
-
-  // เรียกรถ & ไรเดอร์
-  { path: "/taxis", label: "หน้าเรียกรถและแท็กซี่", regex: /(เรียกรถ|แท็กซี่|วินมอเตอร์ไซค์|หารถรับส่ง)/i },
-  { path: "/shipper-register", label: "หน้าสมัครไรเดอร์", regex: /(สมัครไรเดอร์|สมัครคนขับ|สมัครส่งของ)/i },
-  { path: "/shipper-jobs", label: "หน้ากระดานงานไรเดอร์", regex: /(งานไรเดอร์|งานส่งของ|กระดานงานไรเดอร์|รับงานส่งของ)/i },
-
-  // การเงิน & สมาชิก
-  { path: "/wallet", label: "หน้ากระเป๋าเงิน", regex: /(กระเป๋าเงิน|วอลเล็ต|วอเล็ต|หน้าโอนเงิน|ไปโอนเงิน|เติมเงิน)/i },
-  { path: "/bank-accounts", label: "หน้าบัญชีธนาคาร", regex: /(บัญชีธนาคาร|ผูกบัญชี)/i },
-  { path: "/packages", label: "หน้าแพ็กเกจสมาชิก", regex: /(แพ็กเกจ|อัปเกรด|สมาชิกวีไอพี|vip)/i },
-  { path: "/profile", label: "หน้าตั้งค่าบัญชีและโปรไฟล์", regex: /(ตั้งค่าบัญชี|โปรไฟล์|ข้อมูลส่วนตัว)/i },
-  { path: "/chat", label: "หน้าแชทข้อความ", regex: /(แชท|ข้อความ|กล่องข้อความ)/i },
-  { path: "/post-vedio", label: "หน้าโพสต์วิดีโอ", regex: /(โพสต์วิดีโอ|ลงวิดีโอ|อัปโหลดวิดีโอ)/i },
-  { path: "/media", label: "หน้าวิดีโอและสื่อชุมชน", regex: /(วิดีโอ|ดูคลิป|มีเดีย|สื่อชุมชน)/i },
-  { path: "/team", label: "หน้าทีมงานและเครือข่าย", regex: /(ทีมงาน|เครือข่าย|ผู้แนะนำ)/i },
-
-  // บริการในชุมชน
-  { path: "/nearby-hotels", label: "หน้าโรงแรมใกล้ฉัน", regex: /(โรงแรมใกล้ฉัน|ที่พักใกล้ฉัน)/i },
-  { path: "/hotel-map", label: "หน้าแผนที่โรงแรม", regex: /(แผนที่โรงแรม|แผนที่ที่พัก)/i },
-  { path: "/monthly-rentals", label: "หน้าห้องเช่ารายเดือน", regex: /(ห้องเช่า|หอพัก|เช่ารายเดือน)/i },
-  { path: "/hotels", label: "หน้าค้นหาโรงแรมและที่พัก", regex: /(โรงแรม|ที่พัก|รีสอร์ท)/i },
-  { path: "/restaurants", label: "หน้าร้านอาหาร", regex: /(หน้าร้านอาหาร|รวมร้านอาหาร)/i },
-  { path: "/mechanics", label: "หน้าช่างซ่อมและอู่ซ่อมรถ", regex: /(ช่างซ่อม|อู่ซ่อมรถ|รถเสีย|หาช่าง)/i },
-  { path: "/jobs", label: "หน้าหางานชุมชน", regex: /(หางาน|สมัครงาน|ตำแหน่งงาน)/i },
-  { path: "/add-place", label: "หน้าเพิ่มสถานที่ชุมชน", regex: /(เพิ่มสถานที่|ปักหมุดสถานที่)/i },
-  { path: "/my-places", label: "หน้าสถานที่ของฉัน", regex: /(สถานที่ของฉัน|ที่พักของฉัน)/i },
-
-  // ระบบประปาและบริหารจัดการหมู่บ้าน
-  { path: "/my-water-bills", label: "หน้าบิลค่าน้ำของฉัน", regex: /(บิลค่าน้ำ|จ่ายค่าน้ำ|ค่าน้ำของฉัน)/i },
-  { path: "/water-billing", label: "หน้าจดมิเตอร์น้ำและรายงาน", regex: /(จดมิเตอร์|ประปาหมู่บ้าน|ระบบประปา)/i },
-  { path: "/water-users", label: "หน้ารายชื่อผู้ใช้น้ำประปา", regex: /(ผู้ใช้น้ำ|สมาชิกประปา)/i },
-  { path: "/water-request", label: "หน้าขอติดตั้งน้ำประปา", regex: /(ขอใช้น้ำ|ติดตั้งประปา)/i },
-  { path: "/manage-population", label: "หน้าจัดการประชากร", regex: /(จัดการประชากร|ทะเบียนราษฎร์|หน้าประชากร|ข้อมูลลูกบ้าน)/i },
-  { path: "/add-household", label: "หน้าเพิ่มครัวเรือน", regex: /(เพิ่มครัวเรือน|เพิ่มบ้าน)/i },
-  { path: "/community-leaders", label: "หน้าทำเนียบผู้นำและคณะทำงาน", regex: /(ทำเนียบผู้นำ|คณะทำงาน|ผู้นำชุมชน)/i },
-  { path: "/assign-position", label: "หน้าแต่งตั้งตำแหน่ง", regex: /(แต่งตั้งตำแหน่ง|มอบหมายตำแหน่ง)/i },
-  { path: "/manage-area", label: "หน้าจัดการโครงสร้างพื้นที่", regex: /(โครงสร้างพื้นที่|จัดการพื้นที่)/i },
-  { path: "/menu-management", label: "หน้าจัดการเมนูระบบ", regex: /(จัดการเมนู)/i },
-  { path: "/position-management", label: "หน้าจัดการตำแหน่ง", regex: /(จัดการตำแหน่ง)/i },
-
-  // หน้าหลักและตลาดชุมชน
-  { path: "/shop", label: "หน้าร้านค้าชุมชน", regex: /(หน้าร้านค้า|ตลาดชุมชน|ไปตลาด|หน้าช้อป|ช้อปปิ้ง|ไปซื้อของ|หาร้านใกล้ฉัน)/i },
-  { path: "/dashboard", label: "หน้าแดชบอร์ด", regex: /(แดชบอร์ด|หน้าสรุป)/i },
-  { path: "/", label: "หน้าแรก", regex: /(หน้าแรก|หน้าหลัก|หน้าโฮม|กลับโฮม)/i },
-];
-
-function matchVoiceNavigation(text) {
-  const clean = String(text || "").trim();
-  if (!clean) return null;
-  const hasNavVerb = /(พาไป|พาผมไป|พาฉันไป|ไปที่|ไปหน้า|เปิดหน้า|ดูหน้า|เข้าหน้า|กลับไป|เปิด|ดู|ไป|เข้าสู่|สมัคร|ลงทะเบียน)/i.test(clean);
-  if (!hasNavVerb && clean.length > 25) return null;
-  for (const r of VOICE_NAV_ROUTES) {
-    if (r.regex.test(clean)) return r;
-  }
-  return null;
-}
 
 function loadSavedSession(accountId) {
   if (!accountId) return null;
@@ -190,7 +126,8 @@ export default function CyrusGlobalAssistant() {
   const [interimText, setInterimText] = useState("");
   const [manualInput, setManualInput] = useState("");
   const [messages, setMessages] = useState([]);
-  const [voiceEnergy, setVoiceEnergy] = useState(0); // ความแรงเสียงพูดแบบเรียลไทม์สำหรับวงแหวนไซบอร์ก
+  const [voiceEnergy, setVoiceEnergy] = useState(0);
+  const [currentEmotionLabel, setCurrentEmotionLabel] = useState("");
 
   const [userGps, setUserGps] = useState(() => readCachedCoords());
   const [gpsAccuracyLabel, setGpsAccuracyLabel] = useState(() => (readCachedCoords() ? "พร้อมใช้งาน" : "รอจับพิกัด"));
@@ -228,7 +165,6 @@ export default function CyrusGlobalAssistant() {
   const chatEndRef = useRef(null);
   const isMountedRef = useRef(true);
 
-  // Refs สำหรับระบบตรวจจับเสียงพูดแทรก (Smart Barge-In ด้วย Web Audio API + Echo Cancellation)
   const micStreamRef = useRef(null);
   const audioCtxRef = useRef(null);
   const analyserRef = useRef(null);
@@ -317,7 +253,6 @@ export default function CyrusGlobalAssistant() {
     setWakeWordActive(false);
   }, []);
 
-  // เปิดไมโครโฟนพร้อมระบบตัดเสียงสะท้อน (Echo Cancellation) เพื่อจับเสียงพูดแทรกได้แม่นยำ
   const ensureBargeInAnalyser = useCallback(async () => {
     if (analyserRef.current && audioCtxRef.current?.state !== "closed") {
       if (audioCtxRef.current.state === "suspended") {
@@ -328,11 +263,7 @@ export default function CyrusGlobalAssistant() {
     if (!navigator.mediaDevices?.getUserMedia) return null;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       if (!isMountedRef.current) {
         stream.getTracks().forEach((t) => t.stop());
@@ -444,7 +375,6 @@ export default function CyrusGlobalAssistant() {
     return null;
   }, [accountId, trustSession]);
 
-  // เริ่มเฝ้าฟังเสียงพูดแทรกขณะไซรัสกำลังพูด (Smart Barge-In)
   const startBargeInWatch = useCallback(
     async (mySession) => {
       if (!autoListenRef.current) return;
@@ -469,7 +399,6 @@ export default function CyrusGlobalAssistant() {
         const rms = Math.sqrt(sumSq / dataArray.length);
         setVoiceEnergy(Math.min(1, rms * 5));
 
-        // หน่วง 500ms แรกกันเสียงเริ่มต้น แล้วตรวจจับเสียงพูดแทรกต่อเนื่อง ~220ms
         if (Date.now() - startedAt > 500) {
           if (rms > 0.085) {
             loudFrames += 1;
@@ -491,12 +420,19 @@ export default function CyrusGlobalAssistant() {
     [ensureBargeInAnalyser, stopSpeaking]
   );
 
+  // ระบบพูดพร้อมอารมณ์ (กระซิบ, ดีใจ, เสียใจ, ตะโกน, เล่านิทาน, ผู้สูงอายุ)
   const speakText = useCallback(
-    (text, shouldAutoListenAfter = true) => {
-      if (!text) return;
+    (rawText, shouldAutoListenAfter = true) => {
+      if (!rawText) return;
       stopSpeaking();
       stopListening();
       const mySession = speakSessionRef.current;
+
+    const currentPersona = buildCyrusPersona(userData);
+      const { cleanText, profile } = parseEmotionFromText(rawText, currentPersona.age_group);
+      setCurrentEmotionLabel(profile.label !== "ปกติ" ? profile.label : "");
+
+      setCurrentEmotionLabel(profile.label !== "ปกติ" ? profile.label : "");
 
       const afterFinish = () => {
         if (!isMountedRef.current || speakSessionRef.current !== mySession) return;
@@ -516,7 +452,6 @@ export default function CyrusGlobalAssistant() {
       setStatus("SPEAKING");
       statusRef.current = "SPEAKING";
 
-      // เปิดระบบตรวจจับเสียงพูดแทรกทันทีที่ไซรัสเริ่มพูด
       startBargeInWatch(mySession);
 
       const playBrowserFallback = (fallbackText) => {
@@ -525,7 +460,9 @@ export default function CyrusGlobalAssistant() {
             window.speechSynthesis.cancel();
             const utter = new SpeechSynthesisUtterance(cleanTextForThaiTTS(fallbackText));
             utter.lang = "th-TH";
-            utter.rate = 1.0;
+            utter.rate = profile.rate;
+            utter.pitch = profile.pitch;
+            utter.volume = profile.volume;
             const voices = window.speechSynthesis.getVoices() || [];
             const femaleThai = voices.find((v) => /th/i.test(v.lang) && /(premwadee|kanya|google|female|หญิง)/i.test(v.name)) || voices.find((v) => /th/i.test(v.lang));
             if (femaleThai) utter.voice = femaleThai;
@@ -538,13 +475,14 @@ export default function CyrusGlobalAssistant() {
         afterFinish();
       };
 
-      const chunks = splitNaturalThaiChunks(text, 175);
+      const chunks = splitNaturalThaiChunks(cleanText, 175);
       if (chunks.length === 0) { afterFinish(); return; }
 
       const preloaded = chunks.map((chunk) => {
         const a = new Audio(`${API_URL}/api/public/tts?text=${encodeURIComponent(chunk)}`);
         a.preload = "auto";
-        a.playbackRate = 1.0;
+        a.playbackRate = profile.rate;
+        a.volume = profile.volume;
         return a;
       });
 
@@ -565,13 +503,18 @@ export default function CyrusGlobalAssistant() {
   );
 
   useEffect(() => {
-    if ((isOpen || isZeroUiMode) && messagesRef.current.length === 0) {
-      if (!accountId) {
-        const guestGreet = "สวัสดีค่ะ ไซรัสพร้อมดูแลแล้วค่ะ ตอนนี้คุณยังไม่ได้เข้าสู่ระบบ พูดสั่งได้เลยว่าอยากเข้าสู่ระบบ หรือสมัครสมาชิกใหม่นะคะ";
-        setMessages([{ role: "assistant", text: guestGreet }]);
+         if (!accountId) {
+        const p = buildCyrusPersona(userData);
+        const guestGreet = p.has_preferred_name
+          ? `[happy] สวัสดีค่ะ ${p.call_user} ${p.cyrus_self}จำได้นะคะ วันนี้อยากดูร้านค้า เล่านิทาน หรือเปิดยูทูปดีคะ`
+          : `[happy] สวัสดีค่ะ ไซรัสพร้อมดูแลแล้วค่ะ อยากให้ไซรัสเรียกคุณว่าอะไรดีคะ บอกชื่อไว้ได้เลยเดี๋ยวไซรัสจำไว้ให้ค่ะ`;
+        const { cleanText } = parseEmotionFromText(guestGreet, p.age_group);
+        setMessages([{ role: "assistant", text: cleanText }]);
         speakText(guestGreet, true);
         return;
       }
+
+
       fetchSecurityStatus().then((prof) => {
         if (!isMountedRef.current || messagesRef.current.length > 0) return;
         const callName = prof?.display_call_name || (cleanName ? `คุณ${cleanName}` : "ผู้ใช้งาน");
@@ -652,8 +595,11 @@ export default function CyrusGlobalAssistant() {
 
       const nextHistory = [...messagesRef.current, { role: "user", text: cleanText }];
       setMessages(nextHistory);
+            learnFromUserSpeech(cleanText);
+      const activePersona = buildCyrusPersona(userData);
 
-      // 0) คำสั่งหยุดพักการสนทนา (กลับสู่โหมดรอเรียกชื่อ "ไซรัส")
+
+      // 0) คำสั่งหยุดพักการสนทนา
       if (/^(พอแค่นี้|พักก่อน|หยุดฟัง|ปิดไมค์|เงียบก่อน|ไว้คุยกันใหม่)/i.test(cleanText)) {
         const bye = "ได้ค่ะ ไซรัสพักรออยู่ตรงนี้นะคะ อยากคุยเมื่อไหร่แค่เรียกชื่อไซรัสได้เลยค่ะ";
         setMessages((prev) => [...prev, { role: "assistant", text: bye }]);
@@ -684,7 +630,18 @@ export default function CyrusGlobalAssistant() {
         return;
       }
 
-      // 2) คำสั่งออกจากระบบด้วยเสียง
+      // 2) คำสั่งเชื่อมต่อ YouTube (เปิดการ์ตูน / เพลง / คลิป)
+      const ytCmd = extractYoutubeCommand(cleanText);
+      if (ytCmd) {
+        window.open(ytCmd.url, "_blank", "noopener,noreferrer");
+        const reply = `[happy] เปิดยูทูปค้นหา ${ytCmd.query} ให้แล้วค่ะ สนุกกับการรับชมนะคะ`;
+        const { cleanText: displayReply } = parseEmotionFromText(reply);
+        setMessages((prev) => [...prev, { role: "assistant", text: displayReply }]);
+        speakText(reply, true);
+        return;
+      }
+
+      // 3) คำสั่งออกจากระบบด้วยเสียง
       if (/ออกจากระบบ|ล็อกเอาท์|ล็อคเอาท์|logout/i.test(cleanText)) {
         localStorage.removeItem("userData");
         localStorage.removeItem("token");
@@ -699,7 +656,7 @@ export default function CyrusGlobalAssistant() {
         return;
       }
 
-      // 3) ดักคำสั่งค้นหาพิกัดทันทีในเครื่อง
+      // 4) ดักคำสั่งค้นหาพิกัดทันทีในเครื่อง
       if (/ค้นหาพิกัด|หาพิกัด|ค้นหาตำแหน่ง|หาตำแหน่ง|อัปเดตตำแหน่ง|จับพิกัด/i.test(cleanText)) {
         resolveReliableGps(false);
         const reply = "กำลังอัปเดตพิกัดตำแหน่งปัจจุบันให้เดี๋ยวนี้เลยค่ะ";
@@ -708,9 +665,16 @@ export default function CyrusGlobalAssistant() {
         return;
       }
 
-      // 4) ดักคำสั่งเสียงเปลี่ยนหน้าทันทีในเครื่อง (0.1 วิ)
-      const matchedRoute = matchVoiceNavigation(cleanText);
+      // 5) ดักคำสั่งเสียงเปลี่ยนหน้าทันที (แยกสิทธิ์ Guest vs สมาชิกชุมชน)
+      const matchedRoute = matchVoiceNavigation(cleanText, Boolean(accountId));
       if (matchedRoute && !pendingChallenge) {
+        if (matchedRoute.requiresLogin) {
+          navigate("/login");
+          const reply = `หน้า${matchedRoute.label}เป็นระบบชุมชนและการเงิน เพื่อความปลอดภัยกรุณาเข้าสู่ระบบก่อนนะคะ ไซรัสพามาหน้าเข้าสู่ระบบให้แล้วค่ะ`;
+          setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+          speakText(reply, true);
+          return;
+        }
         if (matchedRoute.path === "/shop") resolveReliableGps(true);
         navigate(matchedRoute.path);
         const reply = `พาไปที่${matchedRoute.label}เรียบร้อยแล้วค่ะ`;
@@ -719,15 +683,7 @@ export default function CyrusGlobalAssistant() {
         return;
       }
 
-      // 5) ถ้ายังไม่ได้ Login และถามเรื่องอื่นๆ ให้แนะนำ Login ก่อน
-      if (!accountId) {
-        const reply = "ตอนนี้คุณยังไม่ได้เข้าสู่ระบบค่ะ พูดว่า เข้าสู่ระบบ หรือ สมัครสมาชิก เพื่อให้ไซรัสพาไปเริ่มต้นใช้งานได้เลยนะคะ";
-        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
-        speakText(reply, true);
-        return;
-      }
-
-      // 6) คำสั่งอื่นๆ ส่งเข้าหลังบ้าน AI ตามปกติ
+      // 6) ส่งเข้าหลังบ้าน AI (รองรับทั้งสมาชิกและ Guest ที่ยังไม่ Login)
       setStatus("THINKING");
       statusRef.current = "THINKING";
 
@@ -737,7 +693,10 @@ export default function CyrusGlobalAssistant() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            account_id: accountId,
+            account_id: accountId || "GUEST",
+            is_guest: !accountId,
+             user_persona: activePersona,
+
             session_token: trustSession?.session_token || "",
             page_path: location.pathname,
             user_message: cleanText,
@@ -749,14 +708,15 @@ export default function CyrusGlobalAssistant() {
           }),
         });
         const data = await res.json();
-        const reply = data.reply_speech || "ขอโทษค่ะ ลองพูดอีกครั้งนะคะ";
+        const rawReply = data.reply_speech || "ขอโทษค่ะ ลองพูดอีกครั้งนะคะ";
+        const { cleanText: displayReply } = parseEmotionFromText(rawReply);
 
         if (!isMountedRef.current) return;
-        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        setMessages((prev) => [...prev, { role: "assistant", text: displayReply }]);
 
-        if (data.session_update) { setTrustSession(data.session_update); saveSession(accountId, data.session_update); }
+        if (data.session_update && accountId) { setTrustSession(data.session_update); saveSession(accountId, data.session_update); }
         if (data.challenge_cleared) setPendingChallenge(null);
-        if (data.require_verification) { setShowVerifyChoice(true); if (data.preferred_method === "PIN") setShowPinPad(true); }
+        if (data.require_verification && accountId) { setShowVerifyChoice(true); if (data.preferred_method === "PIN") setShowPinPad(true); }
         if (data.commerce_state) setCommerceState(data.commerce_state);
         if (data.visual_stage) setVisualStage(data.visual_stage);
 
@@ -784,7 +744,7 @@ export default function CyrusGlobalAssistant() {
 
         const isFarewell = /พอแค่นี้|พักก่อน|ขอบคุณมาก|ปิดไมค์|ไม่เอาแล้ว/i.test(cleanText);
         if (act?.type !== "AUDIO_MUTE") {
-          speakText(reply, !isFarewell && !data.require_verification);
+          speakText(rawReply, !isFarewell && !data.require_verification);
         }
       } catch {
         if (!isMountedRef.current) return;
@@ -796,7 +756,6 @@ export default function CyrusGlobalAssistant() {
     [accountId, trustSession, location.pathname, pendingChallenge, navShop, navigate, stopSpeaking, stopListening, speakText, resolveReliableGps]
   );
 
-  // ระบบฟังเสียงต่อเนื่องแบบอัจฉริยะ (รอจังหวะพูดจบ 1.1 วิ + ต่อไมค์อัตโนมัติไม่หลุด)
   const startListening = useCallback(() => {
     const SpeechRec = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
     if (!SpeechRec) return;
@@ -842,7 +801,6 @@ export default function CyrusGlobalAssistant() {
       const preview = (finalTranscript + " " + interim).trim();
       setInterimText(preview);
 
-      // รอจังหวะเงียบ 1.1 วินาทีหลังคำสุดท้าย เพื่อให้พูดได้เป็นธรรมชาติไม่โดนตัดกลางประโยค
       if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
       if (preview.length > 0) {
         silenceTimerRef.current = setTimeout(() => {
@@ -878,7 +836,6 @@ export default function CyrusGlobalAssistant() {
         return;
       }
 
-      // ถ้าผู้ใช้ยังไม่ได้พูดและเบราว์เซอร์ตัดรอบไมค์ไป ให้ต่อไมค์ฟังรอต่ออัตโนมัติ (ไร้ปุ่ม)
       if (autoListenRef.current && (isOpenRef.current || isZeroUiRef.current) && statusRef.current === "LISTENING") {
         autoRestartTimerRef.current = setTimeout(() => {
           if (isMountedRef.current && autoListenRef.current && (isOpenRef.current || isZeroUiRef.current) && statusRef.current === "LISTENING") {
@@ -900,7 +857,6 @@ export default function CyrusGlobalAssistant() {
     }
   }, [stopWakeListener, stopSpeaking, stopListening, sendMessageToCyrus]);
 
-  // ระบบ Wake-Word: รอฟังคำว่า "ไซรัส" / "Cyrus" เบื้องหลังทุกหน้า
   const startWakeListener = useCallback(() => {
     if (shouldHide || isOpenRef.current || isZeroUiRef.current || wakeRecRef.current) return;
     const SpeechRec = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -980,7 +936,6 @@ export default function CyrusGlobalAssistant() {
     };
   }, [shouldHide, isOpen, isZeroUiMode, startWakeListener, stopWakeListener]);
 
-  // เมื่อเข้าโหมด Zero-UI หรือเปิดหน้าต่าง ให้เริ่มฟังอัตโนมัติทันทีถ้าสถานะว่างอยู่
   useEffect(() => {
     if ((isOpen || isZeroUiMode) && autoListen && status === "IDLE" && messagesRef.current.length > 0) {
       const t = setTimeout(() => {
@@ -1027,9 +982,7 @@ export default function CyrusGlobalAssistant() {
   const cartCount = (commerceState?.cart || []).reduce((s, i) => s + Number(i.quantity || 1), 0);
   const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant")?.text || "";
 
-  // =========================================================================
-  // โหมดแว่นตาไซบอร์ก (ZERO-UI SMART GLASSES HUD — ไร้ปุ่ม 100%)
-  // =========================================================================
+  // โหมดแว่นตาไซบอร์ก (ZERO-UI SMART GLASSES HUD)
   if (isZeroUiMode) {
     const coreRingColor =
       status === "LISTENING" ? "from-rose-500 via-fuchsia-500 to-cyan-400 shadow-[0_0_95px_rgba(244,63,94,0.7)]"
@@ -1049,11 +1002,10 @@ export default function CyrusGlobalAssistant() {
           }}
         />
 
-        {/* แถบบนแบบ Minimal HUD */}
         <div className="relative z-10 flex items-center justify-between px-5 py-4">
           <div className="flex items-center gap-2 text-xs font-mono text-cyan-300/90">
             <span className={`w-2.5 h-2.5 rounded-full animate-ping ${status === "LISTENING" ? "bg-rose-400" : "bg-emerald-400"}`} />
-            <span>CYRUS ZERO-UI • FULL HANDS-FREE</span>
+            <span>CYRUS ZERO-UI • {accountId ? "ONLINE" : "GUEST"} {currentEmotionLabel ? `• ${currentEmotionLabel}` : ""}</span>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -1073,7 +1025,6 @@ export default function CyrusGlobalAssistant() {
           </div>
         </div>
 
-        {/* กลางจอ: แกนพลังงาน Cyborg Cyrus ไร้ปุ่ม */}
         <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 gap-6 overflow-y-auto">
           <div
             onClick={handleMicClick}
@@ -1102,7 +1053,6 @@ export default function CyrusGlobalAssistant() {
             )}
           </div>
 
-          {/* แสดงภาพร้านค้า / เมนู / แผนที่ ลอยขึ้นมาเฉพาะตอนเรียกดู */}
           {visualStage && (
             <div className="w-full max-w-md bg-slate-900/90 border border-cyan-500/40 rounded-3xl p-3.5 backdrop-blur-xl shadow-2xl max-h-[38vh] overflow-y-auto">
               <div className="flex items-center justify-between mb-2">
@@ -1147,7 +1097,6 @@ export default function CyrusGlobalAssistant() {
           )}
         </div>
 
-        {/* แถบล่าง Minimal Status */}
         <div className="relative z-10 px-5 py-4 flex items-center justify-between text-[11px] text-slate-400">
           <span>พูดคุยหรือพูดแทรกได้ทันที • พูด "พักก่อน" เพื่อหยุดฟัง</span>
           <span className="text-emerald-400/90 font-mono">
@@ -1206,7 +1155,7 @@ export default function CyrusGlobalAssistant() {
                 : status === "THINKING" ? "bg-amber-500 text-slate-950"
                 : "bg-slate-700 text-slate-200"
               }`}>
-                {status === "LISTENING" ? "กำลังฟังอัตโนมัติ" : status === "SPEAKING" ? "พูดแทรกได้เลย" : status === "THINKING" ? "กำลังค้นหา" : "พร้อมคุย"}
+                {status === "LISTENING" ? "กำลังฟังอัตโนมัติ" : status === "SPEAKING" ? (currentEmotionLabel || "พูดแทรกได้เลย") : status === "THINKING" ? "กำลังค้นหา" : "พร้อมคุย"}
               </span>
             </div>
             <div className="text-[10px] text-slate-300 truncate">
@@ -1291,11 +1240,11 @@ export default function CyrusGlobalAssistant() {
             )}
           </div>
         ) : (
-          <span className="text-[10px] text-amber-700 font-black">โหมดก่อนเข้าสู่ระบบ</span>
+          <span className="text-[10px] text-amber-700 font-black">โหมดผู้เยี่ยมชม (Guest)</span>
         )}
       </div>
 
-      {/* เวทีแสดงภาพ (แผนที่ในแอป / ร้านค้า / รายละเอียด / ตะกร้า) */}
+      {/* เวทีแสดงภาพ */}
       {visualStage && (
         <div className={`p-3 border-b overflow-y-auto shrink-0 ${
           isVrFullMode ? "flex-1 bg-slate-900 border-slate-800 text-white" : "max-h-[38vh] bg-gradient-to-b from-slate-900 to-slate-800 border-slate-700 text-white"
@@ -1504,7 +1453,7 @@ export default function CyrusGlobalAssistant() {
       </div>
 
       {/* ยืนยันตัวตน + แป้น PIN */}
-      {showVerifyChoice && !showPinPad && !isVerified && (
+      {showVerifyChoice && !showPinPad && !isVerified && accountId && (
         <div className="mx-3 my-2 p-2.5 rounded-2xl bg-amber-50 border border-amber-300 grid grid-cols-2 gap-2 shrink-0">
           <button type="button" onClick={() => { setShowPinPad(true); setPinDigits(""); setPinError(""); }} className="py-2 rounded-xl bg-blue-600 text-white font-black text-xs flex items-center justify-center gap-1"><KeyRound size={13} /> กด PIN</button>
           <button type="button" onClick={requestDynamicChallenge} className="py-2 rounded-xl bg-white text-amber-900 border border-amber-300 font-bold text-xs flex items-center justify-center gap-1"><HelpCircle size={13} /> สุ่มถาม</button>

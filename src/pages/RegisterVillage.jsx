@@ -22,12 +22,9 @@ import {
   CheckCircle,
   XCircle,
   Loader2,
-  Volume2,
-  VolumeX,
 } from "lucide-react";
 import TopNavbar from "../components/TopNavbar";
 import BottomNavbar from "../components/BottomNavbar";
-import useCyrusVoice from "../hooks/useCyrusVoice";
 
 const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
 const API_URL = import.meta.env.VITE_API_URL || "https://api.banrao.life";
@@ -53,12 +50,7 @@ const RegisterVillage = () => {
   const navigate = useNavigate();
   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  // 🔊 ระบบเสียง AI Cyrus (ดึงสคริปต์จากฐานข้อมูล REGISTER_VILLAGE)
-  const { scripts, voiceEnabled, isSpeaking, speak, stop, toggleVoice } =
-    useCyrusVoice("REGISTER_VILLAGE");
   const [showConfirmModal, setShowConfirmModal] = useState(false);
-  const [welcomed, setWelcomed] = useState(false);
 
   // State แผนที่
   const [mapInstance, setMapInstance] = useState(null);
@@ -106,14 +98,6 @@ const RegisterVillage = () => {
   });
 
   const [villagesList, setVillagesList] = useState([]);
-
-  // พูดทักทายและแนะนำระบบทันทีเมื่อโหลดหน้าและสคริปต์พร้อม
-  useEffect(() => {
-    if (!welcomed && isLoaded && userLocation && scripts.WELCOME) {
-      setWelcomed(true);
-      speak("WELCOME");
-    }
-  }, [welcomed, isLoaded, userLocation, scripts, speak]);
 
   useEffect(() => {
     if (formData.sub_district) {
@@ -276,7 +260,6 @@ const RegisterVillage = () => {
     if (distance <= 500) {
       setMarkerPos(clickedPos);
       reverseGeocode(clickedPos);
-      speak("MAP_PIN");
     } else {
       alert(
         "❌ กรุณาปักหมุดภายในรัศมี 500 เมตรรอบตัวคุณ (พื้นที่วงกลมสีเขียว)",
@@ -327,7 +310,7 @@ const RegisterVillage = () => {
     setIsCheckingReferrer(false);
   };
 
-  // ขั้นตอนที่ 1: ตรวจสอบข้อมูล -> เปิดหน้าต่างยืนยัน + ให้ AI Cyrus อ่านทวนข้อมูล
+  // ขั้นตอนที่ 1: ตรวจสอบข้อมูล -> เปิดหน้าต่างยืนยัน
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!formData.village_id) return alert("กรุณาเลือกหมู่บ้านจากรายการ");
@@ -359,15 +342,6 @@ const RegisterVillage = () => {
       return alert("เลขบัตรประชาชนต้องครบ 13 หลัก");
 
     setShowConfirmModal(true);
-    speak("CONFIRM_SUBMIT", {
-      first_name: formData.first_name,
-      last_name: formData.last_name,
-      village_name: formData.village_name,
-      village_no: formData.village_no,
-      sub_district: formData.sub_district,
-      district: formData.district,
-      province: formData.province,
-    });
   };
 
   // ขั้นตอนที่ 2: เมื่อผู้ใช้กด "ถูกต้อง" -> บันทึกข้อมูลจริงแล้วพาไปหน้า Login
@@ -400,13 +374,8 @@ const RegisterVillage = () => {
 
       if (data.success) {
         setShowConfirmModal(false);
-        if (voiceEnabled && scripts.SUBMIT_SUCCESS) {
-          speak("SUBMIT_SUCCESS", {}, () => navigate("/login"));
-          setTimeout(() => navigate("/login"), 4500);
-        } else {
-          alert("ลงทะเบียนสำเร็จ! เข้าสู่ระบบด้วยเบอร์โทรศัพท์ได้เลยครับ");
-          navigate("/login");
-        }
+        alert("ลงทะเบียนสำเร็จ! เข้าสู่ระบบด้วยเบอร์โทรศัพท์ได้เลยครับ");
+        navigate("/login");
       } else {
         alert("ลงทะเบียนล้มเหลว: " + data.message);
       }
@@ -461,14 +430,11 @@ const RegisterVillage = () => {
 
       <div className="relative z-10 flex-1 overflow-y-auto px-4 pt-[90px] pb-[110px] w-full">
         <div className="max-w-3xl mx-auto">
-          {/* Header Banner ธีมกระจก + ปุ่มเปิด-ปิดเสียง AI Cyrus */}
+          {/* Header Banner ธีมกระจก */}
           <div className="bg-gradient-to-r from-emerald-600/85 via-teal-600/85 to-sky-600/85 backdrop-blur-xl border border-white/45 rounded-3xl p-5 text-white flex items-center gap-4 mb-5 shadow-[0_14px_35px_rgba(6,78,59,0.28)]">
             <button
               type="button"
-              onClick={() => {
-                stop();
-                navigate(-1);
-              }}
+              onClick={() => navigate(-1)}
               className="bg-white/20 p-2.5 rounded-full hover:bg-white/30 border border-white/30 transition-colors active:scale-95"
             >
               <ChevronLeft size={22} className="text-white" />
@@ -481,20 +447,6 @@ const RegisterVillage = () => {
                 สำหรับผู้นำชุมชน เพื่อใช้ล็อกอินเข้าสู่ระบบ Banrao.life
               </p>
             </div>
-            <button
-              type="button"
-              onClick={toggleVoice}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-white/20 hover:bg-white/30 border border-white/40 text-xs font-bold text-white shrink-0 transition active:scale-95"
-            >
-              {voiceEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
-              <span className="hidden sm:inline">
-                {isSpeaking
-                  ? "กำลังพูด..."
-                  : voiceEnabled
-                    ? "เสียงเปิด"
-                    : "เสียงปิด"}
-              </span>
-            </button>
           </div>
 
           {/* Alert Box ธีมกระจกอำพัน */}
@@ -556,13 +508,6 @@ const RegisterVillage = () => {
                             village_no: selected.village_no,
                             village_name: selected.village_name,
                           }));
-                          speak("VILLAGE_SELECTED", {
-                            village_no: selected.village_no,
-                            village_name: selected.village_name,
-                            sub_district: formData.sub_district,
-                            district: formData.district,
-                            province: formData.province,
-                          });
                         } else {
                           setFormData((prev) => ({
                             ...prev,
@@ -747,7 +692,6 @@ const RegisterVillage = () => {
                       name="phone_number"
                       value={formData.phone_number}
                       onChange={handlePhoneChange}
-                      onFocus={() => speak("PHONE_FOCUS")}
                       maxLength={10}
                       placeholder="08xxxxxxxx (กรอกเฉพาะตัวเลข 10 หลัก)"
                       className={`${inputStyle} border-sky-400/50 bg-sky-50/60 focus:bg-white`}
@@ -761,7 +705,6 @@ const RegisterVillage = () => {
                       type="text"
                       value={formData.citizen_id}
                       onChange={formatCitizenId}
-                      onFocus={() => speak("CITIZEN_ID_FOCUS")}
                       maxLength={17}
                       placeholder="x-xxxx-xxxxx-xx-x (กรอกให้ครบ 13 หลัก)"
                       className={inputStyle}
@@ -1090,10 +1033,7 @@ const RegisterVillage = () => {
               <button
                 type="button"
                 disabled={isSubmitting}
-                onClick={() => {
-                  setShowConfirmModal(false);
-                  speak("EDIT_AGAIN");
-                }}
+                onClick={() => setShowConfirmModal(false)}
                 className="py-3 rounded-2xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm"
               >
                 แก้ไข

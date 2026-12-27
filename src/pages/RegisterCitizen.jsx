@@ -1023,4 +1023,4 @@ const RegisterCitizen = () => {
   );
 };
 
-export default RegisterCitizen;
+export default RegisterCitizen; 

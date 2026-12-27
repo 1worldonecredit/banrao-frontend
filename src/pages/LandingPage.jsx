@@ -8,8 +8,6 @@ import {
   Play,
   Pause,
   Sparkles,
-  Volume2,
-  VolumeX,
   ShoppingBag,
   Building2,
   GripHorizontal,
@@ -21,9 +19,6 @@ import {
 
 const API_URL = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 
-// 🎛️ ปรับความเร็วเสียงพูด AI Cyrus หน้าต้อนรับ
-const CYRUS_SPEECH_RATE = 1.1;
-
 // 🔑 Key สำหรับจำค่า "ไม่ต้องแสดงหน้านี้อีก" และหน้าปลายทางก่อน Login
 const SKIP_WELCOME_KEY = "banrao_skip_welcome";
 const DEFAULT_GUEST_HOME = "/shop";
@@ -34,8 +29,6 @@ const FALLBACK_SLIDES = [
     campaign_code: "DEFAULT",
     title: "ยินดีต้อนรับสู่ระบบบ้านเรา",
     subtitle: "แพลตฟอร์มบริหารชุมชนอัจฉริยะ 80,000 หมู่บ้านทั่วไทย",
-    speech_text:
-      "สวัสดีครับ ผม ไซรัส ผู้ช่วยเอไอระบบบ้านเรา ยินดีต้อนรับสู่แพลตฟอร์มบริหารชุมชนยุคใหม่ครับ",
     image_url: "",
     duration_sec: 8,
   },
@@ -47,19 +40,15 @@ export default function LandingPage() {
   // เช็กทันทีว่าผู้ใช้เคยติ๊ก "ไม่ต้องแสดงหน้านี้อีก" ไว้หรือไม่
   const shouldSkip = localStorage.getItem(SKIP_WELCOME_KEY) === "true";
 
-  // ข้อมูลจาก Database (R2 + คำพูด Cyrus + Popup)
+  // ข้อมูลจาก Database (R2 + Popup)
   const [slides, setSlides] = useState(FALLBACK_SLIDES);
   const [popup, setPopup] = useState(null);
   const [showPopup, setShowPopup] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // สถานะสไลด์ & เสียง
+  // สถานะสไลด์
   const [current, setCurrent] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
-  const [voiceEnabled, setVoiceEnabled] = useState(true);
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const audioRef = useRef(null);
-  const pendingSpeechRef = useRef(null);
   const touchStartX = useRef(null);
 
   // สถานะปุ่มลอยแบบลากย้ายได้ (Draggable Floating Dock)
@@ -74,82 +63,12 @@ export default function LandingPage() {
     originY: 0,
   });
 
-  // ฟังก์ชันหยุดเสียง
-  const stopAudio = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-      audioRef.current = null;
-    }
-    setIsSpeaking(false);
-  }, []);
-
   // ถ้าเคยติ๊ก "ไม่ต้องแสดงอีก" ให้พาไปหน้าหลักก่อน Login ทันที
   useEffect(() => {
     if (shouldSkip) {
-      stopAudio();
       navigate(DEFAULT_GUEST_HOME, { replace: true });
     }
-  }, [shouldSkip, navigate, stopAudio]);
-
-  // ฟังก์ชันสั่ง AI Cyrus พูดภาษาไทย 100%
-  const speakCyrus = useCallback(
-    (text, onEndedCallback = null) => {
-      stopAudio();
-      if (shouldSkip || !voiceEnabled || !text || !text.trim()) {
-        return;
-      }
-
-      try {
-        const thaiText = String(text)
-          .replace(/\bCyrus\b/gi, "ไซรัส")
-          .replace(/\bAI\b/gi, "เอไอ")
-          .replace(/\bProfile\b/gi, "โปรไฟล์")
-          .replace(/\bShop\b/gi, "ร้านค้า");
-
-        const audio = new Audio(
-          `${API_URL}/api/public/tts?text=${encodeURIComponent(thaiText)}`
-        );
-        audio.playbackRate = CYRUS_SPEECH_RATE;
-        audioRef.current = audio;
-
-        audio.onplay = () => setIsSpeaking(true);
-        audio.onended = () => {
-          setIsSpeaking(false);
-          if (onEndedCallback) onEndedCallback();
-        };
-        audio.onerror = () => {
-          setIsSpeaking(false);
-        };
-
-        const playPromise = audio.play();
-        if (playPromise !== undefined) {
-          playPromise.catch(() => {
-            setIsSpeaking(false);
-            pendingSpeechRef.current = { text, onEndedCallback };
-          });
-        }
-      } catch (err) {
-        console.error("Cyrus Speech Error:", err);
-        setIsSpeaking(false);
-      }
-    },
-    [shouldSkip, voiceEnabled, stopAudio]
-  );
-
-  // ดักจับการแตะหน้าจอครั้งแรกเพื่อปลดล็อกเสียงอัตโนมัติ
-  useEffect(() => {
-    if (shouldSkip) return;
-    const unlockAudio = () => {
-      if (pendingSpeechRef.current) {
-        const { text, onEndedCallback } = pendingSpeechRef.current;
-        pendingSpeechRef.current = null;
-        speakCyrus(text, onEndedCallback);
-      }
-    };
-    window.addEventListener("pointerdown", unlockAudio, { once: true });
-    return () => window.removeEventListener("pointerdown", unlockAudio);
-  }, [shouldSkip, speakCyrus]);
+  }, [shouldSkip, navigate]);
 
   // โหลดข้อมูลสไลด์ + Popup จาก Database
   useEffect(() => {
@@ -176,9 +95,8 @@ export default function LandingPage() {
 
     return () => {
       mounted = false;
-      stopAudio();
     };
-  }, [shouldSkip, stopAudio]);
+  }, [shouldSkip]);
 
   const prevSlide = useCallback(() => {
     setCurrent((prev) => (prev === 0 ? slides.length - 1 : prev - 1));
@@ -188,55 +106,24 @@ export default function LandingPage() {
     setCurrent((prev) => (prev === slides.length - 1 ? 0 : prev + 1));
   }, [slides.length]);
 
-  // สั่งพูดเมื่อ Popup เปิดขึ้นมา
-  useEffect(() => {
-    if (shouldSkip || loading) return;
-    if (showPopup && popup?.speech_text) {
-      speakCyrus(popup.speech_text);
-    }
-  }, [shouldSkip, loading, showPopup, popup, speakCyrus]);
-
-  // สั่งพูดและเลื่อนสไลด์อัตโนมัติ
+  // เลื่อนสไลด์อัตโนมัติตามเวลา duration_sec (ไม่มีเสียงเก่าตีกับ Cyrus)
   useEffect(() => {
     if (shouldSkip || loading || showPopup) return;
     const active = slides[current];
-    if (!active) return;
+    if (!active || !isPlaying || slides.length <= 1) return;
 
-    let fallbackTimer = null;
+    const ms = (Number(active.duration_sec) || 8) * 1000;
+    const timer = setTimeout(() => {
+      setCurrent((prev) => (prev === slides.length - 1 ? 0 : prev + 1));
+    }, ms);
 
-    if (voiceEnabled && active.speech_text) {
-      speakCyrus(active.speech_text, () => {
-        if (isPlaying && slides.length > 1) {
-          fallbackTimer = setTimeout(() => {
-            setCurrent((prev) => (prev === slides.length - 1 ? 0 : prev + 1));
-          }, 900);
-        }
-      });
-    } else if (isPlaying && slides.length > 1) {
-      const ms = (Number(active.duration_sec) || 8) * 1000;
-      fallbackTimer = setTimeout(() => {
-        setCurrent((prev) => (prev === slides.length - 1 ? 0 : prev + 1));
-      }, ms);
-    }
-
-    return () => {
-      if (fallbackTimer) clearTimeout(fallbackTimer);
-    };
-  }, [shouldSkip, loading, showPopup, current, slides, voiceEnabled, isPlaying, speakCyrus]);
-
-  const toggleVoice = () => {
-    if (voiceEnabled) {
-      stopAudio();
-      pendingSpeechRef.current = null;
-    }
-    setVoiceEnabled((prev) => !prev);
-  };
+    return () => clearTimeout(timer);
+  }, [shouldSkip, loading, showPopup, current, slides, isPlaying]);
 
   // เมื่อผู้ใช้ติ๊ก "ไม่ต้องแสดงหน้านี้อีก" -> บันทึกและพาไปหน้าหลักก่อน Login ทันที
   const handleDontShowAgain = (e) => {
     if (e.target.checked) {
       localStorage.setItem(SKIP_WELCOME_KEY, "true");
-      stopAudio();
       navigate(DEFAULT_GUEST_HOME, { replace: true });
     }
   };
@@ -302,7 +189,7 @@ export default function LandingPage() {
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      {/* พื้นหลังเบลอไล่สีตามภาพ (ช่วยให้สวยเต็มตาบนจอคอมและแท็บเล็ต) */}
+      {/* พื้นหลังเบลอไล่สีตามภาพ */}
       {activeSlide.image_url ? (
         <div
           className="absolute inset-0 bg-cover bg-center scale-110 blur-3xl opacity-50 transition-all duration-700 pointer-events-none"
@@ -312,7 +199,7 @@ export default function LandingPage() {
         <div className="absolute inset-0 bg-gradient-to-br from-emerald-950 via-slate-950 to-sky-950 pointer-events-none" />
       )}
 
-      {/* ==================== ภาพ Infographic เต็มจอ 100% (ไม่มีแถบหัว/Tab Slide) ==================== */}
+      {/* ==================== ภาพ Infographic เต็มจอ 100% ==================== */}
       <div className="relative z-10 w-full h-full flex items-center justify-center">
         {activeSlide.image_url ? (
           <img
@@ -338,24 +225,8 @@ export default function LandingPage() {
         )}
       </div>
 
-      {/* ==================== ปุ่มเสียง & หยุด ลอยบนภาพ (มุมขวาบน) ==================== */}
+      {/* ==================== ปุ่มเล่น/หยุดสไลด์ ลอยบนภาพ (มุมขวาบน) ==================== */}
       <div className="fixed top-3 right-3 z-30 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={toggleVoice}
-          aria-label={voiceEnabled ? "ปิดเสียง" : "เปิดเสียง"}
-          className={`flex items-center gap-1.5 px-3 py-2 rounded-full backdrop-blur-md border shadow-lg text-xs font-bold transition active:scale-95 ${
-            voiceEnabled
-              ? "bg-emerald-600/75 border-emerald-300/60 text-white"
-              : "bg-slate-950/55 border-white/30 text-slate-200"
-          }`}
-        >
-          {voiceEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-          <span className="hidden sm:inline">
-            {isSpeaking ? "กำลังพูด..." : voiceEnabled ? "เสียงเปิด" : "เสียงปิด"}
-          </span>
-        </button>
-
         <button
           type="button"
           onClick={() => setIsPlaying((p) => !p)}
@@ -400,7 +271,6 @@ export default function LandingPage() {
         className="max-w-[95vw]"
       >
         <div className="rounded-3xl bg-slate-900/75 backdrop-blur-2xl border border-white/30 shadow-[0_14px_45px_rgba(0,0,0,0.65)] overflow-hidden">
-          {/* แถบจับลากย้ายตำแหน่ง + ปุ่มพับ/กาง */}
           <div
             onPointerDown={handleDockPointerDown}
             onPointerMove={handleDockPointerMove}
@@ -435,16 +305,12 @@ export default function LandingPage() {
             </button>
           </div>
 
-          {/* ปุ่มลัด 4 เมนูหลัก + Checkbox ไม่ต้องแสดงอีก */}
           {!dockCollapsed && (
             <div className="p-2 w-[320px] sm:w-[540px] max-w-[92vw]">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    stopAudio();
-                    navigate("/shop");
-                  }}
+                  onClick={() => navigate("/shop")}
                   className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 text-white text-xs font-extrabold shadow-md active:scale-95 transition"
                 >
                   <ShoppingBag className="w-4 h-4 shrink-0" />
@@ -453,10 +319,7 @@ export default function LandingPage() {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    stopAudio();
-                    navigate("/login");
-                  }}
+                  onClick={() => navigate("/login")}
                   className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white text-xs font-extrabold shadow-md active:scale-95 transition"
                 >
                   <LogIn className="w-4 h-4 shrink-0" />
@@ -465,10 +328,7 @@ export default function LandingPage() {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    stopAudio();
-                    navigate("/register-citizen");
-                  }}
+                  onClick={() => navigate("/register-citizen")}
                   className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 text-white text-xs font-extrabold shadow-md active:scale-95 transition"
                 >
                   <UserPlus className="w-4 h-4 shrink-0" />
@@ -477,10 +337,7 @@ export default function LandingPage() {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    stopAudio();
-                    navigate("/register-village");
-                  }}
+                  onClick={() => navigate("/register-village")}
                   className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-extrabold shadow-md active:scale-95 transition"
                 >
                   <Building2 className="w-4 h-4 shrink-0 text-emerald-300" />
@@ -488,7 +345,6 @@ export default function LandingPage() {
                 </button>
               </div>
 
-              {/* Checkbox ไม่ต้องแสดงอีก -> ไปหน้าหลักก่อน Login ทันที */}
               <div className="mt-2 pt-1.5 border-t border-white/15 flex items-center justify-center">
                 <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-200 hover:text-white cursor-pointer">
                   <input
@@ -510,10 +366,7 @@ export default function LandingPage() {
           <div className="relative w-full max-w-md rounded-3xl bg-slate-900 border border-white/25 shadow-[0_24px_70px_rgba(0,0,0,0.8)] overflow-hidden text-white">
             <button
               type="button"
-              onClick={() => {
-                stopAudio();
-                setShowPopup(false);
-              }}
+              onClick={() => setShowPopup(false)}
               aria-label="ปิดหน้าต่าง"
               className="absolute right-3 top-3 z-10 w-8 h-8 rounded-full bg-slate-950/65 hover:bg-slate-950 text-white flex items-center justify-center border border-white/25"
             >
@@ -546,10 +399,7 @@ export default function LandingPage() {
               <div className="grid grid-cols-2 gap-2.5 mt-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    stopAudio();
-                    setShowPopup(false);
-                  }}
+                  onClick={() => setShowPopup(false)}
                   className="py-2.5 px-3 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/25 text-slate-100 text-sm font-bold transition active:scale-95"
                 >
                   ข้าม (ดูแนะนำระบบ)
@@ -557,7 +407,6 @@ export default function LandingPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    stopAudio();
                     setShowPopup(false);
                     navigate(popup.action_url || DEFAULT_GUEST_HOME);
                   }}
