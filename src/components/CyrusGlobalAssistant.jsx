@@ -11,6 +11,7 @@ import { matchVoiceNavigation } from "../utils/cyrus/cyrusRoutesConfig";
 import { parseEmotionFromText, extractYoutubeCommand } from "../utils/cyrus/cyrusVoiceEngine";
 import { learnFromUserSpeech, buildCyrusPersona } from "../utils/cyrus/cyrusPersonaEngine";
 import CyrusInfoCard from "./CyrusInfoCard";
+import CyrusHudStage from "./CyrusHudStage";
 
 
 
@@ -120,6 +121,8 @@ export default function CyrusGlobalAssistant() {
 
   const [isOpen, setIsOpen] = useState(false);
   const [isZeroUiMode, setIsZeroUiMode] = useState(false);
+  const [hudStageScale, setHudStageScale] = useState("80"); // "COMPACT" | "80" | "100"
+
   const [isVrFullMode, setIsVrFullMode] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [autoListen, setAutoListen] = useState(true);
@@ -624,13 +627,37 @@ export default function CyrusGlobalAssistant() {
         speakText(reply, true);
         return;
       }
-      if (/ปิดโหมดแว่น|ออกโหมดแว่น|แสดงหน้าจอ|โชว์หน้าจอ|กลับหน้าปกติ/i.test(cleanText)) {
-        setIsZeroUiMode(false);
-        const reply = "กลับมาแสดงหน้าจอปกติแล้วค่ะ";
-        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
-        speakText(reply, true);
-        return;
-      }
+     if (/(ปิด|ออก|เลิก|ยกเลิก).{0,8}(แว่น|ไซบอร์ก|zero\s?ui)|(แสดง|โชว์|กลับ).{0,10}(หน้าจอ|หน้าเว็บ|ปกติ)/i.test(cleanText)) {
+  stopSpeaking();
+  stopListening();
+  setIsZeroUiMode(false);
+  isZeroUiRef.current = false;
+  setIsOpen(false);
+  isOpenRef.current = false;
+  setStatus("IDLE");
+  statusRef.current = "IDLE";
+  const reply = "กลับมาแสดงหน้าจอปกติแล้วค่ะ";
+  setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+  speakText(reply, false);
+  return;
+}
+if (/(100\s?%|เต็มจอ|ขยายสุด)/i.test(cleanText)) {
+  setIsZeroUiMode(true);
+  setHudStageScale("100");
+  const reply = "ขยายพื้นที่แสดงผลเต็มจอ 100 เปอร์เซ็นต์ให้แล้วค่ะ";
+  setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+  speakText(reply, true);
+  return;
+}
+if (/(80\s?%|ขยายจอ|จอใหญ่|ขอภาพใหญ่)/i.test(cleanText)) {
+  setIsZeroUiMode(true);
+  setHudStageScale("80");
+  const reply = "ขยายพื้นที่แสดงผลเป็น 80 เปอร์เซ็นต์ให้แล้วค่ะ";
+  setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+  speakText(reply, true);
+  return;
+}
+
 
       // 2) คำสั่งเชื่อมต่อ YouTube (เปิดการ์ตูน / เพลง / คลิป)
       const ytCmd = extractYoutubeCommand(cleanText);
@@ -1019,9 +1046,19 @@ export default function CyrusGlobalAssistant() {
             </button>
             <button
               type="button"
-              onClick={() => setIsZeroUiMode(false)}
+              onClick={() => {
+  stopSpeaking();
+  stopListening();
+  setIsZeroUiMode(false);
+  isZeroUiRef.current = false;
+  setIsOpen(false);
+  isOpenRef.current = false;
+  setStatus("IDLE");
+  statusRef.current = "IDLE";
+}}
+
               className="px-3 py-1.5 rounded-full bg-white/10 border border-white/15 hover:bg-white/20 text-xs font-bold text-white flex items-center gap-1.5"
-            >
+                >
               <EyeOff size={14} /> แสดงหน้าเว็บปกติ
             </button>
           </div>
@@ -1055,52 +1092,15 @@ export default function CyrusGlobalAssistant() {
             )}
           </div>
 
-          {visualStage && (
-            <div className="w-full max-w-md bg-slate-900/90 border border-cyan-500/40 rounded-3xl p-3.5 backdrop-blur-xl shadow-2xl max-h-[38vh] overflow-y-auto">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-black text-cyan-300">ข้อมูลที่เรียกดู</span>
-                <button type="button" onClick={() => setVisualStage(null)} className="text-[11px] text-slate-400 hover:text-white">ซ่อนภาพ</button>
-              </div>
-                    {visualStage.mode === "INFO_CARD" && visualStage.card && (
-                 <CyrusInfoCard card={visualStage.card} onClose={() => setVisualStage(null)} onAction={sendMessageToCyrus} />
-                )}
+         <CyrusHudStage
+            visualStage={visualStage}
+            stageScale={hudStageScale}
+            onChangeScale={setHudStageScale}
+            onClose={() => setVisualStage(null)}
+            onSendCommand={sendMessageToCyrus}
+            userGps={userGps}
+          />
 
-              {visualStage.mode === "SHOP_LIST" && Array.isArray(visualStage.shops) && (
-                <div className="space-y-2">
-                  {visualStage.shops.map((s) => (
-                    <div key={s.shop_id} onClick={() => sendMessageToCyrus(`ดูร้าน${s.shop_name}`)} className="cursor-pointer bg-slate-800/90 hover:bg-slate-700 rounded-2xl p-2 flex gap-2.5">
-                      <img src={s.cover_image_url || "https://placehold.co/100x100?text=Shop"} alt={s.shop_name} className="w-16 h-16 rounded-xl object-cover shrink-0" />
-                      <div className="min-w-0">
-                        <div className="font-black text-xs text-white truncate">{s.shop_name}</div>
-                        <div className="text-[10px] text-emerald-300">{s.shop_type_name}</div>
-                        {s.distance_km !== null && <div className="text-[10px] text-sky-300">{s.distance_km} กม.</div>}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {visualStage.mode === "SHOP_DETAIL" && visualStage.shop && (
-                <div className="space-y-2">
-                  <div className="font-black text-sm text-white">{visualStage.shop.shop_name}</div>
-                  {visualStage.shop.cover_image_url && <img src={visualStage.shop.cover_image_url} alt={visualStage.shop.shop_name} className="w-full h-28 object-cover rounded-xl" />}
-                  <div className="text-xs text-slate-300">{visualStage.shop.story}</div>
-                </div>
-              )}
-              {visualStage.mode === "IN_APP_NAV" && visualStage.shop && (
-                <div className="rounded-2xl overflow-hidden h-48 border border-cyan-500/30">
-                  <iframe
-                    title="Cyrus HUD Nav"
-                    src={
-                      userGps
-                        ? `https://maps.google.com/maps?saddr=${userGps.lat},${userGps.lng}&daddr=${visualStage.shop.lat},${visualStage.shop.lng}&hl=th&output=embed`
-                        : `https://maps.google.com/maps?q=${visualStage.shop.lat},${visualStage.shop.lng}&hl=th&z=16&output=embed`
-                    }
-                    className="w-full h-full border-0"
-                  />
-                </div>
-              )}
-            </div>
-          )}
         </div>
 
         <div className="relative z-10 px-5 py-4 flex items-center justify-between text-[11px] text-slate-400">
