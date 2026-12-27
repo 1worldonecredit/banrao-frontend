@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import {
-  Car,
   Maximize2,
   Minimize2,
   Sparkles,
@@ -15,6 +14,7 @@ import {
   Smartphone,
   ExternalLink,
   X,
+  Compass,
 } from "lucide-react";
 import CyrusInfoCard from "./CyrusInfoCard";
 
@@ -24,16 +24,28 @@ function extractYoutubeId(urlOrQuery) {
   return m ? m[1] : null;
 }
 
+// ไอคอนรถมุมสูง (Top View) แบบ SVG คมชัดสำหรับ HUD
+function TopViewCarSvg({ className = "w-9 h-9" }) {
+  return (
+    <svg viewBox="0 0 64 64" className={className} fill="none" aria-label="Top view car">
+      <rect x="18" y="8" width="28" height="48" rx="12" fill="#06b6d4" stroke="#ecfeff" strokeWidth="2.5" />
+      <rect x="22" y="16" width="20" height="10" rx="4" fill="#0f172a" />
+      <rect x="22" y="40" width="20" height="8" rx="3" fill="#0f172a" />
+      <path d="M32 2L38 10H26L32 2Z" fill="#34d399" />
+    </svg>
+  );
+}
+
 export default function CyrusHudStage({
   visualStage,
-  stageScale = "100", // "COMPACT" | "80" | "100"
+  stageScale = "100",
   onChangeScale,
   onClose,
   onSendCommand,
   userGps,
   isGlassesFocus = false,
 }) {
-  const [ytRatio, setYtRatio] = useState("16:9"); // "16:9" | "9:16"
+  const [ytRatio, setYtRatio] = useState("16:9");
 
   if (!visualStage) return null;
 
@@ -50,22 +62,21 @@ export default function CyrusHudStage({
 
   return (
     <div className={containerClass}>
-      {/* แถบควบคุมบางๆ (โหมดนำทางโชว์เฉพาะรูปรถ + รูปโปรไฟล์ร้าน + ปุ่มออก) */}
       {isNav ? (
-        <div className="w-full flex items-center justify-between gap-3 px-4 py-2.5 mb-2 rounded-2xl bg-slate-900/90 border border-emerald-400/40 backdrop-blur-md shrink-0">
+        <div className="w-full flex items-center justify-between gap-3 px-4 py-2.5 mb-2 rounded-2xl bg-slate-900/95 border border-emerald-400/40 backdrop-blur-md shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src={visualStage.shop.cover_image_url || "https://placehold.co/96x96?text=Shop"}
               alt={visualStage.shop.shop_name}
-              className="w-11 h-11 rounded-xl object-cover border border-white/20 shrink-0"
+              className="w-12 h-12 rounded-xl object-cover border border-emerald-300/40 shrink-0"
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-emerald-300 font-black text-sm truncate">
-                <Car size={16} className="shrink-0" />
-                <span className="truncate">{visualStage.shop.shop_name}</span>
+              <div className="text-emerald-300 font-black text-sm truncate">
+                {visualStage.shop.shop_name}
               </div>
-              <div className="text-xs text-sky-300 font-bold">
-                {visualStage.shop.distance_km != null ? `${visualStage.shop.distance_km} กม.` : "กำลังนำทาง"}
+              <div className="text-xs text-slate-300 truncate">
+                {visualStage.shop.shop_type_name || "ร้านในระบบบ้านเรา"}
+                {visualStage.shop.distance_km != null ? ` • ${visualStage.shop.distance_km} กม.` : ""}
               </div>
             </div>
           </div>
@@ -142,10 +153,9 @@ export default function CyrusHudStage({
         </div>
       )}
 
-      {/* พื้นที่แสดงผลหลัก */}
       <div className="w-full flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center">
         {isNav && (
-          <div className="w-full h-full rounded-2xl overflow-hidden border border-cyan-500/30 bg-slate-950">
+          <div className="relative w-full h-full min-h-[300px] rounded-2xl overflow-hidden border border-cyan-500/30 bg-slate-950">
             {visualStage.shop.lat != null && visualStage.shop.lng != null ? (
               <iframe
                 title="Cyrus HUD Nav"
@@ -161,6 +171,19 @@ export default function CyrusHudStage({
                 ร้านนี้ยังไม่ได้ระบุพิกัดในระบบครับ
               </div>
             )}
+
+            {/* HUD รถมุมสูง (Top View) + เข็มทิศ */}
+            <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-slate-950/85 border border-cyan-400/50 shadow-xl">
+              <TopViewCarSvg className="w-8 h-8 shrink-0" />
+              <div className="text-left leading-tight">
+                <div className="text-[10px] uppercase tracking-wider text-cyan-300 font-black flex items-center gap-1">
+                  <Compass size={11} /> Top-View HUD
+                </div>
+                <div className="text-xs font-bold text-white truncate max-w-[180px]">
+                  มุ่งหน้าสู่ {visualStage.shop.shop_name}
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
