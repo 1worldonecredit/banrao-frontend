@@ -502,8 +502,9 @@ export default function CyrusGlobalAssistant() {
     [stopSpeaking, stopListening, stopBargeInWatch, startBargeInWatch]
   );
 
-  useEffect(() => {
-         if (!accountId) {
+   useEffect(() => {
+    if ((isOpen || isZeroUiMode) && messagesRef.current.length === 0) {
+      if (!accountId) {
         const p = buildCyrusPersona(userData);
         const guestGreet = p.has_preferred_name
           ? `[happy] สวัสดีค่ะ ${p.call_user} ${p.cyrus_self}จำได้นะคะ วันนี้อยากดูร้านค้า เล่านิทาน หรือเปิดยูทูปดีคะ`
@@ -513,8 +514,6 @@ export default function CyrusGlobalAssistant() {
         speakText(guestGreet, true);
         return;
       }
-
-
       fetchSecurityStatus().then((prof) => {
         if (!isMountedRef.current || messagesRef.current.length > 0) return;
         const callName = prof?.display_call_name || (cleanName ? `คุณ${cleanName}` : "ผู้ใช้งาน");
@@ -525,6 +524,7 @@ export default function CyrusGlobalAssistant() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, isZeroUiMode, accountId]);
+
 
   const requestDynamicChallenge = useCallback(async () => {
     if (!accountId) return;
