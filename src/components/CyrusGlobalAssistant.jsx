@@ -13,6 +13,8 @@ const API_URL = String(RAW_API_URL).trim().replace(/^\[.*\]\((.*)\)$/, "$1").rep
 
 const SESSION_STORAGE_KEY = "cyrus_trust_session_v1";
 const FAB_POS_KEY = "cyrus_fab_pos_v1";
+const WAKE_WORD_REGEX = /(?:(?:ไซ|ไซย|ไช|ไชย|ไส|ไสย|ซาย|ซัย|ซี|ซิ|เซ)(?:รัส|รัด|รัตน์|รัต|รัป|รุต|ลัส|ลัด|ลาส|หลัส|หลัด|หลาส)|(?:ໄຊ|ໄຊຍ|ຊາຍ)(?:ຣັດ|ລັດ|ຣັສ|ລັສ|ຣັບ|ລັບ)|(?:cy|sy|si|sai|say|zy|xy)\s?(?:rus|russ|ras|rat|lat|lus|las))/i;
+
 
 // ตารางเส้นทางครบทุกหน้าจาก App.jsx (Bottom Navbar + Top Navbar + Sidebar + บริการทั้งหมด)
 const VOICE_NAV_ROUTES = [
@@ -180,6 +182,7 @@ export default function CyrusGlobalAssistant() {
   const [isVrFullMode, setIsVrFullMode] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [autoListen, setAutoListen] = useState(true);
+  const [wakeWordActive, setWakeWordActive] = useState(false);
   const [status, setStatus] = useState("IDLE");
   const [interimText, setInterimText] = useState("");
   const [manualInput, setManualInput] = useState("");
@@ -199,7 +202,7 @@ export default function CyrusGlobalAssistant() {
       const saved = JSON.parse(localStorage.getItem(FAB_POS_KEY) || "null");
       if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) return saved;
     } catch {}
-    if (typeof window !== "undefined") return { x: Math.max(12, window.innerWidth - 138), y: Math.max(90, window.innerHeight - 210) };
+    if (typeof window !== "undefined") return { x: Math.max(12, window.innerWidth - 155), y: Math.max(90, window.innerHeight - 210) };
     return { x: 20, y: 400 };
   });
   const dragRef = useRef({ dragging: false, moved: false, startX: 0, startY: 0, origX: 0, origY: 0 });
@@ -215,6 +218,8 @@ export default function CyrusGlobalAssistant() {
   const audioRef = useRef(null);
   const speakSessionRef = useRef(0);
   const recognitionRef = useRef(null);
+  const wakeRecRef = useRef(null);
+  const wakeRestartTimerRef = useRef(null);
   const chatEndRef = useRef(null);
   const isMountedRef = useRef(true);
 
@@ -223,12 +228,14 @@ export default function CyrusGlobalAssistant() {
   const messagesRef = useRef(messages);
   const commerceStateRef = useRef(commerceState);
   const userGpsRef = useRef(userGps);
+  const isOpenRef = useRef(isOpen);
 
   useEffect(() => { voiceEnabledRef.current = voiceEnabled; }, [voiceEnabled]);
   useEffect(() => { autoListenRef.current = autoListen; }, [autoListen]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
   useEffect(() => { commerceStateRef.current = commerceState; }, [commerceState]);
   useEffect(() => { userGpsRef.current = userGps; }, [userGps]);
+  useEffect(() => { isOpenRef.current = isOpen; }, [isOpen]);
 
   useEffect(() => {
     if (!accountId) { setTrustSession(null); return; }
@@ -258,10 +265,31 @@ export default function CyrusGlobalAssistant() {
     setInterimText("");
   }, []);
 
+  const stopWakeListener = useCallback(() => {
+    if (wakeRestartTimerRef.current) {
+      clearTimeout(wakeRestartTimerRef.current);
+      wakeRestartTimerRef.current = null;
+    }
+    if (wakeRecRef.current) {
+      try {
+        wakeRecRef.current.onend = null;
+        wakeRecRef.current.onresult = null;
+        wakeRecRef.current.stop();
+      } catch {}
+      wakeRecRef.current = null;
+    }
+    setWakeWordActive(false);
+  }, []);
+
   useEffect(() => {
     isMountedRef.current = true;
-    return () => { isMountedRef.current = false; stopSpeaking(); stopListening(); };
-  }, [stopSpeaking, stopListening]);
+    return () => {
+      isMountedRef.current = false;
+      stopSpeaking();
+      stopListening();
+      stopWakeListener();
+    };
+  }, [stopSpeaking, stopListening, stopWakeListener]);
 
   // ระบบขอพิกัด GPS 4 ชั้น (เด้งถาม Allow ทันที + เก็บลง lastUserCoords ให้ทั้งเว็บใช้ร่วมกัน)
   const resolveReliableGps = useCallback((silent = false) => {
@@ -316,7 +344,7 @@ export default function CyrusGlobalAssistant() {
     );
   }, []);
 
-  // บังคับเด้งถาม Allow พิกัดทันทีตั้งแต่เปิดหน้าเว็บ (ไม่ต้องรอเปิดหน้าต่างไซรัส)
+  // บังคับเด้งถาม Allow พิกัดทันทีตั้งแต่เปิดหน้าเว็บ
   useEffect(() => {
     if (accountId) resolveReliableGps(true);
   }, [accountId, resolveReliableGps]);
@@ -348,9 +376,9 @@ export default function CyrusGlobalAssistant() {
       const afterFinish = () => {
         if (!isMountedRef.current || speakSessionRef.current !== mySession) return;
         setStatus("IDLE");
-        if (shouldAutoListenAfter && autoListenRef.current) {
+        if (shouldAutoListenAfter && autoListenRef.current && isOpenRef.current) {
           setTimeout(() => {
-            if (isMountedRef.current && speakSessionRef.current === mySession) startListening();
+            if (isMountedRef.current && speakSessionRef.current === mySession && isOpenRef.current) startListening();
           }, 320);
         }
       };
@@ -577,6 +605,7 @@ export default function CyrusGlobalAssistant() {
   const startListening = useCallback(() => {
     const SpeechRec = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
     if (!SpeechRec) return;
+    stopWakeListener();
     stopSpeaking();
     stopListening();
 
@@ -608,7 +637,88 @@ export default function CyrusGlobalAssistant() {
 
     recognitionRef.current = recognition;
     try { recognition.start(); } catch { setStatus("IDLE"); }
-  }, [stopSpeaking, stopListening, sendMessageToCyrus]);
+  }, [stopWakeListener, stopSpeaking, stopListening, sendMessageToCyrus]);
+
+  // ระบบ Wake-Word: รอฟังคำว่า "ไซรัส" / "Cyrus" เบื้องหลังทุกหน้าเมื่อหน้าต่างปิดอยู่
+  const startWakeListener = useCallback(() => {
+    if (shouldHide || isOpenRef.current || wakeRecRef.current) return;
+    const SpeechRec = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (!SpeechRec) return;
+
+    const wakeRec = new SpeechRec();
+    wakeRec.lang = "th-TH";
+    wakeRec.continuous = true;
+    wakeRec.interimResults = true;
+
+    wakeRec.onstart = () => {
+      if (isMountedRef.current) setWakeWordActive(true);
+    };
+
+    wakeRec.onresult = (event) => {
+      if (isOpenRef.current) return;
+      let transcript = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript + " ";
+      }
+      const clean = transcript.trim();
+      if (WAKE_WORD_REGEX.test(clean)) {
+        stopWakeListener();
+        const commandAfterWake = clean.replace(WAKE_WORD_REGEX, "").trim();
+        setIsOpen(true);
+        isOpenRef.current = true;
+
+        if (commandAfterWake.length >= 2) {
+          setTimeout(() => {
+            if (isMountedRef.current) sendMessageToCyrus(commandAfterWake);
+          }, 250);
+        } else if (messagesRef.current.length > 0) {
+          const ack = "ขา ไซรัสพร้อมฟังแล้วค่ะ";
+          setMessages((prev) => [...prev, { role: "assistant", text: ack }]);
+          speakText(ack, true);
+        }
+      }
+    };
+
+    wakeRec.onerror = () => {
+      if (isMountedRef.current) setWakeWordActive(false);
+    };
+
+    wakeRec.onend = () => {
+      wakeRecRef.current = null;
+      if (!isMountedRef.current) return;
+      setWakeWordActive(false);
+      if (!isOpenRef.current && !shouldHide) {
+        wakeRestartTimerRef.current = setTimeout(() => {
+          if (isMountedRef.current && !isOpenRef.current && !shouldHide) startWakeListener();
+        }, 700);
+      }
+    };
+
+    wakeRecRef.current = wakeRec;
+    try {
+      wakeRec.start();
+    } catch {
+      wakeRecRef.current = null;
+      setWakeWordActive(false);
+    }
+  }, [shouldHide, stopWakeListener, sendMessageToCyrus, speakText]);
+
+  // เปิดหูฟังคำว่า "ไซรัส" อัตโนมัติทุกหน้าเมื่อปิดหน้าต่างอยู่ (และกระตุ้นทันทีหลังแตะจอครั้งแรกถ้าเบราว์เซอร์บล็อก)
+  useEffect(() => {
+    if (shouldHide || isOpen) {
+      stopWakeListener();
+      return;
+    }
+    startWakeListener();
+    const onFirstGesture = () => {
+      if (!isOpenRef.current && !wakeRecRef.current) startWakeListener();
+    };
+    window.addEventListener("pointerdown", onFirstGesture, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", onFirstGesture);
+      stopWakeListener();
+    };
+  }, [shouldHide, isOpen, startWakeListener, stopWakeListener]);
 
   const handleMicClick = () => {
     if (status === "LISTENING") { stopListening(); setStatus("IDLE"); }
@@ -626,7 +736,7 @@ export default function CyrusGlobalAssistant() {
     const dy = e.clientY - dragRef.current.startY;
     if (Math.abs(dx) > 6 || Math.abs(dy) > 6) dragRef.current.moved = true;
     setFabPos({
-      x: Math.min(Math.max(8, dragRef.current.origX + dx), window.innerWidth - 130),
+      x: Math.min(Math.max(8, dragRef.current.origX + dx), window.innerWidth - 150),
       y: Math.min(Math.max(70, dragRef.current.origY + dy), window.innerHeight - 135),
     });
   };
@@ -654,10 +764,14 @@ export default function CyrusGlobalAssistant() {
         onPointerUp={handleFabPointerUp}
         style={{ position: "fixed", left: `${fabPos.x}px`, top: `${fabPos.y}px`, touchAction: "none", zIndex: 92 }}
         className="select-none cursor-grab active:cursor-grabbing flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-gradient-to-r from-slate-900 via-blue-700 to-emerald-600 text-white font-black text-sm shadow-2xl border-2 border-white hover:scale-105 transition-transform"
+        title="เรียกชื่อ 'ไซรัส' หรือ 'Cyrus' ได้เลยไม่ต้องคลิก"
       >
         <GripVertical size={14} className="text-white/60 -ml-1" />
         <Sparkles size={17} className="text-emerald-300 animate-pulse" />
         <span>ไซรัส</span>
+        {wakeWordActive && (
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-emerald-200 animate-ping" title="กำลังรอฟังคำว่า ไซรัส / Cyrus" />
+        )}
         {cartCount > 0 && <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-400 text-slate-950 font-black">{cartCount}</span>}
       </div>
     );
@@ -690,7 +804,7 @@ export default function CyrusGlobalAssistant() {
               </span>
             </div>
             <div className="text-[10px] text-slate-300 truncate">
-              {navShop ? `นำทางในแอป → ${navShop.shop_name}` : "สั่งเปลี่ยนหน้า • ค้นหาร้าน • นำทางในแอป"}
+              {navShop ? `นำทางในแอป → ${navShop.shop_name}` : "เรียก 'ไซรัส' ได้ทุกหน้า • สั่งเปลี่ยนหน้า • ค้นหาร้าน"}
             </div>
           </div>
         </div>
