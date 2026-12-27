@@ -160,19 +160,40 @@ export default function CyrusHudStage({
           </div>
         )}
 
-        {visualStage.mode === "IN_APP_NAV" && visualStage.shop && (
-          <div className="rounded-2xl overflow-hidden h-[62vh] min-h-[320px] border border-cyan-500/30">
-            <iframe
-              title="Cyrus HUD Nav"
-              src={
-                userGps
-                  ? `https://maps.google.com/maps?saddr=${userGps.lat},${userGps.lng}&daddr=${visualStage.shop.lat},${visualStage.shop.lng}&hl=th&output=embed`
-                  : `https://maps.google.com/maps?q=${visualStage.shop.lat},${visualStage.shop.lng}&hl=th&z=16&output=embed`
-              }
-              className="w-full h-full border-0"
-            />
+                {visualStage.mode === "IN_APP_NAV" && visualStage.shop && (
+          <div className="space-y-2">
+            {visualStage.shop.lat != null && visualStage.shop.lng != null ? (
+              <div className="rounded-2xl overflow-hidden h-[62vh] min-h-[320px] border border-cyan-500/30">
+                <iframe
+                  title="Cyrus HUD Nav"
+                  src={
+                    userGps
+                      ? `https://www.google.com/maps?saddr=${userGps.lat},${userGps.lng}&daddr=${visualStage.shop.lat},${visualStage.shop.lng}&hl=th&output=embed`
+                      : `https://www.google.com/maps?q=${visualStage.shop.lat},${visualStage.shop.lng}&hl=th&z=16&output=embed`
+                  }
+                  className="w-full h-full border-0"
+                />
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-slate-800 border border-slate-700 p-4 text-xs text-amber-300">
+                ร้านนี้ยังไม่ได้ระบุพิกัดละติจูด/ลองจิจูดในระบบครับ
+              </div>
+            )}
+            <a
+              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                visualStage.shop.lat != null && visualStage.shop.lng != null
+                  ? `${visualStage.shop.lat},${visualStage.shop.lng}`
+                  : visualStage.shop.shop_name || ""
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-bold"
+            >
+              เปิดใน Google Maps
+            </a>
           </div>
         )}
+
 
         {visualStage.mode === "CART_CHECKOUT" && (
           <div className="space-y-2.5 bg-slate-800/80 p-4 rounded-2xl border border-slate-700">
