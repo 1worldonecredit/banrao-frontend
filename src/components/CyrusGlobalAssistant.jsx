@@ -12,6 +12,8 @@ import { parseEmotionFromText, extractYoutubeCommand } from "../utils/cyrus/cyru
 import { learnFromUserSpeech, buildCyrusPersona } from "../utils/cyrus/cyrusPersonaEngine";
 import CyrusInfoCard from "./CyrusInfoCard";
 import CyrusHudStage from "./CyrusHudStage";
+import CyrusVoiceEnrollModal from "./CyrusVoiceEnrollModal";
+import { loadVoicePrint } from "../utils/cyrusVoicePrint";
 
 
 
@@ -122,6 +124,10 @@ export default function CyrusGlobalAssistant() {
   const [isOpen, setIsOpen] = useState(false);
   const [isZeroUiMode, setIsZeroUiMode] = useState(false);
   const [hudStageScale, setHudStageScale] = useState("80"); // "COMPACT" | "80" | "100"
+
+  const [showVoiceEnroll, setShowVoiceEnroll] = useState(false);
+const [voicePrint, setVoicePrint] = useState(() => loadVoicePrint());
+
 
   const [isVrFullMode, setIsVrFullMode] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
@@ -725,6 +731,7 @@ if (/(80\s?%|ขยายจอ|จอใหญ่|ขอภาพใหญ่)/
             account_id: accountId || "GUEST",
             is_guest: !accountId,
              user_persona: activePersona,
+              speaker_lock: { enabled: Boolean(voicePrint) },
 
             session_token: trustSession?.session_token || "",
             page_path: location.pathname,
