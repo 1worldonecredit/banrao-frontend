@@ -17,6 +17,8 @@ import {
   Compass,
 } from "lucide-react";
 import CyrusInfoCard from "./CyrusInfoCard";
+import InAppNavigationMap from "./shop/InAppNavigationMap";
+
 
 function extractYoutubeId(urlOrQuery) {
   const raw = String(urlOrQuery || "").trim();
@@ -154,26 +156,16 @@ export default function CyrusHudStage({
       )}
 
       <div className="w-full flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center">
-        {isNav && (
+                    {isNav && (
           <div className="relative w-full h-full min-h-[300px] rounded-2xl overflow-hidden border border-cyan-500/30 bg-slate-950">
-            {visualStage.shop.lat != null && visualStage.shop.lng != null ? (
-              <iframe
-                title="Cyrus HUD Nav"
-                src={
-                  userGps
-                    ? `https://www.google.com/maps?saddr=${userGps.lat},${userGps.lng}&daddr=${visualStage.shop.lat},${visualStage.shop.lng}&hl=th&output=embed`
-                    : `https://www.google.com/maps?q=${visualStage.shop.lat},${visualStage.shop.lng}&hl=th&z=16&output=embed`
-                }
-                className="w-full h-full border-0"
-              />
-            ) : (
-              <div className="h-full flex items-center justify-center text-amber-300 text-sm">
-                ร้านนี้ยังไม่ได้ระบุพิกัดในระบบครับ
-              </div>
-            )}
+            <InAppNavigationMap
+              shop={visualStage.shop}
+              userGps={userGps}
+              onClose={onClose}
+            />
 
-            {/* HUD รถมุมสูง (Top View) + เข็มทิศ */}
-            <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-slate-950/85 border border-cyan-400/50 shadow-xl">
+            {/* HUD รถมุมสูง (Top View) + เข็มทิศ ซ้อนบนแผนที่จริง */}
+            <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-slate-950/85 border border-cyan-400/50 shadow-xl">
               <TopViewCarSvg className="w-8 h-8 shrink-0" />
               <div className="text-left leading-tight">
                 <div className="text-[10px] uppercase tracking-wider text-cyan-300 font-black flex items-center gap-1">
@@ -186,6 +178,7 @@ export default function CyrusHudStage({
             </div>
           </div>
         )}
+
 
         {isYoutube && (() => {
           const ratio = visualStage.aspect_ratio === "9:16" ? "9:16" : ytRatio;
