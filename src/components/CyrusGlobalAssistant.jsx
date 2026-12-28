@@ -749,6 +749,30 @@ if (/(80\s?%|ขยายจอ|จอใหญ่|ขอภาพใหญ่)/
           : activePersona;
 
         const gpsToSend = userGpsRef.current || readCachedCoords();
+          
+            const isLoggedIn = Boolean(
+  accountId &&
+    String(accountId).toUpperCase() !== "GUEST" &&
+    trustSession?.session_token
+);
+
+const wantsOrderOrCheckout =
+  /(สั่งซื้อ|ยืนยันสั่ง|จ่ายเงิน|ชำระเงิน|โอนเงิน|ถอนเงิน|เบิกเงิน)/i.test(cleanText);
+
+if (!isLoggedIn && wantsOrderOrCheckout) {
+  setVisualStage(null);
+  navigate("/login", { state: { from: location.pathname, reason: "ORDER_LOGIN_REQUIRED" } });
+  setMessages((prev) => [
+    ...prev,
+    {
+      role: "assistant",
+      text: "การสั่งซื้อและทำธุรกรรมต้องเข้าสู่ระบบก่อนนะครับ ผมพาไปหน้าเข้าสู่ระบบแล้ว ล็อกอินเสร็จค่อยกลับมาใช้งานต่อได้เลยครับ",
+    },
+  ]);
+  setStatus("IDLE");
+  return;
+}
+
         const res = await fetch(`${API_URL}/api/cyrus/chat`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
