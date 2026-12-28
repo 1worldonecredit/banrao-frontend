@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import ProtectedRoute from './components/ProtectedRoute';
 
 // ==========================================
 // 1. ส่วนนำเข้า (Import) หน้าต่างๆ (Pages)
@@ -24,7 +25,7 @@ import AddCommunityPlace from './pages/AddCommunityPlace';
 import MyPlaces from './pages/MyPlaces';
 import EditPlace from './pages/EditPlace';
 import RegisterVillage from './pages/RegisterVillage';
-import villageDetails from './pages/TempVillageDetails';
+import VillageDetails from './pages/TempVillageDetails';
 import Layout from './components/Layout';
 
 // ระบบสมาชิก สื่อ และอื่นๆ
@@ -37,7 +38,7 @@ import Orders from './pages/Orders';
 import Bookings from './pages/Bookings';
 import Jobs from './pages/Jobs';
 
-// 🌟 ระบบบริหารจัดการชุมชน (Community Management)
+// ระบบบริหารจัดการชุมชน (Community Management)
 import MenuManagement from './pages/MenuManagement';
 import PositionManagement from './pages/PositionManagement';
 import CommunityLeaders from './pages/CommunityLeaders';
@@ -53,22 +54,44 @@ import MyWaterBills from './pages/MyWaterBills';
 import VillageAccessGuard from './components/VillageAccessGuard';
 import ParkgatePackages from './pages/ParkgatePackages';
 import BankAccountsPage from './pages/BankAccountsPage';
-import MyShopDashboard from "./pages/MyShopDashboard";
+import MyShopDashboard from './pages/MyShopDashboard';
 import LandingPage from './pages/LandingPage';
 import PwaInstallModal from './components/PwaInstallModal';
-// ด้านบน (ส่วน Import)
 import WaterRequestPage from './pages/WaterRequestPage';
-import ShipperRegisterPage from "./pages/ShipperRegisterPage";
-import ShipperJobBoardPage from "./pages/ShipperJobBoardPage";
+import ShipperRegisterPage from './pages/ShipperRegisterPage';
+import ShipperJobBoardPage from './pages/ShipperJobBoardPage';
 import ChatPage from './pages/ChatPage';
-import CustomerDeliveryTrackerPill from "./components/shop/CustomerDeliveryTrackerPill";
-//import ShipperFleetManager from "./pages/ShipperFleetManager";
+import CustomerDeliveryTrackerPill from './components/shop/CustomerDeliveryTrackerPill';
 import CyrusGlobalAssistant from './components/CyrusGlobalAssistant';
 import MerchantVoiceStudio from './pages/MerchantVoiceStudio';
 
+function Guard({ children, allowedRoles = null }) {
+  return <ProtectedRoute allowedRoles={allowedRoles}>{children}</ProtectedRoute>;
+}
 
+function hasActiveSession() {
+  try {
+    const raw =
+      localStorage.getItem('banrao_auth_session') ||
+      localStorage.getItem('cyrus_trust_session_v1') ||
+      sessionStorage.getItem('banrao_auth_session');
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    const token = parsed?.session_token || parsed?.token || parsed?.access_token;
+    const accountId = parsed?.account_id || parsed?.user?.account_id;
+    if (!token && !accountId) return false;
+    if (parsed?.expires_at && new Date(parsed.expires_at).getTime() <= Date.now()) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function App() {
+  const loggedIn = hasActiveSession();
+
   return (
     <BrowserRouter>
       {/* Popup แนะนำแอป + ยอมรับเงื่อนไขการติดตั้ง (แสดงอัตโนมัติเมื่อยังไม่ติดตั้ง) */}
@@ -76,111 +99,122 @@ function App() {
 
       {/* ========================================== */}
       {/* 2. ส่วนกำหนดเส้นทาง (Routes) */}
-      {/* วิธีเพิ่มหน้าใหม่: <Route path="/ชื่อurl" element={<ชื่อComponent />} /> */}
       {/* ========================================== */}
       <Routes>
+        {/* หน้าสาธารณะก่อน Login */}
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
-        <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/register-citizen" element={<RegisterCitizen />} />
 
-        <Route path="/hotels" element={<HotelSearch />} />
-        <Route path="/hotel-map" element={<HotelMap />} />
-        <Route path="/nearby-hotels" element={<NearbyHotels />} />
-        <Route path="/monthly-rentals" element={<MonthlyRentals />} />
+        {/* หน้าภายในระบบ (ต้อง Login ก่อน ห้ามเข้าผ่าน URL ตรงๆ) */}
+        <Route path="/dashboard" element={<Guard><Dashboard /></Guard>} />
 
-        <Route path="/restaurants" element={<Restaurants />} />
-        <Route path="/shop" element={<Shop />} />
-        <Route path="/mechanics" element={<Mechanics />} />
-        <Route path="/taxis" element={<Taxis />} />
-        <Route path="/add-place" element={<AddCommunityPlace />} />
-        <Route path="/my-places" element={<MyPlaces />} />
-        <Route path="/edit-place/:id" element={<EditPlace />} />
-        <Route path="/register-village" element={<RegisterVillage />} />
-        <Route path="/village-details" element={<villageDetails />} />
-        <Route path="/team" element={<Team />} />
-        <Route path="/wallet" element={<Wallet />} />
-        <Route path="/media" element={<Media />} />
-        <Route path="/post-vedio" element={<PostVedio />} />
-        <Route path="/profile" element={<Profile />} />
-        <Route path="/orders" element={<Orders />} />
-        <Route path="/bookings" element={<Bookings />} />
-        <Route path="/jobs" element={<Jobs />} />
-        <Route path="/chat" element={<ChatPage/>} />
-        <Route path="/my-orders" element={<Navigate to="/shop" replace />} />
+        <Route path="/hotels" element={<Guard><HotelSearch /></Guard>} />
+        <Route path="/hotel-map" element={<Guard><HotelMap /></Guard>} />
+        <Route path="/nearby-hotels" element={<Guard><NearbyHotels /></Guard>} />
+        <Route path="/monthly-rentals" element={<Guard><MonthlyRentals /></Guard>} />
 
-        <Route path="/shipper-jobs" element={<ShipperJobBoardPage />} />
+        <Route path="/restaurants" element={<Guard><Restaurants /></Guard>} />
+        <Route path="/shop" element={<Guard><Shop /></Guard>} />
+        <Route path="/mechanics" element={<Guard><Mechanics /></Guard>} />
+        <Route path="/taxis" element={<Guard><Taxis /></Guard>} />
+        <Route path="/add-place" element={<Guard><AddCommunityPlace /></Guard>} />
+        <Route path="/my-places" element={<Guard><MyPlaces /></Guard>} />
+        <Route path="/edit-place/:id" element={<Guard><EditPlace /></Guard>} />
+        <Route path="/register-village" element={<Guard><RegisterVillage /></Guard>} />
+        <Route path="/village-details" element={<Guard><VillageDetails /></Guard>} />
+        <Route path="/team" element={<Guard><Team /></Guard>} />
+        <Route path="/wallet" element={<Guard><Wallet /></Guard>} />
+        <Route path="/media" element={<Guard><Media /></Guard>} />
+        <Route path="/post-vedio" element={<Guard><PostVedio /></Guard>} />
+        <Route path="/profile" element={<Guard><Profile /></Guard>} />
+        <Route path="/orders" element={<Guard><Orders /></Guard>} />
+        <Route path="/bookings" element={<Guard><Bookings /></Guard>} />
+        <Route path="/jobs" element={<Guard><Jobs /></Guard>} />
+        <Route path="/chat" element={<Guard><ChatPage /></Guard>} />
+        <Route path="/my-orders" element={<Guard><Navigate to="/shop" replace /></Guard>} />
 
-        {/* 🌟 เส้นทางสำหรับระบบบริหารจัดการชุมชน */}
-        <Route path="/menu-management" element={<MenuManagement />} />
-        <Route path="/position-management" element={<PositionManagement />} />
+        <Route path="/shipper-jobs" element={<Guard><ShipperJobBoardPage /></Guard>} />
 
-        {/* 🛡️ เส้นทางที่ล็อกสิทธิ์และกั้นเขตหมู่บ้านด้วย VillageAccessGuard */}
+        {/* ระบบบริหารจัดการชุมชน */}
+        <Route path="/menu-management" element={<Guard><MenuManagement /></Guard>} />
+        <Route path="/position-management" element={<Guard><PositionManagement /></Guard>} />
+
+        {/* เส้นทางที่ล็อกสิทธิ์และกั้นเขตหมู่บ้านด้วย ProtectedRoute + VillageAccessGuard */}
         <Route
           path="/community-leaders"
           element={
-            <VillageAccessGuard
-              requiredPermission="can_manage_village_core"
-              pageTitle="ทำเนียบผู้นำและคณะทำงาน"
-            >
-              <CommunityLeaders />
-            </VillageAccessGuard>
+            <Guard>
+              <VillageAccessGuard
+                requiredPermission="can_manage_village_core"
+                pageTitle="ทำเนียบผู้นำและคณะทำงาน"
+              >
+                <CommunityLeaders />
+              </VillageAccessGuard>
+            </Guard>
           }
         />
-        <Route path="/assign-position" element={<AssignPosition />} />
-        <Route path="/add-household" element={<AddHousehold />} />
-        <Route path="/add-village-master" element={<AddVillageMaster />} />
-        <Route path="/manage-population" element={<ManagePopulation />} />
-        <Route path="/api-tracker" element={<ApiTracker />} />
-        <Route path="/manage-area" element={<ManageAreaStructure />} />
-        <Route path="/packages" element={<ParkgatePackages />} />
-        <Route path="/bank-accounts" element={<BankAccountsPage />} />
-        <Route path="/my-shop" element={<MyShopDashboard />} />
-        <Route path="/water-request" element={<WaterRequestPage />} />
-        <Route path="/shipper-register" element={<ShipperRegisterPage />} />
-        {/* <Route path="/shipper-jobs" element={<ShipperFleetManager />} />*/}
+        <Route path="/assign-position" element={<Guard><AssignPosition /></Guard>} />
+        <Route path="/add-household" element={<Guard><AddHousehold /></Guard>} />
+        <Route path="/add-village-master" element={<Guard><AddVillageMaster /></Guard>} />
+        <Route path="/manage-population" element={<Guard><ManagePopulation /></Guard>} />
+        <Route path="/api-tracker" element={<Guard><ApiTracker /></Guard>} />
+        <Route path="/manage-area" element={<Guard><ManageAreaStructure /></Guard>} />
+        <Route path="/packages" element={<Guard><ParkgatePackages /></Guard>} />
+        <Route path="/bank-accounts" element={<Guard><BankAccountsPage /></Guard>} />
+        <Route path="/my-shop" element={<Guard><MyShopDashboard /></Guard>} />
+        <Route path="/water-request" element={<Guard><WaterRequestPage /></Guard>} />
+        <Route path="/shipper-register" element={<Guard><ShipperRegisterPage /></Guard>} />
 
         <Route
           path="/water-users"
           element={
-            <VillageAccessGuard
-              requiredPermission="can_view_water_users"
-              pageTitle="ผู้ใช้น้ำประปาหมู่บ้าน"
-            >
-              <WaterUsers />
-            </VillageAccessGuard>
+            <Guard>
+              <VillageAccessGuard
+                requiredPermission="can_view_water_users"
+                pageTitle="ผู้ใช้น้ำประปาหมู่บ้าน"
+              >
+                <WaterUsers />
+              </VillageAccessGuard>
+            </Guard>
           }
         />
         <Route
           path="/water-billing"
           element={
-            <VillageAccessGuard
-              requiredPermission="can_record_water_bills"
-              pageTitle="จดมิเตอร์น้ำและรายงาน"
-            >
-              <WaterBilling />
-            </VillageAccessGuard>
+            <Guard>
+              <VillageAccessGuard
+                requiredPermission="can_record_water_bills"
+                pageTitle="จดมิเตอร์น้ำและรายงาน"
+              >
+                <WaterBilling />
+              </VillageAccessGuard>
+            </Guard>
           }
         />
         <Route
           path="/my-water-bills"
           element={
-            <VillageAccessGuard
-              requiredPermission="can_view_my_water_bills"
-              pageTitle="บิลค่าน้ำของฉัน"
-            >
-              <MyWaterBills />
-            </VillageAccessGuard>
+            <Guard>
+              <VillageAccessGuard
+                requiredPermission="can_view_my_water_bills"
+                pageTitle="บิลค่าน้ำของฉัน"
+              >
+                <MyWaterBills />
+              </VillageAccessGuard>
+            </Guard>
           }
         />
-           <Route path="/merchant-studio" element={<MerchantVoiceStudio />} />
-    </Routes>
+        <Route path="/merchant-studio" element={<Guard><MerchantVoiceStudio /></Guard>} />
 
-    <CustomerDeliveryTrackerPill />
-    <CyrusGlobalAssistant />
-  </BrowserRouter>
+        {/* เส้นทางไม่พบหน้า ให้กลับไปหน้าแรก/Login */}
+        <Route path="*" element={<Navigate to={loggedIn ? '/dashboard' : '/login'} replace />} />
+      </Routes>
 
+      {loggedIn && <CustomerDeliveryTrackerPill />}
+      <CyrusGlobalAssistant />
+    </BrowserRouter>
   );
 }
 
