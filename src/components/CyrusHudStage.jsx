@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Maximize2,
   Minimize2,
@@ -19,6 +19,9 @@ import {
 } from "lucide-react";
 import CyrusInfoCard from "./CyrusInfoCard";
 import InAppNavigationMap from "./shop/InAppNavigationMap";
+
+const RAW_API_URL = import.meta.env.VITE_API_URL || "https://api.banrao.life";
+const API_URL = String(RAW_API_URL).trim().replace(/\/+$/, "");
 
 function extractYoutubeId(urlOrQuery) {
   const raw = String(urlOrQuery || "").trim();
@@ -49,11 +52,53 @@ export default function CyrusHudStage({
   isGuest = false,
 }) {
   const [ytRatio, setYtRatio] = useState("16:9");
+  const [ytIds, setYtIds] = useState([]);
+  const [ytIndex, setYtIndex] = useState(0);
+  const [ytLoading, setYtLoading] = useState(false);
+
+  const isNav = visualStage?.mode === "IN_APP_NAV" && visualStage?.shop;
+  const isYoutube = visualStage?.mode === "YOUTUBE_PLAYER";
+  const directVidId = isYoutube
+    ? extractYoutubeId(visualStage?.video_url || visualStage?.url || "")
+    : null;
+
+  useEffect(() => {
+    if (visualStage?.aspect_ratio === "9:16") {
+      setYtRatio("9:16");
+    } else if (visualStage?.aspect_ratio === "16:9") {
+      setYtRatio("16:9");
+    }
+  }, [visualStage?.aspect_ratio]);
+
+  useEffect(() => {
+    if (!isYoutube || directVidId || !visualStage?.query) {
+      setYtIds([]);
+      setYtIndex(0);
+      setYtLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setYtLoading(true);
+    fetch(`${API_URL}/api/cyrus/youtube-search?q=${encodeURIComponent(visualStage.query)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled) {
+          setYtIds(Array.isArray(d.videoIds) ? d.videoIds : []);
+          setYtIndex(0);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setYtIds([]);
+      })
+      .finally(() => {
+        if (!cancelled) setYtLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isYoutube, directVidId, visualStage?.query]);
 
   if (!visualStage) return null;
-
-  const isNav = visualStage.mode === "IN_APP_NAV" && visualStage.shop;
-  const isYoutube = visualStage.mode === "YOUTUBE_PLAYER";
 
   const containerClass =
     "fixed inset-0 z-[220] w-screen h-[100dvh] bg-slate-950 flex flex-col overflow-hidden p-2 sm:p-3 m-0";
@@ -186,23 +231,23 @@ export default function CyrusHudStage({
         )}
 
         {isYoutube && (() => {
-          const ratio = visualStage.aspect_ratio === "9:16" ? "9:16" : ytRatio;
-          const vidId = extractYoutubeId(visualStage.video_url || visualStage.url || "");
+          const vidId = directVidId || ytIds[ytIndex] || null;
           const searchUrl =
             visualStage.search_url ||
             `https://www.youtube.com/results?search_query=${encodeURIComponent(visualStage.query || "")}`;
           const frameBoxClass =
-            ratio === "9:16"
-              ? "h-full max-h-[86dvh] aspect-[9/16] w-auto"
-              : "w-full max-w-5xl aspect-video max-h-[86dvh]";
+            ytRatio === "9:16"
+              ? "h-full max-h-[80dvh] aspect-[9/16] w-auto"
+              : "w-full max-w-5xl aspect-video max-h-[80dvh]";
 
           return (
             <div className="w-full h-full flex flex-col items-center justify-center gap-3">
               <div className={`${frameBoxClass} rounded-2xl overflow-hidden border border-white/15 bg-black shadow-2xl`}>
                 {vidId ? (
                   <iframe
+                    key={vidId}
                     title="Cyrus YouTube Focus"
-                    src={`https://www.youtube.com/embed/${vidId}?autoplay=1&rel=0`}
+                    src={`https://www.youtube-nocookie.com/embed/${vidId}?autoplay=1&rel=0&playsinline=1`}
                     className="w-full h-full border-0"
                     allow="autoplay; encrypted-media; picture-in-picture"
                     allowFullScreen
@@ -210,19 +255,33 @@ export default function CyrusHudStage({
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center bg-slate-900">
                     <div className="text-base font-black text-white">
-                      {visualStage.query || "YouTube"}
+                      {ytLoading
+                        ? `กำลังหาคลิป "${visualStage.query}" มาเปิดในแอป...`
+                        : visualStage.query || "YouTube"}
                     </div>
-                    <a
-                      href={searchUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-5 py-2.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-sm font-black inline-flex items-center gap-2"
-                    >
-                      <ExternalLink size={16} /> เปิดดูบน YouTube
-                    </a>
+                    {!ytLoading && (
+                      <a
+                        href={searchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-5 py-2.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-sm font-black inline-flex items-center gap-2"
+                      >
+                        <ExternalLink size={16} /> เปิดดูบน YouTube
+                      </a>
+                    )}
                   </div>
                 )}
               </div>
+
+              {ytIds.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setYtIndex((i) => (i + 1) % ytIds.length)}
+                  className="px-4 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-black"
+                >
+                  เปลี่ยนคลิปถัดไป ({ytIndex + 1}/{ytIds.length})
+                </button>
+              )}
             </div>
           );
         })()}
