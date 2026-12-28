@@ -68,18 +68,29 @@ import MerchantVoiceStudio from './pages/MerchantVoiceStudio';
 function Guard({ children, allowedRoles = null }) {
   return <ProtectedRoute allowedRoles={allowedRoles}>{children}</ProtectedRoute>;
 }
-
 function hasActiveSession() {
   try {
+    const token = localStorage.getItem('token');
+    const rawUserData = localStorage.getItem('userData');
+    if (rawUserData) {
+      const user = JSON.parse(rawUserData);
+      if (user && (user.account_id || user.id || user.username || token)) {
+        return true;
+      }
+    }
+    if (token && token !== 'undefined' && token !== 'null') {
+      return true;
+    }
+
     const raw =
       localStorage.getItem('banrao_auth_session') ||
       localStorage.getItem('cyrus_trust_session_v1') ||
       sessionStorage.getItem('banrao_auth_session');
     if (!raw) return false;
     const parsed = JSON.parse(raw);
-    const token = parsed?.session_token || parsed?.token || parsed?.access_token;
+    const fallbackToken = parsed?.session_token || parsed?.token || parsed?.access_token;
     const accountId = parsed?.account_id || parsed?.user?.account_id;
-    if (!token && !accountId) return false;
+    if (!fallbackToken && !accountId) return false;
     if (parsed?.expires_at && new Date(parsed.expires_at).getTime() <= Date.now()) {
       return false;
     }
@@ -88,6 +99,7 @@ function hasActiveSession() {
     return false;
   }
 }
+
 
 function App() {
   const loggedIn = hasActiveSession();

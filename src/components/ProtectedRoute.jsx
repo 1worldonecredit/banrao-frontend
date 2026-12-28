@@ -3,15 +3,30 @@ import { Navigate, useLocation } from "react-router-dom";
 
 function readAuthSession() {
   try {
-    const raw =
+    // 1) คีย์หลักที่ Login.jsx บันทึกไว้ (userData + token)
+    const token = localStorage.getItem("token");
+    const rawUserData = localStorage.getItem("userData");
+    if (rawUserData) {
+      const user = JSON.parse(rawUserData);
+      if (user && (user.account_id || user.id || user.username || token)) {
+        return { ...user, token: token || user.token || "" };
+      }
+    }
+    if (token && token !== "undefined" && token !== "null") {
+      return { token };
+    }
+
+    // 2) คีย์สำรองของระบบ Cyrus
+    const rawFallback =
       localStorage.getItem("banrao_auth_session") ||
       localStorage.getItem("cyrus_trust_session_v1") ||
       sessionStorage.getItem("banrao_auth_session");
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    const token = parsed?.session_token || parsed?.token || parsed?.access_token;
+    if (!rawFallback) return null;
+
+    const parsed = JSON.parse(rawFallback);
+    const fallbackToken = parsed?.session_token || parsed?.token || parsed?.access_token;
     const accountId = parsed?.account_id || parsed?.user?.account_id;
-    if (!token && !accountId) return null;
+    if (!fallbackToken && !accountId) return null;
     if (parsed?.expires_at && new Date(parsed.expires_at).getTime() <= Date.now()) {
       return null;
     }
@@ -30,7 +45,13 @@ export default function ProtectedRoute({ children, allowedRoles = null }) {
     try {
       sessionStorage.setItem("banrao_post_login_redirect", redirectTarget);
     } catch {}
-    return <Navigate to="/login" replace state={{ from: redirectTarget, reason: "AUTH_REQUIRED" }} />;
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={{ from: redirectTarget, reason: "AUTH_REQUIRED" }}
+      />
+    );
   }
 
   if (Array.isArray(allowedRoles) && allowedRoles.length > 0) {
@@ -39,7 +60,7 @@ export default function ProtectedRoute({ children, allowedRoles = null }) {
     ).toUpperCase();
     const allowed = allowedRoles.map((r) => String(r).toUpperCase());
     if (!allowed.includes(role)) {
-      return <Navigate to="/unauthorized" replace />;
+      return <Navigate to="/dashboard" replace />;
     }
   }
 
