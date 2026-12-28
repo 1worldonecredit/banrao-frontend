@@ -20,9 +20,6 @@ import {
   findMatchingChildProfile,
 } from "../utils/cyrusGuestMemory";
 
-
-
-
 const RAW_API_URL = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 const API_URL = String(RAW_API_URL).trim().replace(/^\[.*\]\((.*)\)$/, "$1").replace(/\/+$/, "");
 
@@ -115,11 +112,26 @@ export default function CyrusGlobalAssistant() {
     try { return JSON.parse(localStorage.getItem("userData") || "{}"); } catch { return {}; }
   });
 
+  // ซิงก์ userData ทุกครั้งที่เปลี่ยนหน้า หรือหลัง Login.jsx บันทึกข้อมูล
   useEffect(() => {
-    try { setUserData(JSON.parse(localStorage.getItem("userData") || "{}")); } catch { setUserData({}); }
+    const syncUser = () => {
+      try {
+        setUserData(JSON.parse(localStorage.getItem("userData") || "{}"));
+      } catch {
+        setUserData({});
+      }
+    };
+    syncUser();
+    window.addEventListener("userDataUpdated", syncUser);
+    window.addEventListener("storage", syncUser);
+    return () => {
+      window.removeEventListener("userDataUpdated", syncUser);
+      window.removeEventListener("storage", syncUser);
+    };
   }, [location.pathname]);
 
   const accountId = userData?.account_id || userData?.id || null;
+  const isLoggedIn = Boolean(accountId && String(accountId).toUpperCase() !== "GUEST");
   const cleanName = cleanUserDisplayName(userData?.nickname || userData?.first_name || userData?.full_name || "");
 
   const pathname = String(location.pathname || "/").toLowerCase();
@@ -129,11 +141,10 @@ export default function CyrusGlobalAssistant() {
 
   const [isOpen, setIsOpen] = useState(false);
   const [isZeroUiMode, setIsZeroUiMode] = useState(false);
-  const [hudStageScale, setHudStageScale] = useState("80"); // "COMPACT" | "80" | "100"
+  const [hudStageScale, setHudStageScale] = useState("100");
 
   const [showVoiceEnroll, setShowVoiceEnroll] = useState(false);
-const [voicePrint, setVoicePrint] = useState(() => loadVoicePrint());
-
+  const [voicePrint, setVoicePrint] = useState(() => loadVoicePrint());
 
   const [isVrFullMode, setIsVrFullMode] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
@@ -181,6 +192,7 @@ const [voicePrint, setVoicePrint] = useState(() => loadVoicePrint());
   const wakeRestartTimerRef = useRef(null);
   const chatEndRef = useRef(null);
   const isMountedRef = useRef(true);
+  const prevAccountIdRef = useRef(accountId);
 
   const micStreamRef = useRef(null);
   const audioCtxRef = useRef(null);
@@ -205,8 +217,22 @@ const [voicePrint, setVoicePrint] = useState(() => loadVoicePrint());
   useEffect(() => { isZeroUiRef.current = isZeroUiMode; }, [isZeroUiMode]);
   useEffect(() => { statusRef.current = status; }, [status]);
 
+  // ล้างบริบทแชทเก่าเมื่อเปลี่ยนสถานะ Guest <-> Login เพื่อไม่ให้ไซรัสจำสับสน
   useEffect(() => {
-    if (!accountId) { setTrustSession(null); return; }
+    if (prevAccountIdRef.current !== accountId) {
+      prevAccountIdRef.current = accountId;
+      setMessages([]);
+      messagesRef.current = [];
+      setVisualStage(null);
+      setNavShop(null);
+      setPendingChallenge(null);
+      setShowPinPad(false);
+      setShowVerifyChoice(false);
+    }
+    if (!accountId) {
+      setTrustSession(null);
+      return;
+    }
     setTrustSession(loadSavedSession(accountId));
   }, [accountId]);
 
@@ -437,7 +463,7 @@ const [voicePrint, setVoicePrint] = useState(() => loadVoicePrint());
     [ensureBargeInAnalyser, stopSpeaking]
   );
 
-  // ระบบพูดพร้อมอารมณ์ (กระซิบ, ดีใจ, เสียใจ, ตะโกน, เล่านิทาน, ผู้สูงอายุ)
+  // ระบบพูดพร้อมอารมณ์
   const speakText = useCallback(
     (rawText, shouldAutoListenAfter = true) => {
       if (!rawText) return;
@@ -445,10 +471,8 @@ const [voicePrint, setVoicePrint] = useState(() => loadVoicePrint());
       stopListening();
       const mySession = speakSessionRef.current;
 
-    const currentPersona = buildCyrusPersona(userData);
+      const currentPersona = buildCyrusPersona(userData);
       const { cleanText, profile } = parseEmotionFromText(rawText, currentPersona.age_group);
-      setCurrentEmotionLabel(profile.label !== "ปกติ" ? profile.label : "");
-
       setCurrentEmotionLabel(profile.label !== "ปกติ" ? profile.label : "");
 
       const afterFinish = () => {
@@ -516,16 +540,16 @@ const [voicePrint, setVoicePrint] = useState(() => loadVoicePrint());
       playChunk(0);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [stopSpeaking, stopListening, stopBargeInWatch, startBargeInWatch]
+    [userData, stopSpeaking, stopListening, stopBargeInWatch, startBargeInWatch]
   );
 
-   useEffect(() => {
+  useEffect(() => {
     if ((isOpen || isZeroUiMode) && messagesRef.current.length === 0) {
-      if (!accountId) {
+      if (!isLoggedIn) {
         const p = buildCyrusPersona(userData);
         const guestGreet = p.has_preferred_name
-          ? `[happy] สวัสดีค่ะ ${p.call_user} ${p.cyrus_self}จำได้นะคะ วันนี้อยากดูร้านค้า เล่านิทาน หรือเปิดยูทูปดีคะ`
-          : `[happy] สวัสดีค่ะ ไซรัสพร้อมดูแลแล้วค่ะ อยากให้ไซรัสเรียกคุณว่าอะไรดีคะ บอกชื่อไว้ได้เลยเดี๋ยวไซรัสจำไว้ให้ค่ะ`;
+          ? `[happy] สวัสดีค่ะ ${p.call_user} ${p.cyrus_self}จำได้นะคะ วันนี้อยากดูระบบบริหารชุมชนบ้านเรา เล่านิทาน หรือเปิดยูทูปดีคะ`
+          : `[happy] สวัสดีค่ะ ไซรัสพร้อมแนะนำระบบบริหารชุมชนบ้านเรา 360 องศาแล้วค่ะ อยากให้ไซรัสเรียกคุณว่าอะไรดีคะ`;
         const { cleanText } = parseEmotionFromText(guestGreet, p.age_group);
         setMessages([{ role: "assistant", text: cleanText }]);
         speakText(guestGreet, true);
@@ -540,8 +564,7 @@ const [voicePrint, setVoicePrint] = useState(() => loadVoicePrint());
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, isZeroUiMode, accountId]);
-
+  }, [isOpen, isZeroUiMode, isLoggedIn]);
 
   const requestDynamicChallenge = useCallback(async () => {
     if (!accountId) return;
@@ -612,12 +635,18 @@ const [voicePrint, setVoicePrint] = useState(() => loadVoicePrint());
 
       const nextHistory = [...messagesRef.current, { role: "user", text: cleanText }];
       setMessages(nextHistory);
-            learnFromUserSpeech(cleanText);
+      learnFromUserSpeech(cleanText);
       const activePersona = buildCyrusPersona(userData);
 
-
-      // 0) คำสั่งหยุดพักการสนทนา
-      if (/^(พอแค่นี้|พักก่อน|หยุดฟัง|ปิดไมค์|เงียบก่อน|ไว้คุยกันใหม่)/i.test(cleanText)) {
+      // 0) คำสั่งหยุดพูด / ปิดเสียง / พักก่อน ทันที
+      if (/^(พอแค่นี้|พักก่อน|หยุดพูด|หยุดก่อน|หยุดฟัง|ปิดไมค์|ปิดเสียง|เงียบก่อน|ไว้คุยกันใหม่)$/i.test(cleanText)) {
+        stopSpeaking();
+        stopListening();
+        setStatus("IDLE");
+        statusRef.current = "IDLE";
+        if (/^(ปิดเสียง|เงียบก่อน|หยุดพูด|หยุดก่อน)$/i.test(cleanText)) {
+          return;
+        }
         const bye = "ได้ค่ะ ไซรัสพักรออยู่ตรงนี้นะคะ อยากคุยเมื่อไหร่แค่เรียกชื่อไซรัสได้เลยค่ะ";
         setMessages((prev) => [...prev, { role: "assistant", text: bye }]);
         speakText(bye, false);
@@ -630,52 +659,60 @@ const [voicePrint, setVoicePrint] = useState(() => loadVoicePrint());
         return;
       }
 
-      // 1) คำสั่งเข้า-ออก โหมดแว่นตา Zero-UI (Cyborg HUD)
+      // 1) คำสั่งเข้า-ออก โหมดแว่นตา Zero-UI (Full Screen 100%)
       if (/เปิดโหมดแว่น|โหมดแว่นตา|โหมดไซบอร์ก|ซ่อนหน้าจอ|ซ่อนยูไอ|zero\s?ui/i.test(cleanText)) {
         setIsZeroUiMode(true);
         setIsOpen(true);
-        const reply = "เข้าสู่โหมดแว่นตาไซบอร์กแล้วค่ะ หน้าจอทั้งหมดถูกซ่อนไว้เรียบร้อย พูดคุยหรือพูดแทรกได้ทันทีเลยนะคะ";
+        const reply = "เข้าสู่โหมดแว่นตาเต็มจอแล้วค่ะ พูดคุยหรือพูดแทรกได้ทันทีเลยนะคะ";
         setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
         speakText(reply, true);
         return;
       }
-     if (/(ปิด|ออก|เลิก|ยกเลิก).{0,8}(แว่น|ไซบอร์ก|zero\s?ui)|(แสดง|โชว์|กลับ).{0,10}(หน้าจอ|หน้าเว็บ|ปกติ)/i.test(cleanText)) {
-  stopSpeaking();
-  stopListening();
-  setIsZeroUiMode(false);
-  isZeroUiRef.current = false;
-  setIsOpen(false);
-  isOpenRef.current = false;
-  setStatus("IDLE");
-  statusRef.current = "IDLE";
-  const reply = "กลับมาแสดงหน้าจอปกติแล้วค่ะ";
-  setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
-  speakText(reply, false);
-  return;
-}
-if (/(100\s?%|เต็มจอ|ขยายสุด)/i.test(cleanText)) {
-  setIsZeroUiMode(true);
-  setHudStageScale("100");
-  const reply = "ขยายพื้นที่แสดงผลเต็มจอ 100 เปอร์เซ็นต์ให้แล้วค่ะ";
-  setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
-  speakText(reply, true);
-  return;
-}
-if (/(80\s?%|ขยายจอ|จอใหญ่|ขอภาพใหญ่)/i.test(cleanText)) {
-  setIsZeroUiMode(true);
-  setHudStageScale("80");
-  const reply = "ขยายพื้นที่แสดงผลเป็น 80 เปอร์เซ็นต์ให้แล้วค่ะ";
-  setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
-  speakText(reply, true);
-  return;
-}
+      if (/(ปิด|ออก|เลิก|ยกเลิก).{0,8}(แว่น|ไซบอร์ก|zero\s?ui)|(แสดง|โชว์|กลับ).{0,10}(หน้าจอ|หน้าเว็บ|ปกติ)/i.test(cleanText)) {
+        stopSpeaking();
+        stopListening();
+        setIsZeroUiMode(false);
+        isZeroUiRef.current = false;
+        setIsOpen(false);
+        isOpenRef.current = false;
+        setStatus("IDLE");
+        statusRef.current = "IDLE";
+        const reply = "กลับมาแสดงหน้าจอปกติแล้วค่ะ";
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        speakText(reply, false);
+        return;
+      }
+      if (/(100\s?%|เต็มจอ|ขยายสุด)/i.test(cleanText)) {
+        setIsZeroUiMode(true);
+        setHudStageScale("100");
+        const reply = "ขยายพื้นที่แสดงผลเต็มจอ 100 เปอร์เซ็นต์ให้แล้วค่ะ";
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        speakText(reply, true);
+        return;
+      }
+      if (/(80\s?%|ขยายจอ|จอใหญ่|ขอภาพใหญ่)/i.test(cleanText)) {
+        setIsZeroUiMode(true);
+        setHudStageScale("80");
+        const reply = "ขยายพื้นที่แสดงผลเป็น 80 เปอร์เซ็นต์ให้แล้วค่ะ";
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        speakText(reply, true);
+        return;
+      }
 
-
-      // 2) คำสั่งเชื่อมต่อ YouTube (เปิดการ์ตูน / เพลง / คลิป)
+      // 2) คำสั่งเชื่อมต่อ YouTube -> เปิดใน CyrusHudStage เต็มจอ (16:9 / 9:16)
       const ytCmd = extractYoutubeCommand(cleanText);
       if (ytCmd) {
-        window.open(ytCmd.url, "_blank", "noopener,noreferrer");
-        const reply = `[happy] เปิดยูทูปค้นหา ${ytCmd.query} ให้แล้วค่ะ สนุกกับการรับชมนะคะ`;
+        const isVertical = /แนวตั้ง|shorts|ชอร์ต|9:16/i.test(cleanText);
+        setVisualStage({
+          mode: "YOUTUBE_PLAYER",
+          aspect_ratio: isVertical ? "9:16" : "16:9",
+          query: ytCmd.query,
+          url: ytCmd.url,
+          search_url: ytCmd.url,
+        });
+        setIsZeroUiMode(true);
+        setHudStageScale("100");
+        const reply = `[happy] เปิดยูทูปค้นหา ${ytCmd.query} เต็มจอให้แล้วค่ะ สนุกกับการรับชมนะคะ`;
         const { cleanText: displayReply } = parseEmotionFromText(reply);
         setMessages((prev) => [...prev, { role: "assistant", text: displayReply }]);
         speakText(reply, true);
@@ -707,9 +744,10 @@ if (/(80\s?%|ขยายจอ|จอใหญ่|ขอภาพใหญ่)/
       }
 
       // 5) ดักคำสั่งเสียงเปลี่ยนหน้าทันที (แยกสิทธิ์ Guest vs สมาชิกชุมชน)
-      const matchedRoute = matchVoiceNavigation(cleanText, Boolean(accountId));
+      const matchedRoute = matchVoiceNavigation(cleanText, isLoggedIn);
       if (matchedRoute && !pendingChallenge) {
         if (matchedRoute.requiresLogin) {
+          setVisualStage(null);
           navigate("/login");
           const reply = `หน้า${matchedRoute.label}เป็นระบบชุมชนและการเงิน เพื่อความปลอดภัยกรุณาเข้าสู่ระบบก่อนนะคะ ไซรัสพามาหน้าเข้าสู่ระบบให้แล้วค่ะ`;
           setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
@@ -724,67 +762,56 @@ if (/(80\s?%|ขยายจอ|จอใหญ่|ขอภาพใหญ่)/
         return;
       }
 
-      // 6) ส่งเข้าหลังบ้าน AI (รองรับทั้งสมาชิกและ Guest ที่ยังไม่ Login)
+      // 6) ก่อน Login ห้ามสั่งซื้อ/ทำธุรกรรม
+      const wantsOrderOrCheckout =
+        /(สั่งซื้อ|ยืนยันสั่ง|จ่ายเงิน|ชำระเงิน|โอนเงิน|ถอนเงิน|เบิกเงิน)/i.test(cleanText);
+      if (!isLoggedIn && wantsOrderOrCheckout) {
+        setVisualStage(null);
+        navigate("/login", { state: { from: location.pathname, reason: "ORDER_LOGIN_REQUIRED" } });
+        const reply = "การสั่งซื้อและทำธุรกรรมต้องเข้าสู่ระบบก่อนนะคะ ไซรัสพามาหน้าเข้าสู่ระบบแล้ว ล็อกอินเสร็จค่อยกลับมาใช้งานต่อได้เลยค่ะ";
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        speakText(reply, true);
+        return;
+      }
+
+      // 7) ส่งเข้าหลังบ้าน AI (รองรับทั้งสมาชิกและ Guest)
       setStatus("THINKING");
       statusRef.current = "THINKING";
 
       try {
-        const detectedChild = extractChildInfoFromSpeech(cleanText);
-        if (detectedChild) {
-          rememberChildProfile({
-            ...detectedChild,
-            avgPitch: voicePrint?.avgPitch || null,
-          });
-        }
-        const matchedChild = findMatchingChildProfile(voicePrint?.avgPitch || null);
-
-        const personaToSend = matchedChild
-          ? {
+        let personaToSend = activePersona;
+        if (!isLoggedIn) {
+          const detectedChild = extractChildInfoFromSpeech(cleanText);
+          if (detectedChild) {
+            rememberChildProfile({
+              ...detectedChild,
+              avgPitch: voicePrint?.avgPitch || null,
+            });
+          }
+          const matchedChild = findMatchingChildProfile(voicePrint?.avgPitch || null);
+          if (matchedChild) {
+            personaToSend = {
               ...activePersona,
               age_group: matchedChild.age && matchedChild.age <= 8 ? "child" : activePersona?.age_group,
               age: matchedChild.age ?? activePersona?.age,
               call_user: matchedChild.name,
               has_preferred_name: true,
-            }
-          : activePersona;
+            };
+          }
+        }
 
         const gpsToSend = userGpsRef.current || readCachedCoords();
-          
-            const isLoggedIn = Boolean(
-  accountId &&
-    String(accountId).toUpperCase() !== "GUEST" &&
-    trustSession?.session_token
-);
-
-const wantsOrderOrCheckout =
-  /(สั่งซื้อ|ยืนยันสั่ง|จ่ายเงิน|ชำระเงิน|โอนเงิน|ถอนเงิน|เบิกเงิน)/i.test(cleanText);
-
-if (!isLoggedIn && wantsOrderOrCheckout) {
-  setVisualStage(null);
-  navigate("/login", { state: { from: location.pathname, reason: "ORDER_LOGIN_REQUIRED" } });
-  setMessages((prev) => [
-    ...prev,
-    {
-      role: "assistant",
-      text: "การสั่งซื้อและทำธุรกรรมต้องเข้าสู่ระบบก่อนนะครับ ผมพาไปหน้าเข้าสู่ระบบแล้ว ล็อกอินเสร็จค่อยกลับมาใช้งานต่อได้เลยครับ",
-    },
-  ]);
-  setStatus("IDLE");
-  return;
-}
-
         const res = await fetch(`${API_URL}/api/cyrus/chat`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-          account_id: accountId || "GUEST",
-          is_guest: !accountId,
-          user_persona: personaToSend,
-          speaker_lock: { enabled: Boolean(voicePrint) },
-
-          session_token: trustSession?.session_token || "",
-          page_path: location.pathname,
-          user_message: cleanText,
+            account_id: isLoggedIn ? accountId : "GUEST",
+            is_guest: !isLoggedIn,
+            user_persona: personaToSend,
+            speaker_lock: { enabled: Boolean(voicePrint) },
+            session_token: trustSession?.session_token || "",
+            page_path: location.pathname,
+            user_message: cleanText,
             messages: nextHistory,
             pending_challenge_id: pendingChallenge?.challenge_id || null,
             user_gps: gpsToSend,
@@ -793,22 +820,53 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
           }),
         });
         const data = await res.json();
+        if (!isMountedRef.current) return;
+
+        // กรองเสียงคนข้างๆ แทรก
+        if (data.ignored_bystander) {
+          setStatus("IDLE");
+          statusRef.current = "IDLE";
+          return;
+        }
+
+        // คำสั่งหยุดพูด/ปิดเสียงจากหลังบ้าน
+        if (data.audio_control?.action === "MUTE_AND_STANDBY") {
+          stopSpeaking();
+          stopListening();
+          setStatus("IDLE");
+          statusRef.current = "IDLE";
+          return;
+        }
+
         const rawReply = data.reply_speech || "ขอโทษค่ะ ลองพูดอีกครั้งนะคะ";
         const { cleanText: displayReply } = parseEmotionFromText(rawReply);
 
-        if (!isMountedRef.current) return;
         setMessages((prev) => [...prev, { role: "assistant", text: displayReply }]);
 
-        if (data.session_update && accountId) { setTrustSession(data.session_update); saveSession(accountId, data.session_update); }
+        if (data.session_update && isLoggedIn) { setTrustSession(data.session_update); saveSession(accountId, data.session_update); }
         if (data.challenge_cleared) setPendingChallenge(null);
-        if (data.require_verification && accountId) { setShowVerifyChoice(true); if (data.preferred_method === "PIN") setShowPinPad(true); }
+        if (data.require_verification && isLoggedIn) { setShowVerifyChoice(true); if (data.preferred_method === "PIN") setShowPinPad(true); }
         if (data.commerce_state) setCommerceState(data.commerce_state);
-        if (data.visual_stage) setVisualStage(data.visual_stage);
+
+        if (data.visual_stage) {
+          const vs = data.visual_stage;
+          if (!isLoggedIn && (vs.mode === "SHOP_LIST" || vs.mode === "CART_CHECKOUT")) {
+            setVisualStage(null);
+          } else {
+            setVisualStage(vs);
+            if (vs.mode === "YOUTUBE_PLAYER" || vs.mode === "IN_APP_NAV") {
+              setIsZeroUiMode(true);
+              setHudStageScale("100");
+            }
+          }
+        }
 
         const act = data.device_action;
         if (act?.type === "START_IN_APP_NAV" && act.shop) {
           setNavShop(act.shop);
           setVisualStage({ mode: "IN_APP_NAV", shop: act.shop });
+          setIsZeroUiMode(true);
+          setHudStageScale("100");
         } else if (act?.type === "STOP_IN_APP_NAV") {
           setNavShop(null);
           setVisualStage(null);
@@ -824,6 +882,7 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
         }
 
         if (data.navigate_to && typeof data.navigate_to === "string" && data.navigate_to.startsWith("/")) {
+          if (data.navigate_to === "/login") setVisualStage(null);
           navigate(data.navigate_to);
         }
 
@@ -838,9 +897,8 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
         speakText(errMsg, true);
       }
     },
-    [accountId, trustSession, location.pathname, pendingChallenge, navShop, navigate, stopSpeaking, stopListening, speakText, resolveReliableGps]
+    [accountId, isLoggedIn, userData, voicePrint, trustSession, location.pathname, pendingChallenge, navShop, navigate, stopSpeaking, stopListening, speakText, resolveReliableGps]
   );
-
   const startListening = useCallback(() => {
     const SpeechRec = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
     if (!SpeechRec) return;
@@ -1065,9 +1123,8 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
 
   const isVerified = Boolean(trustSession?.session_token);
   const cartCount = (commerceState?.cart || []).reduce((s, i) => s + Number(i.quantity || 1), 0);
-  const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant")?.text || "";
 
-  // โหมดแว่นตาไซบอร์ก (ZERO-UI SMART GLASSES HUD)
+  // โหมดแว่นตา / Full Screen 100% (ซ่อนข้อความแชทและข้อความเสียงทั้งหมด)
   if (isZeroUiMode) {
     const coreRingColor =
       status === "LISTENING" ? "from-rose-500 via-fuchsia-500 to-cyan-400 shadow-[0_0_95px_rgba(244,63,94,0.7)]"
@@ -1077,9 +1134,8 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
 
     const hasFocusContent = Boolean(visualStage);
 
-
     return (
-      <div className="fixed inset-0 z-[200] bg-slate-950 text-white flex flex-col justify-between overflow-hidden select-none">
+      <div className="fixed inset-0 z-[200] w-screen h-[100dvh] bg-slate-950 text-white flex flex-col justify-between overflow-hidden select-none">
         <div
           className="pointer-events-none absolute inset-0 opacity-20"
           style={{
@@ -1091,7 +1147,7 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
         <div className="relative z-10 flex items-center justify-between px-5 py-4">
           <div className="flex items-center gap-2 text-xs font-mono text-cyan-300/90">
             <span className={`w-2.5 h-2.5 rounded-full animate-ping ${status === "LISTENING" ? "bg-rose-400" : "bg-emerald-400"}`} />
-            <span>CYRUS ZERO-UI • {accountId ? "ONLINE" : "GUEST"} {currentEmotionLabel ? `• ${currentEmotionLabel}` : ""}</span>
+            <span>CYRUS ZERO-UI • {isLoggedIn ? "ONLINE" : "GUEST"} {currentEmotionLabel ? `• ${currentEmotionLabel}` : ""}</span>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -1104,67 +1160,54 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
             <button
               type="button"
               onClick={() => {
-  stopSpeaking();
-  stopListening();
-  setIsZeroUiMode(false);
-  isZeroUiRef.current = false;
-  setIsOpen(false);
-  isOpenRef.current = false;
-  setStatus("IDLE");
-  statusRef.current = "IDLE";
-}}
-
+                stopSpeaking();
+                stopListening();
+                setVisualStage(null);
+                setIsZeroUiMode(false);
+                isZeroUiRef.current = false;
+                setIsOpen(false);
+                isOpenRef.current = false;
+                setStatus("IDLE");
+                statusRef.current = "IDLE";
+              }}
               className="px-3 py-1.5 rounded-full bg-white/10 border border-white/15 hover:bg-white/20 text-xs font-bold text-white flex items-center gap-1.5"
-                >
+            >
               <EyeOff size={14} /> แสดงหน้าเว็บปกติ
             </button>
           </div>
         </div>
 
-        <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 gap-6 overflow-y-auto">
-                    <div
-            onClick={handleMicClick}
-            style={{ transform: "scale(1)" }}
-            className="relative flex items-center justify-center cursor-pointer transition-transform duration-150"
-          >
-
-            <div className={`w-48 h-48 sm:w-56 sm:h-56 rounded-full bg-gradient-to-tr ${coreRingColor} p-1`}>
-              <div className="w-full h-full rounded-full bg-slate-950/90 flex flex-col items-center justify-center border border-cyan-400/30 relative overflow-hidden">
-                <div className={`absolute inset-3 rounded-full border border-dashed border-cyan-400/40 ${status === "THINKING" ? "animate-spin" : "animate-pulse"}`} />
-                <Sparkles size={44} className={`${status === "LISTENING" ? "text-rose-400" : status === "SPEAKING" ? "text-emerald-300" : "text-cyan-300"} animate-pulse`} />
-                <div className="mt-2 font-black tracking-[0.28em] text-sm text-cyan-200">CYRUS</div>
-                <div className="text-[11px] text-slate-300 mt-1">
-                  {status === "LISTENING" ? "กำลังรับฟังเสียงคุณ..." : status === "SPEAKING" ? "พูดแทรกได้ทันที..." : status === "THINKING" ? "กำลังประมวลผล..." : "พร้อมรับฟังอัตโนมัติ"}
+        <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 gap-6 overflow-hidden">
+          {!hasFocusContent && (
+            <div
+              onClick={handleMicClick}
+              style={{ transform: "scale(1)" }}
+              className="relative flex items-center justify-center cursor-pointer transition-transform duration-150"
+            >
+              <div className={`w-48 h-48 sm:w-56 sm:h-56 rounded-full bg-gradient-to-tr ${coreRingColor} p-1`}>
+                <div className="w-full h-full rounded-full bg-slate-950/90 flex flex-col items-center justify-center border border-cyan-400/30 relative overflow-hidden">
+                  <div className={`absolute inset-3 rounded-full border border-dashed border-cyan-400/40 ${status === "THINKING" ? "animate-spin" : "animate-pulse"}`} />
+                  <Sparkles size={44} className={`${status === "LISTENING" ? "text-rose-400" : status === "SPEAKING" ? "text-emerald-300" : "text-cyan-300"} animate-pulse`} />
+                  <div className="mt-2 font-black tracking-[0.28em] text-sm text-cyan-200">CYRUS</div>
                 </div>
               </div>
             </div>
-          </div>
+          )}
 
-          <div className="max-w-xl text-center space-y-2">
-            {interimText ? (
-              <div className="text-base sm:text-lg font-bold text-cyan-300 animate-pulse">"{interimText}"</div>
-            ) : (
-              <div className="text-sm sm:text-base text-slate-200/90 leading-relaxed">
-                {lastAssistantMsg || "สวัสดีค่ะ ไซรัสพร้อมรับฟังคำสั่งเสียงแล้วค่ะ"}
-              </div>
-            )}
-          </div>
-
-         <CyrusHudStage
+          <CyrusHudStage
             visualStage={visualStage}
             stageScale={hudStageScale}
             onChangeScale={setHudStageScale}
-            onClose={() => setVisualStage(null)}
+            onClose={() => { setVisualStage(null); setNavShop(null); }}
             onSendCommand={sendMessageToCyrus}
             userGps={userGps}
             isGlassesFocus={hasFocusContent}
+            isGuest={!isLoggedIn}
           />
-
-
         </div>
 
-        <div className="relative z-10 px-5 py-4 flex items-center justify-between text-[11px] text-slate-400">
-          <span>พูดคุยหรือพูดแทรกได้ทันที • พูด "พักก่อน" เพื่อหยุดฟัง</span>
+        <div className="relative z-10 px-5 py-3 flex items-center justify-between text-[11px] text-slate-400">
+          <span>CYRUS FULL SCREEN</span>
           <span className="text-emerald-400/90 font-mono">
             {userGps ? `GPS ${userGps.lat.toFixed(3)}, ${userGps.lng.toFixed(3)}` : "GPS STANDBY"}
           </span>
@@ -1235,7 +1278,7 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
             type="button"
             onClick={() => setIsZeroUiMode(true)}
             className="p-1.5 rounded-xl bg-cyan-500/30 hover:bg-cyan-500/50 text-cyan-200"
-            title="เข้าโหมดแว่นตาไซบอร์ก (Zero-UI)"
+            title="เข้าโหมดแว่นตาเต็มจอ (Zero-UI)"
           >
             <Eye size={15} />
           </button>
@@ -1257,7 +1300,7 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
             type="button"
             onClick={() => {
               stopSpeaking(); stopListening(); setVisualStage(null); setNavShop(null);
-              const hi = `เริ่มคุยใหม่แล้วค่ะ อยากไปหน้าไหนหรือดูร้านไหนพูดได้เลยนะคะ`;
+              const hi = `เริ่มคุยใหม่แล้วค่ะ อยากไปหน้าไหนหรือให้ช่วยเรื่องอะไรพูดได้เลยนะคะ`;
               setMessages([{ role: "assistant", text: hi }]);
               speakText(hi, true);
             }}
@@ -1288,7 +1331,7 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
           {isLocatingGps ? "กำลังอัปเดตพิกัด..." : userGps ? `${gpsAccuracyLabel} (${userGps.lat.toFixed(3)}, ${userGps.lng.toFixed(3)})` : "กดอนุญาตพิกัด GPS"}
         </button>
 
-        {accountId ? (
+        {isLoggedIn ? (
           <div className="flex items-center gap-1 shrink-0">
             {isVerified ? (
               <button type="button" onClick={handleLockSession} className="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black flex items-center gap-1">
@@ -1315,41 +1358,11 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
         <div className={`p-3 border-b overflow-y-auto shrink-0 ${
           isVrFullMode ? "flex-1 bg-slate-900 border-slate-800 text-white" : "max-h-[38vh] bg-gradient-to-b from-slate-900 to-slate-800 border-slate-700 text-white"
         }`}>
-          {visualStage.mode === "IN_APP_NAV" && visualStage.shop && (
-            <div className="space-y-2 text-white">
-              <div className="flex items-center justify-between gap-2">
-                <div className="font-black text-xs text-emerald-300 flex items-center gap-1.5">
-                  <Navigation size={14} /> นำทางในแอป → {visualStage.shop.shop_name}
-                  {visualStage.shop.distance_km !== null && <span className="text-sky-300">({visualStage.shop.distance_km} กม.)</span>}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => { setNavShop(null); setVisualStage({ mode: "SHOP_DETAIL", shop: visualStage.shop }); }}
-                  className="px-2.5 py-1 rounded-xl bg-rose-600 text-[10px] font-black"
-                >
-                  หยุดนำทาง
-                </button>
-              </div>
-              <div className="rounded-2xl overflow-hidden border border-slate-700 bg-slate-950 h-52">
-                <iframe
-                  title="Cyrus In-App Navigation"
-                  src={
-                    userGps
-                      ? `https://maps.google.com/maps?saddr=${userGps.lat},${userGps.lng}&daddr=${visualStage.shop.lat},${visualStage.shop.lng}&hl=th&output=embed`
-                      : `https://maps.google.com/maps?q=${visualStage.shop.lat},${visualStage.shop.lng}&hl=th&z=16&output=embed`
-                  }
-                  className="w-full h-full border-0"
-                  loading="lazy"
-                />
-              </div>
-            </div>
+          {visualStage.mode === "INFO_CARD" && visualStage.card && (
+            <CyrusInfoCard card={visualStage.card} onClose={() => setVisualStage(null)} onAction={sendMessageToCyrus} />
           )}
 
-            {visualStage.mode === "INFO_CARD" && visualStage.card && (
-             <CyrusInfoCard card={visualStage.card} onClose={() => setVisualStage(null)} onAction={sendMessageToCyrus} />
-            )}
-
-          {visualStage.mode === "SHOP_LIST" && Array.isArray(visualStage.shops) && (
+          {isLoggedIn && visualStage.mode === "SHOP_LIST" && Array.isArray(visualStage.shops) && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs font-black text-emerald-300">
                 <span className="flex items-center gap-1.5"><Store size={14} /> ร้านค้าใกล้คุณ ({visualStage.shops.length} ร้าน)</span>
@@ -1415,7 +1428,7 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
                 </div>
               </div>
 
-              {visualStage.shop.menu_items?.length > 0 && (
+              {isLoggedIn && visualStage.shop.menu_items?.length > 0 && (
                 <div className="grid grid-cols-2 gap-2">
                   {visualStage.shop.menu_items.map((item) => (
                     <div
@@ -1438,7 +1451,7 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
             </div>
           )}
 
-          {visualStage.mode === "PRODUCT_DETAIL" && visualStage.item && visualStage.shop && (
+          {isLoggedIn && visualStage.mode === "PRODUCT_DETAIL" && visualStage.item && visualStage.shop && (
             <div className="bg-slate-800 border border-emerald-500/50 rounded-2xl p-3 space-y-2 text-xs">
               <div className="flex justify-between font-black">
                 <span>{visualStage.item.item_name}</span>
@@ -1454,7 +1467,7 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
             </div>
           )}
 
-          {visualStage.mode === "CART_CHECKOUT" && (
+          {isLoggedIn && visualStage.mode === "CART_CHECKOUT" && (
             <div className="space-y-2">
               <div className="font-black text-xs text-emerald-300 flex justify-between">
                 <span className="flex items-center gap-1"><ShoppingBag size={14} /> ตะกร้าสินค้า</span>
@@ -1523,7 +1536,7 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
       </div>
 
       {/* ยืนยันตัวตน + แป้น PIN */}
-      {showVerifyChoice && !showPinPad && !isVerified && accountId && (
+      {showVerifyChoice && !showPinPad && !isVerified && isLoggedIn && (
         <div className="mx-3 my-2 p-2.5 rounded-2xl bg-amber-50 border border-amber-300 grid grid-cols-2 gap-2 shrink-0">
           <button type="button" onClick={() => { setShowPinPad(true); setPinDigits(""); setPinError(""); }} className="py-2 rounded-xl bg-blue-600 text-white font-black text-xs flex items-center justify-center gap-1"><KeyRound size={13} /> กด PIN</button>
           <button type="button" onClick={requestDynamicChallenge} className="py-2 rounded-xl bg-white text-amber-900 border border-amber-300 font-bold text-xs flex items-center justify-center gap-1"><HelpCircle size={13} /> สุ่มถาม</button>
@@ -1595,6 +1608,16 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
           </button>
         </form>
       </div>
+
+      {showVoiceEnroll && (
+        <CyrusVoiceEnrollModal
+          onClose={() => setShowVoiceEnroll(false)}
+          onSaved={(vp) => {
+            setVoicePrint(vp);
+            setShowVoiceEnroll(false);
+          }}
+        />
+      )}
     </div>
   );
 }
