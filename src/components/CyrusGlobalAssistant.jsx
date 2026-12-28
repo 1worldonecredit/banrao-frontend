@@ -14,6 +14,12 @@ import CyrusInfoCard from "./CyrusInfoCard";
 import CyrusHudStage from "./CyrusHudStage";
 import CyrusVoiceEnrollModal from "./CyrusVoiceEnrollModal";
 import { loadVoicePrint } from "../utils/cyrusVoicePrint";
+import {
+  extractChildInfoFromSpeech,
+  rememberChildProfile,
+  findMatchingChildProfile,
+} from "../utils/cyrusGuestMemory";
+
 
 
 
@@ -723,19 +729,38 @@ if (/(80\s?%|ขยายจอ|จอใหญ่|ขอภาพใหญ่)/
       statusRef.current = "THINKING";
 
       try {
+        const detectedChild = extractChildInfoFromSpeech(cleanText);
+        if (detectedChild) {
+          rememberChildProfile({
+            ...detectedChild,
+            avgPitch: voicePrint?.avgPitch || null,
+          });
+        }
+        const matchedChild = findMatchingChildProfile(voicePrint?.avgPitch || null);
+
+        const personaToSend = matchedChild
+          ? {
+              ...activePersona,
+              age_group: matchedChild.age && matchedChild.age <= 8 ? "child" : activePersona?.age_group,
+              age: matchedChild.age ?? activePersona?.age,
+              call_user: matchedChild.name,
+              has_preferred_name: true,
+            }
+          : activePersona;
+
         const gpsToSend = userGpsRef.current || readCachedCoords();
         const res = await fetch(`${API_URL}/api/cyrus/chat`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            account_id: accountId || "GUEST",
-            is_guest: !accountId,
-             user_persona: activePersona,
-              speaker_lock: { enabled: Boolean(voicePrint) },
+          account_id: accountId || "GUEST",
+          is_guest: !accountId,
+          user_persona: personaToSend,
+          speaker_lock: { enabled: Boolean(voicePrint) },
 
-            session_token: trustSession?.session_token || "",
-            page_path: location.pathname,
-            user_message: cleanText,
+          session_token: trustSession?.session_token || "",
+          page_path: location.pathname,
+          user_message: cleanText,
             messages: nextHistory,
             pending_challenge_id: pendingChallenge?.challenge_id || null,
             user_gps: gpsToSend,

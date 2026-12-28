@@ -54,13 +54,9 @@ export default function CyrusHudStage({
   const isNav = visualStage.mode === "IN_APP_NAV" && visualStage.shop;
   const isYoutube = visualStage.mode === "YOUTUBE_PLAYER";
 
-  const containerClass = isGlassesFocus
-    ? "w-full h-full flex flex-col justify-center items-center p-2 sm:p-4 overflow-hidden"
-    : stageScale === "100"
-      ? "w-full h-full rounded-2xl p-3 flex flex-col overflow-hidden"
-      : stageScale === "80"
-        ? "w-[96vw] max-w-6xl h-[80vh] rounded-3xl p-4 flex flex-col overflow-hidden bg-slate-900/95 border border-cyan-400/50 backdrop-blur-xl shadow-2xl"
-        : "w-full max-w-2xl max-h-[56vh] rounded-3xl p-4 flex flex-col overflow-hidden bg-slate-900/95 border border-cyan-400/50 backdrop-blur-xl shadow-2xl";
+    const containerClass =
+    "fixed inset-0 z-[220] w-screen h-[100dvh] bg-slate-950 flex flex-col overflow-hidden p-0 m-0";
+
 
   return (
     <div className={containerClass}>
