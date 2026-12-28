@@ -15,10 +15,10 @@ import {
   ExternalLink,
   X,
   Compass,
+  Lock,
 } from "lucide-react";
 import CyrusInfoCard from "./CyrusInfoCard";
 import InAppNavigationMap from "./shop/InAppNavigationMap";
-
 
 function extractYoutubeId(urlOrQuery) {
   const raw = String(urlOrQuery || "").trim();
@@ -46,6 +46,7 @@ export default function CyrusHudStage({
   onSendCommand,
   userGps,
   isGlassesFocus = false,
+  isGuest = false,
 }) {
   const [ytRatio, setYtRatio] = useState("16:9");
 
@@ -54,19 +55,18 @@ export default function CyrusHudStage({
   const isNav = visualStage.mode === "IN_APP_NAV" && visualStage.shop;
   const isYoutube = visualStage.mode === "YOUTUBE_PLAYER";
 
-    const containerClass =
-    "fixed inset-0 z-[220] w-screen h-[100dvh] bg-slate-950 flex flex-col overflow-hidden p-0 m-0";
-
+  const containerClass =
+    "fixed inset-0 z-[220] w-screen h-[100dvh] bg-slate-950 flex flex-col overflow-hidden p-2 sm:p-3 m-0";
 
   return (
     <div className={containerClass}>
       {isNav ? (
-        <div className="w-full flex items-center justify-between gap-3 px-4 py-2.5 mb-2 rounded-2xl bg-slate-900/95 border border-emerald-400/40 backdrop-blur-md shrink-0">
+        <div className="w-full flex items-center justify-between gap-3 px-4 py-2 mb-2 rounded-2xl bg-slate-900/95 border border-emerald-400/40 backdrop-blur-md shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src={visualStage.shop.cover_image_url || "https://placehold.co/96x96?text=Shop"}
               alt={visualStage.shop.shop_name}
-              className="w-12 h-12 rounded-xl object-cover border border-emerald-300/40 shrink-0"
+              className="w-11 h-11 rounded-xl object-cover border border-emerald-300/40 shrink-0"
             />
             <div className="min-w-0">
               <div className="text-emerald-300 font-black text-sm truncate">
@@ -80,14 +80,16 @@ export default function CyrusHudStage({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <a
-              href={`https://www.google.com/maps/dir/?api=1&destination=${visualStage.shop.lat},${visualStage.shop.lng}&travelmode=driving`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black flex items-center gap-1"
-            >
-              <ExternalLink size={13} /> Maps
-            </a>
+            {visualStage.shop.lat != null && visualStage.shop.lng != null && (
+              <a
+                href={`https://www.google.com/maps/dir/?api=1&destination=${visualStage.shop.lat},${visualStage.shop.lng}&travelmode=driving`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black flex items-center gap-1"
+              >
+                <ExternalLink size={13} /> Maps
+              </a>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -109,14 +111,18 @@ export default function CyrusHudStage({
                 <button
                   type="button"
                   onClick={() => setYtRatio("16:9")}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 ${ytRatio === "16:9" ? "bg-rose-500 text-white" : "bg-white/10 text-slate-200"}`}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 ${
+                    ytRatio === "16:9" ? "bg-rose-500 text-white" : "bg-white/10 text-slate-200"
+                  }`}
                 >
                   <Tv size={11} /> 16:9
                 </button>
                 <button
                   type="button"
                   onClick={() => setYtRatio("9:16")}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 ${ytRatio === "9:16" ? "bg-rose-500 text-white" : "bg-white/10 text-slate-200"}`}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 ${
+                    ytRatio === "9:16" ? "bg-rose-500 text-white" : "bg-white/10 text-slate-200"
+                  }`}
                 >
                   <Smartphone size={11} /> 9:16
                 </button>
@@ -127,14 +133,18 @@ export default function CyrusHudStage({
                 <button
                   type="button"
                   onClick={() => onChangeScale("80")}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold ${stageScale === "80" ? "bg-cyan-500 text-slate-950" : "bg-white/10 text-slate-200"}`}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold ${
+                    stageScale === "80" ? "bg-cyan-500 text-slate-950" : "bg-white/10 text-slate-200"
+                  }`}
                 >
                   80%
                 </button>
                 <button
                   type="button"
                   onClick={() => onChangeScale("100")}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 ${stageScale === "100" ? "bg-emerald-400 text-slate-950" : "bg-white/10 text-slate-200"}`}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 ${
+                    stageScale === "100" ? "bg-emerald-400 text-slate-950" : "bg-white/10 text-slate-200"
+                  }`}
                 >
                   {stageScale === "100" ? <Minimize2 size={11} /> : <Maximize2 size={11} />} 100%
                 </button>
@@ -152,8 +162,8 @@ export default function CyrusHudStage({
       )}
 
       <div className="w-full flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center">
-                    {isNav && (
-          <div className="relative w-full h-full min-h-[300px] rounded-2xl overflow-hidden border border-cyan-500/30 bg-slate-950">
+        {isNav && (
+          <div className="relative w-full h-full flex-1 min-h-0 rounded-2xl overflow-hidden border border-cyan-500/30 bg-slate-950">
             <InAppNavigationMap
               shop={visualStage.shop}
               userGps={userGps}
@@ -161,7 +171,7 @@ export default function CyrusHudStage({
             />
 
             {/* HUD รถมุมสูง (Top View) + เข็มทิศ ซ้อนบนแผนที่จริง */}
-            <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-slate-950/85 border border-cyan-400/50 shadow-xl">
+            <div className="pointer-events-none bottom-4 left-1/2 -translate-x-1/2 absolute z-[1000] flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-slate-950/85 border border-cyan-400/50 shadow-xl">
               <TopViewCarSvg className="w-8 h-8 shrink-0" />
               <div className="text-left leading-tight">
                 <div className="text-[10px] uppercase tracking-wider text-cyan-300 font-black flex items-center gap-1">
@@ -175,7 +185,6 @@ export default function CyrusHudStage({
           </div>
         )}
 
-
         {isYoutube && (() => {
           const ratio = visualStage.aspect_ratio === "9:16" ? "9:16" : ytRatio;
           const vidId = extractYoutubeId(visualStage.video_url || visualStage.url || "");
@@ -184,8 +193,8 @@ export default function CyrusHudStage({
             `https://www.youtube.com/results?search_query=${encodeURIComponent(visualStage.query || "")}`;
           const frameBoxClass =
             ratio === "9:16"
-              ? "h-full max-h-[82vh] aspect-[9/16] w-auto"
-              : "w-full max-w-5xl aspect-video max-h-[82vh]";
+              ? "h-full max-h-[86dvh] aspect-[9/16] w-auto"
+              : "w-full max-w-5xl aspect-video max-h-[86dvh]";
 
           return (
             <div className="w-full h-full flex flex-col items-center justify-center gap-3">
@@ -224,7 +233,7 @@ export default function CyrusHudStage({
           </div>
         )}
 
-        {visualStage.mode === "SHOP_LIST" && Array.isArray(visualStage.shops) && (
+        {!isGuest && visualStage.mode === "SHOP_LIST" && Array.isArray(visualStage.shops) && (
           <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {visualStage.shops.map((s) => (
               <div
@@ -296,25 +305,44 @@ export default function CyrusHudStage({
         )}
 
         {visualStage.mode === "CART_CHECKOUT" && (
-          <div className="w-full max-w-xl space-y-2.5 bg-slate-800/80 p-4 rounded-2xl border border-slate-700">
-            <div className="font-black text-sm text-emerald-300 flex justify-between">
-              <span className="flex items-center gap-1.5"><ShoppingBag size={15} /> ตะกร้าสินค้า</span>
-              <span className="text-amber-300">สุทธิ ฿{Number(visualStage.deduction?.grand_total_amount ?? 0).toLocaleString()}</span>
-            </div>
-            {(visualStage.cart || []).map((c, idx) => (
-              <div key={idx} className="flex justify-between bg-slate-900 px-3 py-2 rounded-xl text-xs">
-                <span>{c.item_name} × {c.quantity}</span>
-                <span className="font-black text-emerald-400">฿{(Number(c.price) * Number(c.quantity)).toLocaleString()}</span>
+          isGuest ? (
+            <div className="w-full max-w-md bg-slate-900 border border-amber-400/40 rounded-2xl p-5 text-center space-y-3">
+              <div className="mx-auto w-11 h-11 rounded-full bg-amber-500/20 text-amber-300 flex items-center justify-center">
+                <Lock size={20} />
               </div>
-            ))}
-            <button
-              type="button"
-              onClick={() => onSendCommand("ยืนยันสั่งซื้อเลย")}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 font-black text-sm flex items-center justify-center gap-1.5"
-            >
-              <CheckCircle2 size={16} /> ยืนยันสั่งซื้อ
-            </button>
-          </div>
+              <div className="font-black text-base text-white">ต้องเข้าสู่ระบบก่อนทำรายการสั่งซื้อ</div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                โหมดผู้เยี่ยมชมดูภาพรวมระบบบริหารชุมชนบ้านเราได้ แต่การสั่งซื้อและชำระเงินต้องล็อกอินก่อนครับ
+              </p>
+              <button
+                type="button"
+                onClick={() => onSendCommand("ไปหน้าเข้าสู่ระบบ")}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm"
+              >
+                ไปหน้าเข้าสู่ระบบ
+              </button>
+            </div>
+          ) : (
+            <div className="w-full max-w-xl space-y-2.5 bg-slate-800/80 p-4 rounded-2xl border border-slate-700">
+              <div className="font-black text-sm text-emerald-300 flex justify-between">
+                <span className="flex items-center gap-1.5"><ShoppingBag size={15} /> ตะกร้าสินค้า</span>
+                <span className="text-amber-300">สุทธิ ฿{Number(visualStage.deduction?.grand_total_amount ?? 0).toLocaleString()}</span>
+              </div>
+              {(visualStage.cart || []).map((c, idx) => (
+                <div key={idx} className="flex justify-between bg-slate-900 px-3 py-2 rounded-xl text-xs">
+                  <span>{c.item_name} × {c.quantity}</span>
+                  <span className="font-black text-emerald-400">฿{(Number(c.price) * Number(c.quantity)).toLocaleString()}</span>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => onSendCommand("ยืนยันสั่งซื้อเลย")}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 font-black text-sm flex items-center justify-center gap-1.5"
+              >
+                <CheckCircle2 size={16} /> ยืนยันสั่งซื้อ
+              </button>
+            </div>
+          )
         )}
       </div>
     </div>
