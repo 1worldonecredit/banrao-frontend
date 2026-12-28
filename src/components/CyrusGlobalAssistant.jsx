@@ -1122,11 +1122,12 @@ if (!isLoggedIn && wantsOrderOrCheckout) {
         </div>
 
         <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 gap-6 overflow-y-auto">
-          <div
+                    <div
             onClick={handleMicClick}
-            style={{ transform: `scale(${dynamicScale})` }}
+            style={{ transform: "scale(1)" }}
             className="relative flex items-center justify-center cursor-pointer transition-transform duration-150"
           >
+
             <div className={`w-48 h-48 sm:w-56 sm:h-56 rounded-full bg-gradient-to-tr ${coreRingColor} p-1`}>
               <div className="w-full h-full rounded-full bg-slate-950/90 flex flex-col items-center justify-center border border-cyan-400/30 relative overflow-hidden">
                 <div className={`absolute inset-3 rounded-full border border-dashed border-cyan-400/40 ${status === "THINKING" ? "animate-spin" : "animate-pulse"}`} />
