@@ -772,19 +772,35 @@ export default function CyrusGlobalAssistant() {
         return;
       }
 
-        
-           // 1.5) คำสั่งเปิด/ปิด โหมดแผนที่ร้านค้าใกล้ตัว (เปิดโหมดแว่นตาให้อัตโนมัติ)
+            // 1.5) คำสั่งเปิด/ปิด แผนที่ร้านค้าใกล้ฉัน (ทำงานได้ทั้งโหมดปกติเหมือนคลิกเมาส์ และโหมดแว่นตา)
       if (/^(ปิดแผนที่|ปิดโหมดแผนที่)$/i.test(cleanText)) {
         setVisualStage(null);
-        setIsZeroUiMode(false);
-        isZeroUiRef.current = false;
+        window.dispatchEvent(new CustomEvent("cyrusShopAction", { detail: { action: "CLOSE_NEARBY_MAP" } }));
+        const reply = "ปิดแผนที่ให้แล้วค่ะ";
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        speakText(reply, true);
         return;
       }
 
-      if (/(โหมดแผนที่|แผนที่ร้าน|ผ่านแผนที่|ดูแผนที่|เปิดแผนที่|พิกัดร้านค้า)/i.test(cleanText)) {
+      if (/(ร้านค้าใกล้ฉัน|ร้านใกล้ฉัน|โหมดแผนที่|แผนที่ร้าน|ผ่านแผนที่|ดูแผนที่|เปิดแผนที่|พิกัดร้านค้า)/i.test(cleanText)) {
         const catMatch = cleanText.match(/(ร้านอาหาร|เครื่องดื่ม|ของชำ|ค้าปลีก|ตลาดสด|ผักผลไม้|เสื้อผ้า|แฟชั่น|มือถือ|กาแฟ|ส้มตำ)/i);
         const category = catMatch ? catMatch[1] : "ทั้งหมด";
 
+        // กรณีใช้งานในโหมดปกติ (คอม/มือถือ) -> พาไปหน้า /shop แล้วเปิดแผนที่ดาวเทียมเหมือนใช้เมาส์คลิกทันที
+        if (!isZeroUiRef.current) {
+          navigate("/shop");
+          setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent("cyrusShopAction", { detail: { action: "OPEN_NEARBY_MAP", category } })
+            );
+          }, 250);
+          const reply = "เปิดแผนที่ร้านค้าใกล้ฉันให้แล้วค่ะ";
+          setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+          speakText(reply, true);
+          return;
+        }
+
+        // กรณีใช้งานในโหมดแว่นตา -> แสดงแผนที่ในหน้าจอแว่นตาเหมือนเดิม
         let mapShops = Array.isArray(visualStage?.shops) ? visualStage.shops : [];
         let shopTypesList = [];
         try {
@@ -806,9 +822,6 @@ export default function CyrusGlobalAssistant() {
           shopTypes: shopTypesList,
           category,
         });
-        setIsZeroUiMode(true);
-        isZeroUiRef.current = true;
-
         const reply =
           category === "ทั้งหมด"
             ? `เปิดโหมดแผนที่ร้านค้าใกล้ตัวทั้งหมด ${mapShops.length} ร้านให้แล้วค่ะ`
@@ -817,6 +830,7 @@ export default function CyrusGlobalAssistant() {
         speakText(reply, true);
         return;
       }
+
 
 
       // 1.6) คำสั่งไปหน้าลงทะเบียนร้านค้า (ดักคำที่ไมค์ชอบฟังเพี้ยนด้วย) & หน้าเพิ่มสินค้า

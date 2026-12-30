@@ -148,6 +148,21 @@ export default function Shop() {
   useEffect(() => {
     refreshCurrentLocation();
   }, [refreshCurrentLocation]);
+
+    // รับคำสั่งเสียงจากไซรัสเพื่อเปิด/ปิดแผนที่ "ใกล้ฉัน 5 กม." เหมือนใช้เมาส์คลิก
+  useEffect(() => {
+    const onShopAction = (e) => {
+      const { action } = e.detail || {};
+      if (action === "OPEN_NEARBY_MAP") {
+        setActiveTab("NEARBY");
+      } else if (action === "CLOSE_NEARBY_MAP") {
+        setActiveTab("RECOMMENDED");
+      }
+    };
+    window.addEventListener("cyrusShopAction", onShopAction);
+    return () => window.removeEventListener("cyrusShopAction", onShopAction);
+  }, []);
+
       // รับคำสั่งเสียงจากไซรัสเพื่อเปิดหน้าต่างลงทะเบียนร้านค้า
   useEffect(() => {
     const onOpenApply = () => setShowApplyModal(true);
