@@ -287,17 +287,16 @@ export default function CyrusHudStage({
             </div>
           );
         })()}
-                  {visualStage.mode === "SHOP_MAP" && (
-          <div className="w-full h-full flex-1 min-h-0">
-            <NearbyShopsMap
-              shops={visualStage.shops || []}
-              userGps={userGps}
-              initialCategory={visualStage.category || "ทั้งหมด"}
-              onSelectShop={(shop) => onSendCommand(`ดูร้าน${shop.shop_name}`)}
-              onNavigateShop={(shop) => onSendCommand(`นำทางไปร้าน${shop.shop_name}`)}
-            />
-          </div>
+                        {visualStage.mode === "SHOP_MAP" && (
+          <CyrusShopMapWrapper
+            shops={visualStage.shops || []}
+            shopTypes={visualStage.shopTypes || []}
+            userGps={userGps}
+            onSelectShop={(shop) => onSendCommand(`ดูร้าน${shop.shop_name}`)}
+            onClose={() => onSendCommand("ปิดแผนที่")}
+          />
         )}
+
 
         {visualStage.mode === "INFO_CARD" && visualStage.card && (
           <div className="w-full max-w-2xl">
@@ -420,3 +419,46 @@ export default function CyrusHudStage({
     </div>
   );
 }
+      // 1.5) คำสั่งเปิด/ปิด โหมดแผนที่ร้านค้าใกล้ตัว (เปิดโหมดแว่นตาให้อัตโนมัติ)
+      if (/^(ปิดแผนที่|ปิดโหมดแผนที่)$/i.test(cleanText)) {
+        setVisualStage(null);
+        setIsZeroUiMode(false);
+        return;
+      }
+
+      if (/(โหมดแผนที่|แผนที่ร้าน|ผ่านแผนที่|ดูแผนที่|เปิดแผนที่|พิกัดร้านค้า)/i.test(cleanText)) {
+        const catMatch = cleanText.match(/(ร้านอาหาร|เครื่องดื่ม|ของชำ|ค้าปลีก|ตลาดสด|ผักผลไม้|เสื้อผ้า|แฟชั่น|มือถือ|กาแฟ|ส้มตำ)/i);
+        const category = catMatch ? catMatch[1] : "ทั้งหมด";
+
+        let mapShops = Array.isArray(visualStage?.shops) ? visualStage.shops : [];
+        let shopTypesList = [];
+        try {
+          const lat = userGps?.lat ?? 16.264304;
+          const lng = userGps?.lng ?? 101.09745;
+          const [shopsRes, typesRes] = await Promise.all([
+            mapShops.length === 0
+              ? fetch(`${API_URL}/api/shops/nearby?lat=${lat}&lng=${lng}&show_all=true&shop_type_id=ALL`).then((r) => r.json())
+              : Promise.resolve({ items: mapShops }),
+            fetch(`${API_URL}/api/shop-types`).then((r) => r.json()).catch(() => ({ items: [] })),
+          ]);
+          mapShops = shopsRes.items || shopsRes.shops || shopsRes.data || mapShops;
+          shopTypesList = typesRes.items || [];
+        } catch {}
+
+        setVisualStage({
+          mode: "SHOP_MAP",
+          shops: mapShops,
+          shopTypes: shopTypesList,
+          category,
+        });
+        setIsZeroUiMode(true); // เปิดโหมดแว่นตาเต็มจอทันที
+
+        const reply =
+          category === "ทั้งหมด"
+            ? `เปิดโหมดแผนที่ร้านค้าใกล้ตัวทั้งหมด ${mapShops.length} ร้านให้แล้วค่ะ`
+            : `เปิดโหมดแผนที่กรองประเภท ${category} ให้แล้วค่ะ`;
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        speakText(reply, true);
+        return;
+      }
+
