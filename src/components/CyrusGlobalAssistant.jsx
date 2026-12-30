@@ -763,19 +763,31 @@ export default function CyrusGlobalAssistant() {
         speakText(reply, true);
         return;
       }
-                // 1.5) คำสั่งเปิดโหมดแผนที่ร้านค้าใกล้ตัว (รองรับระบุประเภทร้าน เช่น "เปิดแผนที่ร้านอาหาร")
-      if (/(เปิดโหมดแผนที่|โหมดแผนที่|ดูแผนที่ร้าน|เปิดแผนที่ร้าน|แผนที่ร้านค้า)/i.test(cleanText)) {
+                    // 1.4) คำสั่งไปหน้าวิดีโอ / Media โดยตรง
+      if (/(หน้า\s*video|หน้าวิดีโอ|เปิดวิดีโอ|ไปหน้าวิดีโอ|หน้ามีเดีย|ไปหน้ามีเดีย|ดูวิดีโอชุมชน)/i.test(cleanText)) {
+        navigate("/media");
+        const reply = "พาไปที่หน้าวิดีโอชุมชนเรียบร้อยแล้วค่ะ";
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        speakText(reply, true);
+        return;
+      }
+
+      // 1.5) คำสั่งเปิดโหมดแผนที่ร้านค้าใกล้ตัว (รองรับทุกคำพูดเกี่ยวกับแผนที่ร้านค้า)
+      if (/(โหมดแผนที่|แผนที่ร้าน|ผ่านแผนที่|ดูแผนที่|เปิดแผนที่|พิกัดร้านค้า)/i.test(cleanText)) {
         const catMatch = cleanText.match(/(ร้านอาหาร|เครื่องดื่ม|ของชำ|ค้าปลีก|ตลาดสด|ผักผลไม้|เสื้อผ้า|แฟชั่น|มือถือ|กาแฟ|ส้มตำ)/i);
         const category = catMatch ? catMatch[1] : "ทั้งหมด";
 
-        // ใช้รายการร้านใกล้ตัวที่มีอยู่แล้ว หรือดึงใหม่จาก API ถ้ายังไม่มี
-        let mapShops = Array.isArray(nearbyShops) ? nearbyShops : [];
-        if (mapShops.length === 0 && userGps?.lat && userGps?.lng) {
+        let mapShops = Array.isArray(visualStage?.shops) ? visualStage.shops : [];
+        if (mapShops.length === 0) {
           try {
-            const r = await fetch(`${API_URL}/api/shops/nearby?lat=${userGps.lat}&lng=${userGps.lng}&radius=10`);
-            const d = await r.json();
-            if (Array.isArray(d.shops)) mapShops = d.shops;
-            else if (Array.isArray(d.data)) mapShops = d.data;
+            const lat = userGps?.lat ?? 16.264;
+            const lng = userGps?.lng ?? 101.096;
+            const r = await fetch(`${API_URL}/api/shops/nearby?lat=${lat}&lng=${lng}&radius=10`);
+            if (r.ok) {
+              const d = await r.json();
+              if (Array.isArray(d.shops)) mapShops = d.shops;
+              else if (Array.isArray(d.data)) mapShops = d.data;
+            }
           } catch {}
         }
 
@@ -792,6 +804,7 @@ export default function CyrusGlobalAssistant() {
         speakText(reply, true);
         return;
       }
+
 
 
             // 2) คำสั่งควบคุมวิดีโอ/โพสต์ในหน้า Media ด้วยเสียง (แทน YouTube)
