@@ -763,6 +763,35 @@ export default function CyrusGlobalAssistant() {
         speakText(reply, true);
         return;
       }
+                // 1.5) คำสั่งเปิดโหมดแผนที่ร้านค้าใกล้ตัว (รองรับระบุประเภทร้าน เช่น "เปิดแผนที่ร้านอาหาร")
+      if (/(เปิดโหมดแผนที่|โหมดแผนที่|ดูแผนที่ร้าน|เปิดแผนที่ร้าน|แผนที่ร้านค้า)/i.test(cleanText)) {
+        const catMatch = cleanText.match(/(ร้านอาหาร|เครื่องดื่ม|ของชำ|ค้าปลีก|ตลาดสด|ผักผลไม้|เสื้อผ้า|แฟชั่น|มือถือ|กาแฟ|ส้มตำ)/i);
+        const category = catMatch ? catMatch[1] : "ทั้งหมด";
+
+        // ใช้รายการร้านใกล้ตัวที่มีอยู่แล้ว หรือดึงใหม่จาก API ถ้ายังไม่มี
+        let mapShops = Array.isArray(nearbyShops) ? nearbyShops : [];
+        if (mapShops.length === 0 && userGps?.lat && userGps?.lng) {
+          try {
+            const r = await fetch(`${API_URL}/api/shops/nearby?lat=${userGps.lat}&lng=${userGps.lng}&radius=10`);
+            const d = await r.json();
+            if (Array.isArray(d.shops)) mapShops = d.shops;
+            else if (Array.isArray(d.data)) mapShops = d.data;
+          } catch {}
+        }
+
+        setVisualStage({
+          mode: "SHOP_MAP",
+          shops: mapShops,
+          category,
+        });
+        const reply =
+          category === "ทั้งหมด"
+            ? `เปิดโหมดแผนที่ร้านค้าใกล้ตัวทั้งหมด ${mapShops.length} ร้านให้แล้วค่ะ`
+            : `เปิดโหมดแผนที่กรองประเภท ${category} ให้แล้วค่ะ`;
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        speakText(reply, true);
+        return;
+      }
 
 
             // 2) คำสั่งควบคุมวิดีโอ/โพสต์ในหน้า Media ด้วยเสียง (แทน YouTube)

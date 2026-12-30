@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import CyrusInfoCard from "./CyrusInfoCard";
 import InAppNavigationMap from "./shop/InAppNavigationMap";
+import NearbyShopsMap from "./shop/NearbyShopsMap";
+
 
 const RAW_API_URL = import.meta.env.VITE_API_URL || "https://api.banrao.life";
 const API_URL = String(RAW_API_URL).trim().replace(/\/+$/, "");
@@ -285,6 +287,17 @@ export default function CyrusHudStage({
             </div>
           );
         })()}
+                  {visualStage.mode === "SHOP_MAP" && (
+          <div className="w-full h-full flex-1 min-h-0">
+            <NearbyShopsMap
+              shops={visualStage.shops || []}
+              userGps={userGps}
+              initialCategory={visualStage.category || "ทั้งหมด"}
+              onSelectShop={(shop) => onSendCommand(`ดูร้าน${shop.shop_name}`)}
+              onNavigateShop={(shop) => onSendCommand(`นำทางไปร้าน${shop.shop_name}`)}
+            />
+          </div>
+        )}
 
         {visualStage.mode === "INFO_CARD" && visualStage.card && (
           <div className="w-full max-w-2xl">
