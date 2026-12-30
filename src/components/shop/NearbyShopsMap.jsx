@@ -6,13 +6,18 @@ import { Navigation, Store, Search, X } from "lucide-react";
 export default function NearbyShopsMap({
   shops = [],
   userGps,
+  userCoords,
   initialCategory = "ทั้งหมด",
   onSelectShop,
   onNavigateShop,
+  onClose,
 }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersLayerRef = useRef(null);
+
+  const gps = userGps || userCoords || null;
+  const isFullscreenModal = typeof onClose === "function";
 
   const [selectedCategory, setSelectedCategory] = useState(initialCategory || "ทั้งหมด");
   const [searchText, setSearchText] = useState("");
@@ -49,8 +54,8 @@ export default function NearbyShopsMap({
   // สร้างแผนที่ครั้งแรก
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
-    const centerLat = userGps?.lat ?? filteredShops[0]?.lat ?? 16.264;
-    const centerLng = userGps?.lng ?? filteredShops[0]?.lng ?? 101.096;
+    const centerLat = gps?.lat ?? filteredShops[0]?.lat ?? 16.264;
+    const centerLng = gps?.lng ?? filteredShops[0]?.lng ?? 101.096;
 
     const map = L.map(mapContainerRef.current, { zoomControl: true }).setView([centerLat, centerLng], 15);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -60,6 +65,8 @@ export default function NearbyShopsMap({
 
     markersLayerRef.current = L.layerGroup().addTo(map);
     mapInstanceRef.current = map;
+
+    setTimeout(() => map.invalidateSize(), 200);
 
     return () => {
       map.remove();
@@ -77,17 +84,17 @@ export default function NearbyShopsMap({
     const bounds = [];
 
     // หมุดตำแหน่งผู้ใช้
-    if (userGps?.lat != null && userGps?.lng != null) {
+    if (gps?.lat != null && gps?.lng != null) {
       const meIcon = L.divIcon({
         className: "",
         html: `<div style="width:18px;height:18px;border-radius:50%;background:#06b6d4;border:3px solid #fff;box-shadow:0 0 12px rgba(6,182,212,0.9);"></div>`,
         iconSize: [18, 18],
         iconAnchor: [9, 9],
       });
-      L.marker([userGps.lat, userGps.lng], { icon: meIcon })
+      L.marker([gps.lat, gps.lng], { icon: meIcon })
         .bindTooltip("ตำแหน่งของคุณ", { direction: "top" })
         .addTo(layer);
-      bounds.push([userGps.lat, userGps.lng]);
+      bounds.push([gps.lat, gps.lng]);
     }
 
     // หมุดร้านค้าแต่ละร้าน
@@ -113,29 +120,47 @@ export default function NearbyShopsMap({
     } else if (bounds.length === 1) {
       map.setView(bounds[0], 15);
     }
-  }, [filteredShops, userGps]);
+  }, [filteredShops, gps?.lat, gps?.lng]);
 
   return (
-    <div className="relative w-full h-full flex flex-col bg-slate-950 rounded-2xl overflow-hidden border border-cyan-500/30">
+    <div
+      className={
+        isFullscreenModal
+          ? "fixed inset-0 z-[120] w-full h-[100dvh] flex flex-col bg-slate-950 overflow-hidden"
+          : "relative w-full h-full flex flex-col bg-slate-950 rounded-2xl overflow-hidden border border-cyan-500/30"
+      }
+    >
       {/* แถบค้นหา + ปุ่มกรองประเภทร้านด้านบน */}
       <div className="p-2.5 bg-slate-900/95 border-b border-white/10 space-y-2 shrink-0 z-[1001]">
-        <div className="flex items-center gap-2 bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-700">
-          <Search size={15} className="text-slate-400 shrink-0" />
-          <input
-            type="text"
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            placeholder="ค้นหาชื่อร้าน หรือประเภทร้านบนแผนที่..."
-            className="w-full bg-transparent text-xs text-white outline-none placeholder:text-slate-400"
-          />
-          {searchText && (
-            <button type="button" onClick={() => setSearchText("")} className="text-slate-400 hover:text-white">
-              <X size={14} />
+        <div className="flex items-center gap-2">
+          <div className="flex-1 flex items-center gap-2 bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-700">
+            <Search size={15} className="text-slate-400 shrink-0" />
+            <input
+              type="text"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="ค้นหาชื่อร้าน หรือประเภทร้านบนแผนที่..."
+              className="w-full bg-transparent text-xs text-white outline-none placeholder:text-slate-400"
+            />
+            {searchText && (
+              <button type="button" onClick={() => setSearchText("")} className="text-slate-400 hover:text-white">
+                <X size={14} />
+              </button>
+            )}
+            <span className="text-[11px] font-bold text-emerald-300 shrink-0">
+              พบ {filteredShops.length} ร้าน
+            </span>
+          </div>
+
+          {isFullscreenModal && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1 shrink-0"
+            >
+              <X size={15} /> ปิด
             </button>
           )}
-          <span className="text-[11px] font-bold text-emerald-300 shrink-0">
-            พบ {filteredShops.length} ร้าน
-          </span>
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -184,13 +209,15 @@ export default function NearbyShopsMap({
             >
               <Store size={13} /> ดูร้าน
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigateShop?.(activeShop)}
-              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1"
-            >
-              <Navigation size={13} /> นำทาง
-            </button>
+            {onNavigateShop && (
+              <button
+                type="button"
+                onClick={() => onNavigateShop(activeShop)}
+                className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1"
+              >
+                <Navigation size={13} /> นำทาง
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setActiveShop(null)}
