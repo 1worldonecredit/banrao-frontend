@@ -772,7 +772,7 @@ export default function CyrusGlobalAssistant() {
         return;
       }
 
-      // 1.5) คำสั่งเปิดโหมดแผนที่ร้านค้าใกล้ตัว (รองรับทุกคำพูดเกี่ยวกับแผนที่ร้านค้า)
+            // 1.5) คำสั่งเปิดโหมดแผนที่ร้านค้าใกล้ตัว (แก้ดึง d.items ให้ตรงกับ API จริง)
       if (/(โหมดแผนที่|แผนที่ร้าน|ผ่านแผนที่|ดูแผนที่|เปิดแผนที่|พิกัดร้านค้า)/i.test(cleanText)) {
         const catMatch = cleanText.match(/(ร้านอาหาร|เครื่องดื่ม|ของชำ|ค้าปลีก|ตลาดสด|ผักผลไม้|เสื้อผ้า|แฟชั่น|มือถือ|กาแฟ|ส้มตำ)/i);
         const category = catMatch ? catMatch[1] : "ทั้งหมด";
@@ -780,13 +780,12 @@ export default function CyrusGlobalAssistant() {
         let mapShops = Array.isArray(visualStage?.shops) ? visualStage.shops : [];
         if (mapShops.length === 0) {
           try {
-            const lat = userGps?.lat ?? 16.264;
-            const lng = userGps?.lng ?? 101.096;
-            const r = await fetch(`${API_URL}/api/shops/nearby?lat=${lat}&lng=${lng}&radius=10`);
+            const lat = userGps?.lat ?? 16.264304;
+            const lng = userGps?.lng ?? 101.09745;
+            const r = await fetch(`${API_URL}/api/shops/nearby?lat=${lat}&lng=${lng}&show_all=true&shop_type_id=ALL`);
             if (r.ok) {
               const d = await r.json();
-              if (Array.isArray(d.shops)) mapShops = d.shops;
-              else if (Array.isArray(d.data)) mapShops = d.data;
+              mapShops = d.items || d.shops || d.data || [];
             }
           } catch {}
         }
@@ -804,6 +803,24 @@ export default function CyrusGlobalAssistant() {
         speakText(reply, true);
         return;
       }
+
+      // 1.6) คำสั่งไปหน้าลงทะเบียนร้านค้า (ดักคำที่ไมค์ชอบฟังเพี้ยนด้วย) & หน้าเพิ่มสินค้า
+      if (/(ลงทะเบียนร้าน|โรงศพทะเบียนร้าน|สมัครร้านค้า|เปิดร้านค้าใหม่|ขอเปิดร้าน)/i.test(cleanText)) {
+        navigate("/shop");
+        setTimeout(() => window.dispatchEvent(new CustomEvent("cyrusOpenShopApply")), 300);
+        const reply = "เปิดหน้าลงทะเบียนเปิดร้านค้าให้แล้วค่ะ";
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        speakText(reply, true);
+        return;
+      }
+      if (/(เพิ่มสินค้า|ลงสินค้า|จัดการร้านค้า|ร้านค้าของฉัน)/i.test(cleanText)) {
+        navigate("/my-shop");
+        const reply = "พาไปที่หน้าร้านค้าของฉันเพื่อเพิ่มสินค้าแล้วค่ะ";
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        speakText(reply, true);
+        return;
+      }
+
 
 
 

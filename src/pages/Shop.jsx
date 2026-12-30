@@ -148,6 +148,12 @@ export default function Shop() {
   useEffect(() => {
     refreshCurrentLocation();
   }, [refreshCurrentLocation]);
+      // รับคำสั่งเสียงจากไซรัสเพื่อเปิดหน้าต่างลงทะเบียนร้านค้า
+  useEffect(() => {
+    const onOpenApply = () => setShowApplyModal(true);
+    window.addEventListener("cyrusOpenShopApply", onOpenApply);
+    return () => window.removeEventListener("cyrusOpenShopApply", onOpenApply);
+  }, []);
 
   // โหลดร้านค้า
   useEffect(() => {
@@ -528,7 +534,8 @@ export default function Shop() {
                 className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-xs hover:shadow-md transition-all duration-300 cursor-pointer flex flex-col"
               >
                 {/* ภาพเด่น */}
-                <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
+                <div className="relative w-full h-36 sm:h-40 bg-slate-100 overflow-hidden shrink-0">
+
                   <img
                     src={
                       shop.cover_image_url ||
@@ -641,9 +648,10 @@ export default function Shop() {
                   type="button"
                   onClick={refreshCurrentLocation}
                   className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700"
-                >
+                 >
                   อัปเดต
                 </button>
+
               </div>
             </div>
 
@@ -662,7 +670,8 @@ export default function Shop() {
                     onClick={() => setSelectedShop(shop)}
                     className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-xs hover:shadow-md transition cursor-pointer flex flex-col"
                   >
-                    <div className="relative aspect-[16/10] bg-slate-100">
+                   <div className="relative w-full h-36 sm:h-40 bg-slate-100 overflow-hidden shrink-0">
+
                       <img
                         src={
                           shop.cover_image_url ||
