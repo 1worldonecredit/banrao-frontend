@@ -149,6 +149,22 @@ export default function CyrusGlobalAssistant() {
   const [isVrFullMode, setIsVrFullMode] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
     const [ttsVolume, setTtsVolume] = useState(0.9);
+
+      const [closeHint, setCloseHint] = useState("");
+  const closeHintTimerRef = useRef(null);
+
+  const handleCloseCyrus = () => {
+    setIsOpen(false);
+    isOpenRef.current = false;
+    const isMediaPage = location.pathname.toLowerCase().startsWith("/media");
+    const hintText = isMediaPage
+      ? 'เรียก "ไซรัส" เพื่อสั่ง: ต่อไป • ย้อนกลับ • เบาเสียง • ชอบวิดีโอนี้ • แชร์ให้เพื่อน'
+      : 'เรียก "ไซรัส" ได้ตลอด เช่น: เบาเสียง • เพิ่มเสียง • ปิดโหมดรับคำสั่งเสียง';
+    setCloseHint(hintText);
+    if (closeHintTimerRef.current) clearTimeout(closeHintTimerRef.current);
+    closeHintTimerRef.current = setTimeout(() => setCloseHint(""), 5500);
+  };
+
   const ttsVolumeRef = useRef(0.9);
   const emptyListenCountRef = useRef(0);
   useEffect(() => { ttsVolumeRef.current = ttsVolume; }, [ttsVolume]);
@@ -1308,29 +1324,42 @@ export default function CyrusGlobalAssistant() {
     );
   }
 
-  // ปุ่มลอยตอนปิดหน้าต่าง
+    // ปุ่มลอยตอนปิดหน้าต่าง
   if (!isOpen) {
     return (
-      <div
-        role="button"
-        tabIndex={0}
-        onPointerDown={handleFabPointerDown}
-        onPointerMove={handleFabPointerMove}
-        onPointerUp={handleFabPointerUp}
-        style={{ position: "fixed", left: `${fabPos.x}px`, top: `${fabPos.y}px`, touchAction: "none", zIndex: 92 }}
-        className="select-none cursor-grab active:cursor-grabbing flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-gradient-to-r from-slate-900 via-blue-700 to-emerald-600 text-white font-black text-sm shadow-2xl border-2 border-white hover:scale-105 transition-transform"
-        title="เรียกชื่อ 'ไซรัส' หรือ 'Cyrus' ได้เลยไม่ต้องคลิก"
-      >
-        <GripVertical size={14} className="text-white/60 -ml-1" />
-        <Sparkles size={17} className="text-emerald-300 animate-pulse" />
-        <span>ไซรัส</span>
-        {wakeWordActive && (
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-emerald-200 animate-ping" title="กำลังรอฟังคำว่า ไซรัส / Cyrus" />
+      <>
+        {closeHint && (
+          <div
+            onClick={() => setCloseHint("")}
+            className="fixed bottom-28 right-4 z-[190] max-w-[270px] px-3.5 py-2.5 rounded-2xl bg-slate-900/95 text-white text-xs leading-relaxed border border-cyan-400/50 shadow-2xl backdrop-blur-md cursor-pointer"
+          >
+            <div className="font-black text-cyan-300 mb-0.5">💡 คำสั่งเสียงด่วน</div>
+            <div>{closeHint}</div>
+          </div>
         )}
-        {cartCount > 0 && <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-400 text-slate-950 font-black">{cartCount}</span>}
-      </div>
+
+        <div
+          role="button"
+          tabIndex={0}
+          onPointerDown={handleFabPointerDown}
+          onPointerMove={handleFabPointerMove}
+          onPointerUp={handleFabPointerUp}
+          style={{ position: "fixed", left: `${fabPos.x}px`, top: `${fabPos.y}px`, touchAction: "none", zIndex: 92 }}
+          className="select-none cursor-grab active:cursor-grabbing flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-gradient-to-r from-slate-900 via-blue-700 to-emerald-600 text-white font-black text-xs shadow-2xl border border-white/25"
+          title="เรียกชื่อ 'ไซรัส' หรือ 'Cyrus' ได้เลยไม่ต้องคลิก"
+        >
+          <GripVertical size={14} className="text-white/60 -ml-1" />
+          <Sparkles size={17} className="text-emerald-300 animate-pulse" />
+          <span>ไซรัส</span>
+          {wakeWordActive && (
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-emerald-200 animate-ping" title="กำลังรอฟังคำว่า ไซรัส / Cyrus" />
+          )}
+          {cartCount > 0 && <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-400 text-slate-950 font-black">{cartCount}</span>}
+        </div>
+      </>
     );
   }
+
 
   // หน้าต่างสนทนาปกติ
   return (
@@ -1414,7 +1443,7 @@ export default function CyrusGlobalAssistant() {
           </button>
           <button
             type="button"
-            onClick={() => { stopSpeaking(); stopListening(); setStatus("IDLE"); statusRef.current = "IDLE"; setIsVrFullMode(false); setIsOpen(false); }}
+            onClick={() => { stopSpeaking(); stopListening(); setStatus("IDLE"); statusRef.current = "IDLE"; setIsVrFullMode(false); handleCloseCyrus(); }}
             className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"
           >
             <X size={16} />
