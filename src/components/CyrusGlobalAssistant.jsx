@@ -771,14 +771,30 @@ export default function CyrusGlobalAssistant() {
         speakText(reply, true);
         return;
       }
-                    // 1.4) คำสั่งไปหน้าวิดีโอ / Media โดยตรง
-      if (/(หน้า\s*video|หน้าวิดีโอ|เปิดวิดีโอ|ไปหน้าวิดีโอ|หน้ามีเดีย|ไปหน้ามีเดีย|ดูวิดีโอชุมชน)/i.test(cleanText)) {
-        navigate("/media");
-        const reply = "พาไปที่หน้าวิดีโอชุมชนเรียบร้อยแล้วค่ะ";
-        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
-        speakText(reply, true);
-        return;
+    
+
+            // 1.4) คำสั่งนำทางไปร้านค้าด้วยเสียง (ใช้ได้จากทุกหน้า)
+      const navMatch = cleanText.match(/(?:นำทางไปที่|นำทางไป|พาไปที่|พาไปร้าน|ไปที่ร้าน)\s*(.+)/i);
+      if (navMatch && !/(หน้าหลัก|โปรไฟล์|กระเป๋า|วิดีโอ|แชท|ร้านค้าใกล้ฉัน|หน้าร้านค้า|ลงทะเบียน)/i.test(navMatch[1])) {
+        const keyword = navMatch[1].replace(/^(ร้าน)/, "").trim().toLowerCase();
+        try {
+          const lat = userGps?.lat ?? 16.264304;
+          const lng = userGps?.lng ?? 101.09745;
+          const res = await fetch(`${API_URL}/api/shops/nearby?lat=${lat}&lng=${lng}&show_all=true&shop_type_id=ALL`).then((r) => r.json());
+          const allShops = res.items || res.shops || res.data || [];
+          const found = allShops.find((s) =>
+            String(s.shop_name || "").toLowerCase().includes(keyword)
+          );
+          if (found) {
+            setNavShop(found);
+            const reply = `กำลังเปิดแผนที่นำทางไปที่ ${found.shop_name} ให้แล้วค่ะ`;
+            setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+            speakText(reply, true);
+            return;
+          }
+        } catch {}
       }
+
 
               // 1.5) คำสั่งเปิด/ปิด แผนที่ร้านค้าใกล้ฉัน (ดักคำสั่งปิดให้ครอบคลุมก่อนเปิดเสมอ)
       if (/(ปิดแผนที่|ปิดโหมดแผนที่|ปิดหน้าร้าน|ปิดร้านใกล้|ปิดหน้านี้|ออกจากแผนที่|กลับหน้าร้านค้า|ไปที่หน้าร้านค้า|ไปหน้าร้านค้า)/i.test(cleanText)) {
