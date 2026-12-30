@@ -148,6 +148,11 @@ export default function CyrusGlobalAssistant() {
 
   const [isVrFullMode, setIsVrFullMode] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+    const [ttsVolume, setTtsVolume] = useState(0.9);
+  const ttsVolumeRef = useRef(0.9);
+  const emptyListenCountRef = useRef(0);
+  useEffect(() => { ttsVolumeRef.current = ttsVolume; }, [ttsVolume]);
+
   const [autoListen, setAutoListen] = useState(true);
   const [wakeWordActive, setWakeWordActive] = useState(false);
   const [status, setStatus] = useState("IDLE");
@@ -503,7 +508,8 @@ export default function CyrusGlobalAssistant() {
             utter.lang = "th-TH";
             utter.rate = profile.rate;
             utter.pitch = profile.pitch;
-            utter.volume = profile.volume;
+           utter.volume = Math.min(1, Math.max(0.1, profile.volume * ttsVolumeRef.current));
+
             const voices = window.speechSynthesis.getVoices() || [];
             const femaleThai = voices.find((v) => /th/i.test(v.lang) && /(premwadee|kanya|google|female|หญิง)/i.test(v.name)) || voices.find((v) => /th/i.test(v.lang));
             if (femaleThai) utter.voice = femaleThai;
@@ -523,7 +529,8 @@ export default function CyrusGlobalAssistant() {
         const a = new Audio(`${API_URL}/api/public/tts?text=${encodeURIComponent(chunk)}`);
         a.preload = "auto";
         a.playbackRate = profile.rate;
-        a.volume = profile.volume;
+       a.volume = Math.min(1, Math.max(0.1, profile.volume * ttsVolumeRef.current));
+
         return a;
       });
 
@@ -638,26 +645,68 @@ export default function CyrusGlobalAssistant() {
       learnFromUserSpeech(cleanText);
       const activePersona = buildCyrusPersona(userData);
 
-      // 0) คำสั่งหยุดพูด / ปิดเสียง / พักก่อน ทันที
-      if (/^(พอแค่นี้|พักก่อน|หยุดพูด|หยุดก่อน|หยุดฟัง|ปิดไมค์|ปิดเสียง|เงียบก่อน|ไว้คุยกันใหม่)$/i.test(cleanText)) {
+           // 0.0) กรองเสียงรบกวนสั้นๆ / เสียงคนข้างๆ ไม่ให้ส่งไปถาม AI มั่ว
+      if (
+        cleanText.length < 2 ||
+        /^(อืม|เอ่อ|เออ|อ่า|ห๊ะ|ฮะ|นะ|จ้า|ครับ|ค่ะ|โอเค)$/i.test(cleanText)
+      ) {
+        setStatus("IDLE");
+        statusRef.current = "IDLE";
+        return;
+      }
+
+      // 0.1) คำสั่งปิด/เปิด "โหมดรับคำสั่งเสียง" (ใช้ได้ทุกหน้า)
+      if (/(หยุดใช้โหมดรับคำสั่งเสียง|ปิดโหมดรับคำสั่งเสียง|ปิดโหมดเสียง|หยุดรับคำสั่งเสียง)/i.test(cleanText)) {
+        stopSpeaking();
+        stopListening();
+        setAutoListen(false);
+        autoListenRef.current = false;
+        setStatus("IDLE");
+        statusRef.current = "IDLE";
+        setMessages((prev) => [...prev, { role: "assistant", text: "ปิดโหมดรับคำสั่งเสียงแล้วค่ะ" }]);
+        return;
+      }
+      if (/(ใช้โหมดคำสั่งเสียง|เปิดโหมดรับคำสั่งเสียง|เปิดโหมดเสียง|รับคำสั่งเสียง)/i.test(cleanText)) {
+        setAutoListen(true);
+        autoListenRef.current = true;
+        const reply = "เปิดโหมดรับคำสั่งเสียงแล้วค่ะ";
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        speakText(reply, true);
+        return;
+      }
+
+      // 0.2) คำสั่งควบคุมเสียง "ใช้ได้ทุกหน้า" (ปรับทั้งเสียงไซรัส และวิดีโอถ้าอยู่หน้า Media)
+      if (/(เบาเสียง|ลดเสียง|ลดเสียงอีก)/i.test(cleanText)) {
+        const nextVol = Math.max(0.15, Number((ttsVolumeRef.current - 0.25).toFixed(2)));
+        setTtsVolume(nextVol);
+        ttsVolumeRef.current = nextVol;
+        if (location.pathname.toLowerCase().startsWith("/media")) {
+          window.dispatchEvent(new CustomEvent("cyrusMediaControl", { detail: { action: "VOLUME_DOWN" } }));
+        }
+        return;
+      }
+      if (/(เพิ่มเสียง|เพิ่มเสียงอีก|ดังขึ้น)/i.test(cleanText)) {
+        const nextVol = Math.min(1, Number((ttsVolumeRef.current + 0.25).toFixed(2)));
+        setTtsVolume(nextVol);
+        ttsVolumeRef.current = nextVol;
+        if (location.pathname.toLowerCase().startsWith("/media")) {
+          window.dispatchEvent(new CustomEvent("cyrusMediaControl", { detail: { action: "VOLUME_UP" } }));
+        }
+        return;
+      }
+
+      // 0.3) คำสั่งหยุดพูด / เงียบ / พักก่อน -> เงียบทันที ไม่ต้องพูดลาเยิ่นเย้อ
+      if (/^(พอแค่นี้|พักก่อน|หยุดพูด|หยุดก่อน|หยุดฟัง|ปิดไมค์|ปิดเสียง|เงียบก่อน|เงียบ|ไว้คุยกันใหม่)$/i.test(cleanText)) {
         stopSpeaking();
         stopListening();
         setStatus("IDLE");
         statusRef.current = "IDLE";
-        if (/^(ปิดเสียง|เงียบก่อน|หยุดพูด|หยุดก่อน)$/i.test(cleanText)) {
-          return;
+        if (location.pathname.toLowerCase().startsWith("/media") && /ปิดเสียง/i.test(cleanText)) {
+          window.dispatchEvent(new CustomEvent("cyrusMediaControl", { detail: { action: "MUTE" } }));
         }
-        const bye = "ได้ค่ะ ไซรัสพักรออยู่ตรงนี้นะคะ อยากคุยเมื่อไหร่แค่เรียกชื่อไซรัสได้เลยค่ะ";
-        setMessages((prev) => [...prev, { role: "assistant", text: bye }]);
-        speakText(bye, false);
-        setTimeout(() => {
-          if (isMountedRef.current) {
-            setIsZeroUiMode(false);
-            setIsOpen(false);
-          }
-        }, 3500);
         return;
       }
+
 
       // 1) คำสั่งเข้า-ออก โหมดแว่นตา Zero-UI (Full Screen 100%)
       if (/เปิดโหมดแว่น|โหมดแว่นตา|โหมดไซบอร์ก|ซ่อนหน้าจอ|ซ่อนยูไอ|zero\s?ui/i.test(cleanText)) {
@@ -699,25 +748,59 @@ export default function CyrusGlobalAssistant() {
         return;
       }
 
-      // 2) คำสั่งเชื่อมต่อ YouTube -> เปิดใน CyrusHudStage เต็มจอ (16:9 / 9:16)
-      const ytCmd = extractYoutubeCommand(cleanText);
-      if (ytCmd) {
-        const isVertical = /แนวตั้ง|shorts|ชอร์ต|9:16/i.test(cleanText);
-        setVisualStage({
-          mode: "YOUTUBE_PLAYER",
-          aspect_ratio: isVertical ? "9:16" : "16:9",
-          query: ytCmd.query,
-          url: ytCmd.url,
-          search_url: ytCmd.url,
-        });
-        setIsZeroUiMode(true);
-        setHudStageScale("100");
-        const reply = `[happy] เปิดยูทูปค้นหา ${ytCmd.query} เต็มจอให้แล้วค่ะ สนุกกับการรับชมนะคะ`;
-        const { cleanText: displayReply } = parseEmotionFromText(reply);
-        setMessages((prev) => [...prev, { role: "assistant", text: displayReply }]);
+
+            // 2) คำสั่งควบคุมวิดีโอ/โพสต์ในหน้า Media ด้วยเสียง (แทน YouTube)
+      const isOnMedia = location.pathname.toLowerCase().startsWith("/media");
+      const mediaShareMatch = cleanText.match(/(?:แชร์|ส่ง)(?:วิดีโอ|คลิป|อัน)?นี้(?:ไป)?ให้(?:คุณ|พี่|น้อง)?\s*(.+)/i);
+      const mediaSearchMatch = cleanText.match(/(?:หา|ค้นหา|เปิด|ดู)(?:วิดีโอ|คลิป|โพสต์)(?:เรื่อง|ชื่อ|ประเภท|เกี่ยวกับ)?\s*(.+)/i);
+
+      if (mediaShareMatch) {
+        const targetName = mediaShareMatch[1].replace(/(ในแชท|ในระบบแชท|หน่อย|ด้วย|ค่ะ|ครับ)/g, "").trim();
+        window.dispatchEvent(new CustomEvent("cyrusMediaControl", { detail: { action: "SHARE_TO_CHAT", targetName } }));
+        const reply = targetName ? `กำลังแชร์วิดีโอนี้ไปให้คุณ${targetName}ในแชทค่ะ` : "เปิดหน้าแชทให้เลือกเพื่อนที่จะแชร์แล้วค่ะ";
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
         speakText(reply, true);
         return;
       }
+      if (mediaSearchMatch && !/ยูทูป|youtube/i.test(cleanText)) {
+        const query = mediaSearchMatch[1].replace(/(หน่อย|ให้หน่อย|ค่ะ|ครับ)/g, "").trim();
+        if (!isOnMedia) navigate("/media");
+        setTimeout(() => {
+          window.dispatchEvent(new CustomEvent("cyrusMediaControl", { detail: { action: "SEARCH", query } }));
+        }, isOnMedia ? 50 : 400);
+        const reply = `ค้นหาวิดีโอ ${query} ในระบบบ้านเราให้แล้วค่ะ`;
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        speakText(reply, true);
+        return;
+      }
+      if (isOnMedia && /^(ต่อไป|คลิปต่อไป|วิดีโอต่อไป|เลื่อนลง|ถัดไป)$/i.test(cleanText)) {
+        window.dispatchEvent(new CustomEvent("cyrusMediaControl", { detail: { action: "NEXT" } }));
+        return;
+      }
+      if (isOnMedia && /^(ย้อนกลับ|คลิปก่อนหน้า|วิดีโอก่อนหน้า|เลื่อนขึ้น|ก่อนหน้า)$/i.test(cleanText)) {
+        window.dispatchEvent(new CustomEvent("cyrusMediaControl", { detail: { action: "PREV" } }));
+        return;
+      }
+      if (isOnMedia && /(เบาเสียง|ลดเสียง|ลดเสียงอีก)/i.test(cleanText)) {
+        window.dispatchEvent(new CustomEvent("cyrusMediaControl", { detail: { action: "VOLUME_DOWN" } }));
+        return;
+      }
+      if (isOnMedia && /(เพิ่มเสียง|เพิ่มเสียงอีก|ดังขึ้น)/i.test(cleanText)) {
+        window.dispatchEvent(new CustomEvent("cyrusMediaControl", { detail: { action: "VOLUME_UP" } }));
+        return;
+      }
+      if (isOnMedia && /^(ปิดเสียง|ปิดเสียงวิดีโอ)$/i.test(cleanText)) {
+        window.dispatchEvent(new CustomEvent("cyrusMediaControl", { detail: { action: "MUTE" } }));
+        return;
+      }
+      if (isOnMedia && /(ชอบวิดีโอนี้|ถูกใจวิดีโอนี้|กดไลค์|กดถูกใจ)/i.test(cleanText)) {
+        window.dispatchEvent(new CustomEvent("cyrusMediaControl", { detail: { action: "LIKE" } }));
+        const reply = "กดถูกใจวิดีโอนี้ให้แล้วค่ะ";
+        setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        speakText(reply, true);
+        return;
+      }
+
 
       // 3) คำสั่งออกจากระบบด้วยเสียง
       if (/ออกจากระบบ|ล็อกเอาท์|ล็อคเอาท์|logout/i.test(cleanText)) {
@@ -980,15 +1063,24 @@ export default function CyrusGlobalAssistant() {
       }
 
       if (autoListenRef.current && (isOpenRef.current || isZeroUiRef.current) && statusRef.current === "LISTENING") {
+        // ถ้าเงียบติดกัน 2 รอบ ให้หยุดฟังและเงียบตาม ไม่วนจับเสียงรบกวน
+        emptyListenCountRef.current += 1;
+        if (emptyListenCountRef.current >= 2) {
+          emptyListenCountRef.current = 0;
+          setStatus("IDLE");
+          statusRef.current = "IDLE";
+          return;
+        }
         autoRestartTimerRef.current = setTimeout(() => {
           if (isMountedRef.current && autoListenRef.current && (isOpenRef.current || isZeroUiRef.current) && statusRef.current === "LISTENING") {
             startListening();
           }
-        }, 250);
+        }, 400);
       } else {
         setStatus("IDLE");
         statusRef.current = "IDLE";
       }
+
     };
 
     recognitionRef.current = recognition;
@@ -1274,6 +1366,18 @@ export default function CyrusGlobalAssistant() {
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+
+          <button
+            type="button"
+            onClick={() => setShowVoiceEnroll(true)}
+            className={`px-2 py-1 rounded-xl text-[10px] font-black ${
+              voicePrint ? "bg-emerald-500/30 text-emerald-200" : "bg-amber-500/30 text-amber-200"
+            }`}
+            title="บันทึกและล็อกเสียงเจ้าของเครื่อง"
+          >
+            {voicePrint ? "จำเสียงแล้ว" : "ตั้งค่าเสียง"}
+          </button>
+
           <button
             type="button"
             onClick={() => setIsZeroUiMode(true)}
