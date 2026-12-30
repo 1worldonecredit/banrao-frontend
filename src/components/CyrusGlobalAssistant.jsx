@@ -772,21 +772,27 @@ export default function CyrusGlobalAssistant() {
         return;
       }
 
-            // 1.5) คำสั่งเปิด/ปิด แผนที่ร้านค้าใกล้ฉัน (ทำงานได้ทั้งโหมดปกติเหมือนคลิกเมาส์ และโหมดแว่นตา)
-      if (/^(ปิดแผนที่|ปิดโหมดแผนที่)$/i.test(cleanText)) {
+              // 1.5) คำสั่งเปิด/ปิด แผนที่ร้านค้าใกล้ฉัน (ดักคำสั่งปิดให้ครอบคลุมก่อนเปิดเสมอ)
+      if (/(ปิดแผนที่|ปิดโหมดแผนที่|ปิดหน้าร้าน|ปิดร้านใกล้|ปิดหน้านี้|ออกจากแผนที่|กลับหน้าร้านค้า|ไปที่หน้าร้านค้า|ไปหน้าร้านค้า)/i.test(cleanText)) {
         setVisualStage(null);
         window.dispatchEvent(new CustomEvent("cyrusShopAction", { detail: { action: "CLOSE_NEARBY_MAP" } }));
-        const reply = "ปิดแผนที่ให้แล้วค่ะ";
+        if (/(ไปที่หน้าร้านค้า|ไปหน้าร้านค้า|กลับหน้าร้านค้า)/i.test(cleanText)) {
+          navigate("/shop");
+        }
+        const reply = "ปิดหน้าแผนที่กลับสู่หน้าร้านค้าให้แล้วค่ะ";
         setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
         speakText(reply, true);
         return;
       }
 
-      if (/(ร้านค้าใกล้ฉัน|ร้านใกล้ฉัน|โหมดแผนที่|แผนที่ร้าน|ผ่านแผนที่|ดูแผนที่|เปิดแผนที่|พิกัดร้านค้า)/i.test(cleanText)) {
+      if (
+        !/(ปิด|ออก)/i.test(cleanText) &&
+        /(ร้านค้าใกล้ฉัน|ร้านใกล้ฉัน|โหมดแผนที่|แผนที่ร้าน|ผ่านแผนที่|ดูแผนที่|เปิดแผนที่|พิกัดร้านค้า)/i.test(cleanText)
+      ) {
         const catMatch = cleanText.match(/(ร้านอาหาร|เครื่องดื่ม|ของชำ|ค้าปลีก|ตลาดสด|ผักผลไม้|เสื้อผ้า|แฟชั่น|มือถือ|กาแฟ|ส้มตำ)/i);
         const category = catMatch ? catMatch[1] : "ทั้งหมด";
 
-        // กรณีใช้งานในโหมดปกติ (คอม/มือถือ) -> พาไปหน้า /shop แล้วเปิดแผนที่ดาวเทียมเหมือนใช้เมาส์คลิกทันที
+        // โหมดปกติ (คอม/มือถือ) -> พาไปหน้า /shop แล้วเปิดแผนที่ดาวเทียมเหมือนใช้เมาส์คลิกทันที
         if (!isZeroUiRef.current) {
           navigate("/shop");
           setTimeout(() => {
@@ -800,7 +806,7 @@ export default function CyrusGlobalAssistant() {
           return;
         }
 
-        // กรณีใช้งานในโหมดแว่นตา -> แสดงแผนที่ในหน้าจอแว่นตาเหมือนเดิม
+        // โหมดแว่นตา -> แสดงแผนที่ในหน้าจอแว่นตาเหมือนเดิม
         let mapShops = Array.isArray(visualStage?.shops) ? visualStage.shops : [];
         let shopTypesList = [];
         try {
@@ -830,6 +836,7 @@ export default function CyrusGlobalAssistant() {
         speakText(reply, true);
         return;
       }
+
 
 
 
