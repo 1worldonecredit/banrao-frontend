@@ -106,6 +106,14 @@ function splitNaturalThaiChunks(text, maxLen = 175) {
 
 export default function CyrusGlobalAssistant() {
   const location = useLocation();
+
+    // ปิดแผนที่นำทางและหน้าต่างซ้อนทั้งหมดอัตโนมัติทุกครั้งที่เปลี่ยนหน้า
+  useEffect(() => {
+    setNavShop(null);
+    setVisualStage(null);
+    window.dispatchEvent(new CustomEvent("cyrusShopAction", { detail: { action: "CLOSE_NEARBY_MAP" } }));
+  }, [location.pathname]);
+
   const navigate = useNavigate();
 
   const [userData, setUserData] = useState(() => {
