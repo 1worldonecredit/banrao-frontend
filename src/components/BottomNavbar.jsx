@@ -302,6 +302,7 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
       navigate(target);
     }
   };
+      const showShopBar = location.pathname.startsWith('/shop') || location.pathname.startsWith('/my-shop');
 
   return (
     <>
@@ -433,7 +434,9 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
             </div>
           )}
 
-          {roleShortcuts.length > 0 && !isRegisterOrPaymentPage && (
+          {roleShortcuts.length > 0 && !isRegisterOrPaymentPage && /^\/(shop|my-shop|shipper)/i.test(window.location.pathname) && (
+
+            
             <div
               style={{
                 background: "rgba(2, 6, 23, 0.94)",
@@ -448,7 +451,7 @@ const BottomNavbar = ({ accountId: propAccountId, speakCyrus: propSpeakCyrus }) 
                 gap: 6,
                 overflowX: "auto",
               }}
-            >
+              >
               <span
                 style={{
                   fontSize: 10,
