@@ -5,16 +5,23 @@ import { announceTransferOut, announcePaymentOut } from '../../utils/banraoVoice
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 
-export default function QrPayModal({ currentUser, onClose, onTransferSuccess }) {
-  const [tab, setTab] = useState('receive'); // receive | scan
+export default function QrPayModal({
+  currentUser,
+  defaultTab = 'receive', // 'receive' | 'scan'
+  initialPayData = null,  // { code, name, amount, note, lockedAmount }
+  onClose,
+  onTransferSuccess
+}) {
+  const [tab, setTab] = useState(initialPayData ? 'scan' : defaultTab);
   const [myWallet, setMyWallet] = useState(null);
   const [reqAmount, setReqAmount] = useState('');
   const [reqNote, setReqNote] = useState('');
 
-  // ข้อมูลที่ได้จากการสแกน QR ของฝั่งผู้รับ
-  const [scannedPay, setScannedPay] = useState(null); // { code, name, amount, note, lockedAmount }
-  const [payAmount, setPayAmount] = useState('');
-  const [payNote, setPayNote] = useState('');
+  const [scannedPay, setScannedPay] = useState(initialPayData);
+  const [payAmount, setPayAmount] = useState(
+    initialPayData?.amount > 0 ? String(initialPayData.amount) : ''
+  );
+  const [payNote, setPayNote] = useState(initialPayData?.note || '');
   const [pin, setPin] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -26,7 +33,7 @@ export default function QrPayModal({ currentUser, onClose, onTransferSuccess }) 
     currentUser?.nickname ||
     'ผู้ใช้งาน';
 
-  // ดึงกระเป๋าเงินส่วนตัว (wallet_id + public_code) จากหลังบ้าน
+  // ดึงกระเป๋าเงินส่วนตัว
   useEffect(() => {
     if (!myId) return;
     fetch(`${API_URL}/api/wallets/my-all?account_id=${myId}`)
@@ -40,7 +47,6 @@ export default function QrPayModal({ currentUser, onClose, onTransferSuccess }) 
       .catch(() => {});
   }, [myId]);
 
-  // สร้าง Payload QR รับเงิน (ฝัง public_code + ยอดเงิน + หมายเหตุ)
   const qrPayload = myWallet?.public_code
     ? `BANRAO_PAY:${JSON.stringify({
         code: myWallet.public_code,
@@ -54,20 +60,17 @@ export default function QrPayModal({ currentUser, onClose, onTransferSuccess }) 
     ? `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(qrPayload)}`
     : '';
 
-  // แปลงข้อมูลที่สแกนได้
-  const parseQrText = (decodedText) => {
+  const parseQrText = async (decodedText) => {
     setErrorMsg('');
     const raw = String(decodedText || '').trim();
+
+    // รองรับทั้งรูปแบบใหม่ BANRAO_PAY:{...} และรหัส BR-XXXXXXXXXX เดิม
     if (raw.startsWith('BANRAO_PAY:')) {
       try {
         const data = JSON.parse(raw.replace('BANRAO_PAY:', ''));
-        if (!data.code) {
-          setErrorMsg('QR Code นี้ไม่มีรหัสบัญชีปลายทาง');
-          return;
-        }
+        if (!data.code) return setErrorMsg('QR Code นี้ไม่มีรหัสบัญชีปลายทาง');
         if (myWallet?.public_code && String(data.code).toUpperCase() === String(myWallet.public_code).toUpperCase()) {
-          setErrorMsg('ไม่สามารถโอนเงินเข้ากระเป๋าตัวเองได้');
-          return;
+          return setErrorMsg('ไม่สามารถโอนเงินเข้ากระเป๋าตัวเองได้');
         }
         const fixedAmt = Number(data.amount) > 0 ? Number(data.amount) : 0;
         setScannedPay({
@@ -75,21 +78,41 @@ export default function QrPayModal({ currentUser, onClose, onTransferSuccess }) 
           name: data.name || 'ผู้รับเงิน',
           amount: fixedAmt,
           note: data.note || '',
-          lockedAmount: fixedAmt > 0 // ถ้าผู้รับระบุยอดมา ล็อกช่องยอดเงินเลย
+          lockedAmount: fixedAmt > 0
         });
         setPayAmount(fixedAmt > 0 ? String(fixedAmt) : '');
         setPayNote(data.note || '');
         setPin('');
         return;
       } catch {
-        setErrorMsg('รูปแบบ QR Code ไม่ถูกต้อง');
-        return;
+        return setErrorMsg('รูปแบบ QR Code ไม่ถูกต้อง');
       }
     }
+
+    if (/^BR-[A-Z0-9]+$/i.test(raw)) {
+      try {
+        const res = await fetch(`${API_URL}/api/wallets/lookup?code=${encodeURIComponent(raw.toUpperCase())}`);
+        const d = await res.json();
+        if (!d.success || !d.target) return setErrorMsg('ไม่พบรหัสบัญชีนี้ในระบบ');
+        setScannedPay({
+          code: d.target.public_code,
+          name: d.target.wallet_name || d.target.public_code,
+          amount: 0,
+          note: '',
+          lockedAmount: false
+        });
+        setPayAmount('');
+        setPayNote('');
+        setPin('');
+        return;
+      } catch {
+        return setErrorMsg('ตรวจสอบบัญชีปลายทางไม่สำเร็จ');
+      }
+    }
+
     setErrorMsg('QR Code นี้ไม่ใช่ QR รับเงินของระบบบ้านเรา');
   };
 
-  // เปิดกล้องสแกนเมื่ออยู่แท็บ scan และยังไม่ได้สแกนสำเร็จ
   useEffect(() => {
     if (tab !== 'scan' || scannedPay) return;
     const html5Qr = new Html5Qrcode('banrao-pay-qr-reader');
@@ -117,13 +140,12 @@ export default function QrPayModal({ currentUser, onClose, onTransferSuccess }) 
     try {
       const html5Qr = new Html5Qrcode('banrao-pay-qr-tmp');
       const decoded = await html5Qr.scanFile(file, true);
-      parseQrText(decoded);
+      await parseQrText(decoded);
     } catch {
       setErrorMsg('ไม่พบ QR Code ในรูปภาพนี้');
     }
   };
 
-  // ยืนยันโอนเงินด้วย PIN 6 หลัก ผ่าน /api/wallets/transfer
   const handleConfirmTransfer = async (e) => {
     e.preventDefault();
     if (!myWallet?.wallet_id) return setErrorMsg('ไม่พบกระเป๋าเงินต้นทางของคุณ');
@@ -143,7 +165,7 @@ export default function QrPayModal({ currentUser, onClose, onTransferSuccess }) 
           actor_name: myFullName,
           to_public_code: scannedPay.code,
           amount: finalAmt,
-          tx_type: payNote.trim() ? 'PAYMENT' : 'TRANSFER_OUT',
+          tx_type: payNote.trim() ? 'PAY_SERVICE' : 'TRANSFER_OUT',
           note: payNote.trim(),
           pin
         })
@@ -162,12 +184,14 @@ export default function QrPayModal({ currentUser, onClose, onTransferSuccess }) 
       }
 
       onTransferSuccess?.({
-        to_public_code: scannedPay.code,
-        name: scannedPay.name,
+        sender_name: myWallet.wallet_name || myFullName,
+        sender_code: myWallet.public_code,
+        receiver_code: scannedPay.code,
+        receiver_name: scannedPay.name,
         amount: finalAmt,
         note: payNote.trim(),
-        tx_ref: data.tx_ref,
-        new_balance: data.new_balance
+        tx_ref: data.tx_ref || `TX-${Date.now().toString().slice(-8)}`,
+        created_at: new Date().toISOString()
       });
       onClose();
     } catch {
@@ -185,14 +209,16 @@ export default function QrPayModal({ currentUser, onClose, onTransferSuccess }) 
           <button type="button" onClick={onClose} className="p-1 rounded-full hover:bg-white/20"><X size={16} /></button>
         </div>
 
-        <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-50 font-bold">
-          <button type="button" onClick={() => { setTab('receive'); setScannedPay(null); setErrorMsg(''); }} className={`py-2.5 flex items-center justify-center gap-1 ${tab === 'receive' ? 'text-emerald-700 border-b-2 border-emerald-600 bg-white' : 'text-slate-500'}`}>
-            <QrCode size={14} /> สร้าง QR รับเงิน
-          </button>
-          <button type="button" onClick={() => { setTab('scan'); setErrorMsg(''); }} className={`py-2.5 flex items-center justify-center gap-1 ${tab === 'scan' ? 'text-emerald-700 border-b-2 border-emerald-600 bg-white' : 'text-slate-500'}`}>
-            <Camera size={14} /> สแกนจ่าย / โอน
-          </button>
-        </div>
+        {!initialPayData && (
+          <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-50 font-bold">
+            <button type="button" onClick={() => { setTab('receive'); setScannedPay(null); setErrorMsg(''); }} className={`py-2.5 flex items-center justify-center gap-1 ${tab === 'receive' ? 'text-emerald-700 border-b-2 border-emerald-600 bg-white' : 'text-slate-500'}`}>
+              <QrCode size={14} /> สร้าง QR รับเงิน
+            </button>
+            <button type="button" onClick={() => { setTab('scan'); setErrorMsg(''); }} className={`py-2.5 flex items-center justify-center gap-1 ${tab === 'scan' ? 'text-emerald-700 border-b-2 border-emerald-600 bg-white' : 'text-slate-500'}`}>
+              <Camera size={14} /> สแกนจ่าย / โอน
+            </button>
+          </div>
+        )}
 
         <div className="p-4">
           {tab === 'receive' && (
@@ -236,9 +262,7 @@ export default function QrPayModal({ currentUser, onClose, onTransferSuccess }) 
                 {Number(reqAmount) > 0 && (
                   <div className="text-base font-black text-emerald-700">฿{Number(reqAmount).toLocaleString()} บาท</div>
                 )}
-                {reqNote.trim() && (
-                  <div className="text-[11px] text-slate-600">หมายเหตุ: {reqNote.trim()}</div>
-                )}
+                {reqNote.trim() && <div className="text-[11px] text-slate-600">รายการ: {reqNote.trim()}</div>}
                 {qrImgUrl && (
                   <a
                     href={qrImgUrl}
@@ -272,7 +296,7 @@ export default function QrPayModal({ currentUser, onClose, onTransferSuccess }) 
                 <div className="text-[11px] text-emerald-700 font-bold">โอนเงินไปยัง</div>
                 <div className="text-sm font-black text-slate-800">{scannedPay.name}</div>
                 <div className="text-[11px] font-mono text-slate-500">{scannedPay.code}</div>
-                {scannedPay.note && <div className="text-xs text-slate-600">รายการ: {scannedPay.note}</div>}
+                {scannedPay.note && <div className="text-xs text-slate-700 font-bold">ค่า: {scannedPay.note}</div>}
               </div>
 
               <div>
@@ -304,9 +328,11 @@ export default function QrPayModal({ currentUser, onClose, onTransferSuccess }) 
               {errorMsg && <div className="text-rose-600 bg-rose-50 p-2 rounded-xl text-center">{errorMsg}</div>}
 
               <div className="flex gap-2">
-                <button type="button" onClick={() => setScannedPay(null)} className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold">
-                  สแกนใหม่
-                </button>
+                {!initialPayData && (
+                  <button type="button" onClick={() => setScannedPay(null)} className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold">
+                    สแกนใหม่
+                  </button>
+                )}
                 <button type="submit" disabled={loading} className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center justify-center gap-1">
                   {loading ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} />} ยืนยันโอนเงิน
                 </button>

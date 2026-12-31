@@ -3,6 +3,9 @@ import {
   Send, Image, Video, Mic, Volume2, ChevronLeft, Check, CheckCheck,
   Loader2, Lock, Unlock, Eye, Trash2, Paperclip, MapPin, Smile, UserPlus
 } from 'lucide-react';
+import { QrCode, CheckCircle2 } from 'lucide-react'; // หรือเติม QrCode, CheckCircle2 เข้าไปในวงเล็บ lucide-react เดิม
+import QrPayModal from '../wallet/QrPayModal';
+
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 const R2_UPLOAD_URL = `${API_URL}/api/upload-image`;
@@ -19,6 +22,56 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
   const [needFriendMsg, setNeedFriendMsg] = useState('');
   const [stickers, setStickers] = useState([]);
   const [showStickers, setShowStickers] = useState(false);
+    const [showQrForm, setShowQrForm] = useState(false);
+  const [qrAmt, setQrAmt] = useState('');
+  const [qrNote, setQrNote] = useState('');
+  const [chatPayData, setChatPayData] = useState(null); // เปิด Modal ใส่ PIN จ่ายจากในแชท
+
+  // ฟังก์ชันส่งการ์ด QR รับเงินเข้าห้องแชทนี้
+  const sendQrRequestToChat = async (amountVal, noteVal = '') => {
+    try {
+      const wRes = await fetch(`${API_URL}/api/wallets/my-all?account_id=${myId}`);
+      const wData = await wRes.json();
+      const personal = wData?.wallets?.find((w) => w.owner_type === 'PERSONAL') || wData?.wallets?.[0];
+      if (!personal?.public_code) return alert('ไม่พบรหัสกระเป๋าเงินของคุณ');
+
+      const amt = Number(amountVal) > 0 ? Number(amountVal) : 0;
+      const cleanNote = String(noteVal || '').trim();
+      const payload = `BANRAO_PAY:${JSON.stringify({
+        code: personal.public_code,
+        name: personal.wallet_name || currentUser?.first_name || 'ผู้รับเงิน',
+        amount: amt,
+        note: cleanNote
+      })}`;
+      const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(payload)}`;
+
+      await sendMessage(
+        'QR_REQUEST',
+        `QR รับเงิน${amt > 0 ? ` ${amt.toLocaleString()} บาท` : ''}${cleanNote ? ` (${cleanNote})` : ''}`,
+        [qrImg],
+        {
+          code: personal.public_code,
+          name: personal.wallet_name || currentUser?.first_name || 'ผู้รับเงิน',
+          amount: amt,
+          note: cleanNote
+        }
+      );
+      setShowQrForm(false);
+      setQrAmt('');
+      setQrNote('');
+    } catch {}
+  };
+
+  // รับคำสั่งเสียงจากไซรัส "สร้าง QR Code ยอด ... บาท ค่า..." -> ส่งการ์ด QR เข้าห้องแชทนี้ทันที
+  useEffect(() => {
+    const onCyrusChatQr = (e) => {
+      const { amount, note } = e.detail || {};
+      sendQrRequestToChat(amount, note);
+    };
+    window.addEventListener('cyrusChatQrRequest', onCyrusChatQr);
+    return () => window.removeEventListener('cyrusChatQrRequest', onCyrusChatQr);
+  }, [room?.room_id, myId]);
+
 
   const lastIdRef = useRef(0);
   const bottomRef = useRef(null);
@@ -318,6 +371,62 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
                 {m.message_type === 'STICKER' && media[0] && (
                   <img src={media[0]} alt="sticker" className="w-24 h-24 object-contain" />
                 )}
+                                {/* การ์ด QR รับเงินในแชท */}
+                {m.message_type === 'QR_REQUEST' && (
+                  <div className="p-3 rounded-xl bg-white border border-emerald-200 text-center space-y-1.5 min-w-[200px] shadow-xs">
+                    <div className="text-[11px] font-extrabold text-emerald-700">📲 QR เรียกเก็บเงิน</div>
+                    {media[0] && <img src={media[0]} alt="QR Pay" className="w-40 h-40 mx-auto rounded-lg border border-slate-100" />}
+                    <div className="font-extrabold text-slate-800 text-xs">{m.metadata?.name}</div>
+                    {Number(m.metadata?.amount) > 0 && (
+                      <div className="text-base font-black text-emerald-700">
+                        ฿{Number(m.metadata.amount).toLocaleString()} บาท
+                      </div>
+                    )}
+                    {m.metadata?.note && <div className="text-[11px] text-slate-600">รายการ: {m.metadata.note}</div>}
+                    {!isMe && m.metadata?.code && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setChatPayData({
+                            code: m.metadata.code,
+                            name: m.metadata.name,
+                            amount: Number(m.metadata.amount || 0),
+                            note: m.metadata.note || '',
+                            lockedAmount: Number(m.metadata.amount || 0) > 0
+                          })
+                        }
+                        className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                      >
+                        กดจ่ายเงินทันที (ใส่ PIN)
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* การ์ดสลิปโอนเงินสำเร็จในแชท */}
+                {m.message_type === 'TRANSFER' && (
+                  <div className="p-3 rounded-xl bg-gradient-to-br from-emerald-50 to-white border border-emerald-300 space-y-1 min-w-[210px] shadow-xs">
+                    <div className="flex items-center gap-1.5 text-emerald-700 font-black text-xs">
+                      <CheckCircle2 size={15} /> สลิปโอนเงินสำเร็จ
+                    </div>
+                    <div className="text-lg font-black text-slate-900">
+                      ฿{Number(m.metadata?.amount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                    </div>
+                    <div className="text-[11px] text-slate-700">
+                      จาก: <strong>{m.metadata?.sender_name || m.sender_name}</strong>
+                    </div>
+                    <div className="text-[11px] text-slate-700">
+                      ไปยัง: <strong>{m.metadata?.receiver_name || '-'}</strong>
+                    </div>
+                    {m.metadata?.note && (
+                      <div className="text-[11px] text-emerald-800 font-bold">ค่า: {m.metadata.note}</div>
+                    )}
+                    {m.metadata?.tx_ref && (
+                      <div className="text-[10px] font-mono text-slate-400">อ้างอิง: {m.metadata.tx_ref}</div>
+                    )}
+                  </div>
+                )}
+
 
                 {/* เนื้อหาข้อความ: โหมดปกติ vs โหมดลับ (กดค้างดวงตาเพื่อดู ปล่อยมือปิดทันที) */}
                 {m.content && (
@@ -389,6 +498,50 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
         </div>
       )}
 
+            {showQrForm && (
+        <div className="p-2.5 bg-emerald-50 border-t border-emerald-200 flex flex-wrap items-center gap-2 text-xs">
+          <input
+            type="number"
+            value={qrAmt}
+            onChange={(e) => setQrAmt(e.target.value)}
+            placeholder="ยอดเงิน (บาท)"
+            className="w-28 px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white font-bold"
+          />
+          <input
+            type="text"
+            value={qrNote}
+            onChange={(e) => setQrNote(e.target.value)}
+            placeholder="หมายเหตุ (ค่าอะไร)"
+            className="flex-1 min-w-[120px] px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white"
+          />
+          <button
+            type="button"
+            onClick={() => sendQrRequestToChat(qrAmt, qrNote)}
+            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
+          >
+            ส่ง QR เข้าแชท
+          </button>
+        </div>
+      )}
+
+      {chatPayData && (
+        <QrPayModal
+          currentUser={currentUser}
+          initialPayData={chatPayData}
+          onClose={() => setChatPayData(null)}
+          onTransferSuccess={(slip) => {
+            // โอนเสร็จ -> ส่งการ์ดสลิปเข้าห้องแชทนี้ทันที!
+            sendMessage(
+              'TRANSFER',
+              `โอนเงิน ${Number(slip.amount).toLocaleString()} บาท${slip.note ? ` (${slip.note})` : ''}`,
+              [],
+              slip
+            );
+          }}
+        />
+      )}
+
+
       {/* แถบพิมพ์ข้อความ */}
       <form
         className="bchat-input-bar"
@@ -423,6 +576,16 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
         <button type="button" onClick={() => setShowStickers((s) => !s)} className="p-1.5 rounded-full text-amber-600 hover:bg-amber-50" title="สติกเกอร์">
           <Smile size={16} />
         </button>
+                {/* ปุ่มสร้าง QR รับเงินส่งเข้าแชท */}
+        <button
+          type="button"
+          onClick={() => setShowQrForm((v) => !v)}
+          className="p-1.5 rounded-full text-emerald-700 hover:bg-emerald-50"
+          title="สร้าง QR รับเงินส่งเข้าแชท"
+        >
+          <QrCode size={16} />
+        </button>
+
         <button type="button" onClick={startVoiceToText} className={`p-1.5 rounded-full ${isListening ? 'bg-red-100 text-red-600 animate-pulse' : 'text-slate-600 hover:bg-slate-100'}`} title="พูดเป็นข้อความ">
           <Mic size={16} />
         </button>

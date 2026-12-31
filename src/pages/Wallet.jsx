@@ -39,6 +39,9 @@ import PremiumNumberShop from '../components/PremiumNumberShop';
 
 import TransferSlipModal, { loadFavoriteTransfers } from '../components/TransferSlipModal';
 import FavoriteTransfersBar from '../components/FavoriteTransfersBar';
+import QrPayModal from '../components/wallet/QrPayModal';
+import { announceTransferOut, announcePaymentOut } from '../utils/banraoVoice';
+
 
 import CompactNumPad from '../components/CompactNumPad';
 
@@ -154,6 +157,11 @@ export default function Wallet() {
     const [members, setMembers] = useState([]);
     const [myQrDataUrl, setMyQrDataUrl] = useState('');
     const [copiedCode, setCopiedCode] = useState(false);
+        const [receiveAmount, setReceiveAmount] = useState('');
+    const [receiveNote, setReceiveNote] = useState('');
+    const [showQrModal, setShowQrModal] = useState(false);
+    const [qrModalDefaultTab, setQrModalDefaultTab] = useState('scan');
+
     const [feedback, setFeedback] = useState(null);
 
     // PIN 6 หลัก
@@ -351,16 +359,53 @@ export default function Wallet() {
         }
     }, [activeWallet?.wallet_id, loadWalletDetails]);
 
-    useEffect(() => {
+      useEffect(() => {
         const code = activeWallet?.public_code;
         if (!code) {
             setMyQrDataUrl('');
             return;
         }
-        QRCode.toDataURL(code, { width: 240, margin: 2 })
+        const payload = `BANRAO_PAY:${JSON.stringify({
+            code,
+            name: activeWallet.wallet_name || payerName,
+            amount: Number(receiveAmount) > 0 ? Number(receiveAmount) : 0,
+            note: receiveNote.trim()
+        })}`;
+        QRCode.toDataURL(payload, { width: 260, margin: 2 })
             .then((url) => setMyQrDataUrl(url))
             .catch(() => setMyQrDataUrl(''));
-    }, [activeWallet?.public_code]);
+    }, [activeWallet?.public_code, activeWallet?.wallet_name, payerName, receiveAmount, receiveNote]);
+
+    // รับคำสั่งเสียงจากไซรัส (สลับแท็บ, กรอกยอด/เลขบัญชี, กดตรวจสอบ, เปิด QR, สแกนจ่าย)
+    useEffect(() => {
+        const onCyrusWallet = async (e) => {
+            const { action, code, amount, note } = e.detail || {};
+            if (action === 'CREATE_QR') {
+                setActiveTab('RECEIVE');
+                if (amount) setReceiveAmount(String(amount));
+                if (note) setReceiveNote(String(note));
+            } else if (action === 'OPEN_SCAN_QR') {
+                setQrModalDefaultTab('scan');
+                setShowQrModal(true);
+            } else if (action === 'PREPARE_TRANSFER') {
+                setActiveTab('TRANSFER');
+                if (amount) setTransferAmount(String(amount));
+                if (note) setTransferNote(String(note));
+                if (code) {
+                    const clean = String(code).trim().toUpperCase();
+                    setTargetCode(clean);
+                    try {
+                        const res = await fetch(`${API_URL}/api/wallets/lookup?code=${encodeURIComponent(clean)}`);
+                        const d = await res.json();
+                        if (d.success && d.target) setTargetInfo(d.target);
+                    } catch {}
+                }
+            }
+        };
+        window.addEventListener('cyrusWalletAction', onCyrusWallet);
+        return () => window.removeEventListener('cyrusWalletAction', onCyrusWallet);
+    }, []);
+
 
     const loadPremiumNumbers = useCallback(async (tier = 'ALL') => {
         setLoadingNumbers(true);
@@ -705,6 +750,57 @@ export default function Wallet() {
                 setActiveTab('APPROVALS');
                 return { success: true, tx_ref: data.request_ref || data.tx_ref };
             }
+
+                        // 1) ประกาศเสียงยืนยันการโอน/ชำระเงิน
+            if (payMode === 'PAY_SERVICE' || transferNote.trim()) {
+                announcePaymentOut({
+                    recipientName: targetInfo.wallet_name || targetInfo.public_code,
+                    amount: amt,
+                    note: transferNote.trim()
+                });
+            } else {
+                announceTransferOut({
+                    recipientName: targetInfo.wallet_name || targetInfo.public_code,
+                    amount: amt
+                });
+            }
+
+            // 2) ส่งสลิปเข้าห้องแชทของผู้รับเงินอัตโนมัติ (ถ้ามี account_id ของผู้รับ)
+            if (targetInfo.account_id && String(targetInfo.account_id) !== String(accountId)) {
+                fetch(`${API_URL}/api/chat/direct`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        my_account_id: accountId,
+                        target_account_id: targetInfo.account_id
+                    })
+                })
+                    .then((r) => r.json())
+                    .then((chatData) => {
+                        if (!chatData?.success || !chatData?.room?.room_id) return;
+                        return fetch(`${API_URL}/api/chat/rooms/${chatData.room.room_id}/messages`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                sender_account_id: accountId,
+                                message_type: 'TRANSFER',
+                                content: `โอนเงิน ${amt.toLocaleString()} บาท${transferNote ? ` (${transferNote})` : ''}`,
+                                metadata: {
+                                    tx_ref: data.tx_ref,
+                                    amount: amt,
+                                    note: transferNote || '',
+                                    sender_name: activeWallet.wallet_name || payerName,
+                                    sender_code: activeWallet.public_code,
+                                    receiver_name: targetInfo.wallet_name || targetInfo.public_code,
+                                    receiver_code: targetInfo.public_code,
+                                    created_at: data.created_at || new Date().toISOString()
+                                }
+                            })
+                        });
+                    })
+                    .catch(() => {});
+            }
+
 
             // โอนสำเร็จทันที -> ค้างอยู่หน้าสลิป (Step SUCCESS) เพื่อบันทึก/แชร์/บันทึกรายการโปรด
             return {
@@ -1243,6 +1339,14 @@ export default function Wallet() {
                 {/* ================= TAB 2: โอน / จ่าย (รองรับ Multi-Sig + แนบหลักฐาน R2) ================= */}
                 {activeTab === 'TRANSFER' && (
                     <form onSubmit={handleSubmitTransfer} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-xs">
+                        <button
+                            type="button"
+                            onClick={() => { setQrModalDefaultTab('scan'); setShowQrModal(true); }}
+                            className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 text-xs font-extrabold flex items-center justify-center gap-2"
+                        >
+                            <QrCode size={16} /> สแกน QR Code เพื่อโอน / จ่ายเงิน (ไม่ต้องกรอกยอดเอง)
+                        </button>
+
                         <div className="grid grid-cols-2 gap-2">
                             <button
                                 type="button"
@@ -1565,19 +1669,52 @@ export default function Wallet() {
                 )}
 
                 {/* ================= TAB 5: QR รับเงิน & แชท ================= */}
+                {/* ================= TAB 5: QR รับเงิน (ระบุยอด + หมายเหตุได้) ================= */}
                 {activeTab === 'RECEIVE' && (
                     <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-4 shadow-xs">
                         <div className="text-sm font-extrabold text-slate-800">
-                            QR Code ประจำกระเป๋า ({activeWallet?.wallet_name})
+                            QR Code รับเงิน ({activeWallet?.wallet_name})
                         </div>
-                        <div className="text-xs text-slate-500">
-                            ใช้สแกนรับเงิน โอนจ่าย และเพิ่มเพื่อนในระบบ Chat (รองรับทั้งคนไทยและชาวต่างชาติ)
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-md mx-auto text-left">
+                            <div>
+                                <label className="text-[11px] font-bold text-slate-600">ระบุจำนวนเงิน (บาท)</label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    value={receiveAmount}
+                                    onChange={(e) => setReceiveAmount(e.target.value)}
+                                    placeholder="ไม่ระบุก็ได้ (ผู้จ่ายกรอกเอง)"
+                                    className="w-full mt-1 p-2.5 rounded-xl border border-slate-300 text-sm font-bold text-emerald-700"
+                                />
+                            </div>
+                            <div>
+                                <label className="text-[11px] font-bold text-slate-600">หมายเหตุ (ค่าอะไร)</label>
+                                <input
+                                    type="text"
+                                    value={receiveNote}
+                                    onChange={(e) => setReceiveNote(e.target.value)}
+                                    placeholder="เช่น ค่าอาหาร, ค่าน้ำประปา"
+                                    className="w-full mt-1 p-2.5 rounded-xl border border-slate-300 text-xs font-bold"
+                                />
+                            </div>
                         </div>
+
                         {myQrDataUrl ? (
                             <img src={myQrDataUrl} alt="My QR" className="w-56 h-56 mx-auto rounded-2xl border-4 border-slate-900 p-2 bg-white shadow-sm" />
                         ) : (
                             <div className="py-10 text-xs text-slate-400">กำลังสร้าง QR Code...</div>
                         )}
+
+                        {Number(receiveAmount) > 0 && (
+                            <div className="text-xl font-black text-emerald-700">
+                                ฿{Number(receiveAmount).toLocaleString()} บาท
+                                {receiveNote.trim() && (
+                                    <div className="text-xs font-bold text-slate-600 mt-0.5">รายการ: {receiveNote.trim()}</div>
+                                )}
+                            </div>
+                        )}
+
                         <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-100 border border-slate-200">
                             <span className="font-mono text-base font-black text-slate-900 tracking-wider">
                                 {activeWallet?.public_code || '-'}
@@ -1589,6 +1726,7 @@ export default function Wallet() {
                         </div>
                     </div>
                 )}
+
 
                 {/* ================= TAB 6: ประวัติธุรกรรม & คณะกรรมการ ================= */}
                 {activeTab === 'HISTORY' && (
@@ -1987,6 +2125,18 @@ export default function Wallet() {
                  setTargetInfo(null);
              }}
          />
+                        {showQrModal && (
+                <QrPayModal
+                    currentUser={userData}
+                    defaultTab={qrModalDefaultTab}
+                    onClose={() => setShowQrModal(false)}
+                    onTransferSuccess={() => {
+                        loadWalletData();
+                        if (activeWallet?.wallet_id) loadWalletDetails(activeWallet.wallet_id);
+                    }}
+                />
+            )}
+
 
             <div className="fixed bottom-0 z-40 w-full">
                 <BottomNavbar />

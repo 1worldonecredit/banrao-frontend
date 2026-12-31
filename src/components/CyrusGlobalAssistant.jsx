@@ -803,6 +803,43 @@ export default function CyrusGlobalAssistant() {
         speakText(reply, true);
         return;
       }
+
+              // 1.3) คำสั่งเสียง สร้าง QR รับเงิน (ระบุยอด + ค่าอะไร) และ สแกน QR จ่าย
+      if (/(สร้าง\s*qr|สร้างคิวอาร์|ขอ\s*qr|รับเงินด้วย\s*qr)/i.test(cleanText)) {
+        const amtMatch = cleanText.replace(/,/g, '').match(/(\d+(?:\.\d+)?)/);
+        const amount = amtMatch ? Number(amtMatch[1]) : 0;
+        const noteMatch = cleanText.match(/(?:ค่า|หมายเหตุ|รายการ)\s*(.+)/i);
+        const note = noteMatch ? noteMatch[1].trim() : '';
+
+        if (location.pathname.startsWith('/chat')) {
+          window.dispatchEvent(new CustomEvent('cyrusChatQrRequest', { detail: { amount, note } }));
+          const reply = `ส่ง QR Code รับเงิน${amount > 0 ? ` ยอด ${amount.toLocaleString()} บาท` : ''}${note ? ` ค่า${note}` : ''} เข้าห้องแชทให้เรียบร้อยแล้วค่ะ`;
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          speakText(reply, true);
+          return;
+        }
+
+        navigate('/wallet');
+        setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('cyrusWalletAction', { detail: { action: 'CREATE_QR', amount, note } }));
+        }, 300);
+        const reply = `สร้าง QR Code รับเงิน${amount > 0 ? ` ยอด ${amount.toLocaleString()} บาท` : ''}${note ? ` ค่า${note}` : ''} บนหน้าจอให้เรียบร้อยแล้วค่ะ`;
+        setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+        speakText(reply, true);
+        return;
+      }
+
+      if (/(สแกน\s*qr|สแกนคิวอาร์|สแกนจ่าย|สแกนโอน)/i.test(cleanText)) {
+        navigate('/wallet');
+        setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('cyrusWalletAction', { detail: { action: 'OPEN_SCAN_QR' } }));
+        }, 300);
+        const reply = 'เปิดกล้องสแกน QR Code เพื่อโอนเงินให้เรียบร้อยแล้วค่ะ';
+        setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+        speakText(reply, true);
+        return;
+      }
+
     
 
             // 1.4) คำสั่งนำทางไปร้านค้าด้วยเสียง (ใช้ได้จากทุกหน้า)
