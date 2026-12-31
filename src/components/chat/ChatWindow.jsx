@@ -5,9 +5,10 @@ import {
   QrCode, CheckCircle2, Plus, Phone, ScanLine
 } from 'lucide-react';
 import QrPayModal from '../wallet/QrPayModal';
+import ChatLocationModal from './ChatLocationModal';
+import ChatCallModal from './ChatCallModal';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
-const R2_UPLOAD_URL = `${API_URL}/api/upload-image`;
 const MAX_VIDEO_MB = 30;
 
 export default function ChatWindow({ room, currentUser, onBack, onMessageSent }) {
@@ -19,17 +20,27 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
   const [revealedMsgId, setRevealedMsgId] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isListening, setIsListening] = useState(false);
+
+  // สถานะเพื่อน (รับเพื่อน / ไม่รับ / บล็อก)
   const [needFriendMsg, setNeedFriendMsg] = useState('');
   const [friendStatus, setFriendStatus] = useState('ACCEPTED'); // NONE | PENDING | ACCEPTED | BLOCKED
   const [friendRequesterId, setFriendRequesterId] = useState(null);
+
+  // สติกเกอร์, เมนู +, QR รับเงิน/สแกนจ่าย
   const [stickers, setStickers] = useState([]);
   const [showStickers, setShowStickers] = useState(false);
-  const [showQrForm, setShowQrForm] = useState(false);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [showQrForm, setShowQrForm] = useState(false);
   const [showScanQrModal, setShowScanQrModal] = useState(false);
   const [qrAmt, setQrAmt] = useState('');
   const [qrNote, setQrNote] = useState('');
   const [chatPayData, setChatPayData] = useState(null);
+
+  // Preview รูป/วิดีโอก่อนส่ง, แผนที่ในแอป, โทรเสียง/Video Call
+  const [pendingMedia, setPendingMedia] = useState([]); // [{ file, previewUrl, type }]
+  const [showLocationMenu, setShowLocationMenu] = useState(false);
+  const [activeMapLoc, setActiveMapLoc] = useState(null);
+  const [activeCall, setActiveCall] = useState(null); // { callType, incomingOffer, peerId, peerName }
 
   const lastIdRef = useRef(0);
   const bottomRef = useRef(null);
@@ -38,114 +49,9 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
   const vidInputRef = useRef(null);
   const fileInputRef = useRef(null);
 
-  // ฟังก์ชันส่งการ์ด QR รับเงินเข้าห้องแชทนี้
-  const sendQrRequestToChat = async (amountVal, noteVal = '') => {
-    try {
-      const wRes = await fetch(`${API_URL}/api/wallets/my-all?account_id=${myId}`);
-      const wData = await wRes.json();
-      const personal = wData?.wallets?.find((w) => w.owner_type === 'PERSONAL') || wData?.wallets?.[0];
-      if (!personal?.public_code) return alert('ไม่พบรหัสกระเป๋าเงินของคุณ');
+  const title = room.room_type === 'DIRECT' ? (room.peer_name || 'ผู้ใช้งาน') : room.room_name;
 
-      const amt = Number(amountVal) > 0 ? Number(amountVal) : 0;
-      const cleanNote = String(noteVal || '').trim();
-      const payload = `BANRAO_PAY:${JSON.stringify({
-        code: personal.public_code,
-        name: personal.wallet_name || currentUser?.first_name || 'ผู้รับเงิน',
-        amount: amt,
-        note: cleanNote
-      })}`;
-      const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(payload)}`;
-
-      await sendMessage(
-        'QR_REQUEST',
-        `QR รับเงิน${amt > 0 ? ` ${amt.toLocaleString()} บาท` : ''}${cleanNote ? ` (${cleanNote})` : ''}`,
-        [qrImg],
-        {
-          code: personal.public_code,
-          name: personal.wallet_name || currentUser?.first_name || 'ผู้รับเงิน',
-          amount: amt,
-          note: cleanNote
-        }
-      );
-      setShowQrForm(false);
-      setQrAmt('');
-      setQrNote('');
-    } catch {}
-  };
-
-  // รับคำสั่งเสียงจากไซรัส "สร้าง QR Code ยอด ... บาท ค่า..." -> ส่งการ์ด QR เข้าห้องแชทนี้ทันที
-  useEffect(() => {
-    const onCyrusChatQr = (e) => {
-      const { amount, note } = e.detail || {};
-      sendQrRequestToChat(amount, note);
-    };
-    window.addEventListener('cyrusChatQrRequest', onCyrusChatQr);
-    return () => window.removeEventListener('cyrusChatQrRequest', onCyrusChatQr);
-  }, [room?.room_id, myId]);
-
-  // ป้องกันการแคปหน้าจอ: ปิดข้อความลับทันทีเมื่อสลับหน้าต่างหรือกด PrintScreen
-  useEffect(() => {
-    const hideSecret = () => setRevealedMsgId(null);
-    const onKeyUp = (e) => {
-      if (e.key === 'PrintScreen') hideSecret();
-    };
-    window.addEventListener('blur', hideSecret);
-    document.addEventListener('visibilitychange', hideSecret);
-    window.addEventListener('keyup', onKeyUp);
-    return () => {
-      window.removeEventListener('blur', hideSecret);
-      document.removeEventListener('visibilitychange', hideSecret);
-      window.removeEventListener('keyup', onKeyUp);
-    };
-  }, []);
-
-  // โหลดสติกเกอร์จากฐานข้อมูล
-  useEffect(() => {
-    fetch(`${API_URL}/api/chat/stickers`)
-      .then((r) => r.json())
-      .then((d) => { if (d.success) setStickers(d.data || []); })
-      .catch(() => {});
-  }, []);
-
-  // โหลดข้อความและสถานะเพื่อนในห้อง
-  useEffect(() => {
-    if (!room?.room_id) return;
-    setMessages([]);
-    setNeedFriendMsg('');
-    setFriendStatus('ACCEPTED');
-    setFriendRequesterId(null);
-    lastIdRef.current = 0;
-
-    const fetchMessages = async (isFirst = false) => {
-      try {
-        const res = await fetch(
-          `${API_URL}/api/chat/rooms/${room.room_id}/messages?account_id=${myId}&after_id=${isFirst ? 0 : lastIdRef.current}`
-        );
-        const data = await res.json();
-        if (data.success) {
-          if (data.max_other_read_at) setMaxOtherReadAt(data.max_other_read_at);
-          if (data.friend_status) setFriendStatus(data.friend_status);
-          setFriendRequesterId(data.friend_requester_id || null);
-
-          if (Array.isArray(data.data) && data.data.length > 0) {
-            setMessages((prev) => {
-              const existingIds = new Set(prev.map((m) => m.message_id));
-              const fresh = data.data.filter((m) => !existingIds.has(m.message_id));
-              return [...prev.filter((m) => !String(m.message_id).startsWith('tmp-')), ...fresh];
-            });
-            lastIdRef.current = data.data[data.data.length - 1].message_id;
-            setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: isFirst ? 'auto' : 'smooth' }), 50);
-          }
-        }
-      } catch {}
-    };
-
-    fetchMessages(true);
-    const timer = setInterval(() => fetchMessages(false), 2500);
-    return () => clearInterval(timer);
-  }, [room?.room_id, myId]);
-
-  // ส่งข้อความ
+  // 1. ส่งข้อความ
   const sendMessage = async (type = 'TEXT', content = '', mediaUrls = [], metadata = {}) => {
     if (type === 'TEXT' && !content.trim()) return;
     const tempId = `tmp-${Date.now()}`;
@@ -191,7 +97,230 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
     } catch {}
   };
 
-  // ส่งคำขอเป็นเพื่อน
+  // 2. สร้างและส่งการ์ด QR รับเงินเข้าห้องแชท
+  const sendQrRequestToChat = async (amountVal, noteVal = '') => {
+    try {
+      const wRes = await fetch(`${API_URL}/api/wallets/my-all?account_id=${myId}`);
+      const wData = await wRes.json();
+      const personal = wData?.wallets?.find((w) => w.owner_type === 'PERSONAL') || wData?.wallets?.[0];
+      if (!personal?.public_code) return alert('ไม่พบรหัสกระเป๋าเงินของคุณ');
+
+      const amt = Number(amountVal) > 0 ? Number(amountVal) : 0;
+      const cleanNote = String(noteVal || '').trim();
+      const payload = `BANRAO_PAY:${JSON.stringify({
+        code: personal.public_code,
+        name: personal.wallet_name || currentUser?.first_name || 'ผู้รับเงิน',
+        amount: amt,
+        note: cleanNote
+      })}`;
+      const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(payload)}`;
+
+      await sendMessage(
+        'QR_REQUEST',
+        `QR รับเงิน${amt > 0 ? ` ${amt.toLocaleString()} บาท` : ''}${cleanNote ? ` (${cleanNote})` : ''}`,
+        [qrImg],
+        {
+          code: personal.public_code,
+          name: personal.wallet_name || currentUser?.first_name || 'ผู้รับเงิน',
+          amount: amt,
+          note: cleanNote
+        }
+      );
+      setShowQrForm(false);
+      setQrAmt('');
+      setQrNote('');
+    } catch {}
+  };
+
+  // 3. เลือกรูป/วิดีโอ/ไฟล์ -> เก็บเข้าแถบ Preview ก่อนส่ง
+  const handleSelectMedia = (files, type) => {
+    const list = Array.from(files || []).slice(0, type === 'IMAGE_GROUP' ? 20 : 1);
+    if (list.length === 0) return;
+    if (type === 'VIDEO' && list[0].size > MAX_VIDEO_MB * 1024 * 1024) {
+      return alert(`วิดีโอต้องมีขนาดไม่เกิน ${MAX_VIDEO_MB} MB`);
+    }
+    const items = list.map((file) => ({
+      file,
+      type,
+      previewUrl: URL.createObjectURL(file)
+    }));
+    setPendingMedia((prev) => (type === 'IMAGE_GROUP' ? [...prev, ...items].slice(0, 20) : items));
+  };
+
+  // 4. อัปโหลดขึ้น R2 (/api/upload-slip) แล้วส่งเข้าแชทจริง
+  const handleConfirmSendMedia = async () => {
+    if (pendingMedia.length === 0 || isUploading) return;
+    setIsUploading(true);
+    try {
+      const mediaType = pendingMedia[0].type;
+      const uploadedUrls = [];
+
+      for (const item of pendingMedia) {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(item.file);
+        });
+
+        const res = await fetch(`${API_URL}/api/upload-slip`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data_url: dataUrl, file_name: item.file.name })
+        });
+        const d = await res.json();
+        if (d.success && d.url) uploadedUrls.push(d.url);
+      }
+
+      if (uploadedUrls.length > 0) {
+        const meta = mediaType === 'FILE' ? { file_name: pendingMedia[0].file.name, file_size: pendingMedia[0].file.size } : {};
+        await sendMessage(mediaType, '', uploadedUrls, meta);
+        setPendingMedia([]);
+      } else {
+        alert('อัปโหลดไฟล์ไม่สำเร็จ กรุณาลองใหม่');
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดระหว่างอัปโหลดไฟล์');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  // 5. แชร์พิกัด (นิ่ง หรือ เรียลไทม์ 15 / 60 / 480 นาที)
+  const handleSendLocation = (liveMinutes = 0) => {
+    if (!navigator.geolocation) return alert('อุปกรณ์ไม่รองรับ GPS');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+        const isLive = liveMinutes > 0;
+        const liveUntil = isLive ? new Date(Date.now() + liveMinutes * 60000).toISOString() : null;
+        const label = isLive ? `แชร์ตำแหน่งเรียลไทม์ (${liveMinutes} นาที)` : 'แชร์พิกัดตำแหน่งปัจจุบัน';
+        sendMessage('LOCATION', label, [], { lat, lng, is_live: isLive, live_until: liveUntil, label });
+        setShowLocationMenu(false);
+      },
+      () => alert('ไม่สามารถดึงพิกัดได้ กรุณาเปิด GPS')
+    );
+  };
+
+  // 6. รับคำสั่งเสียงจากไซรัส (QR, โทรเสียง, Video Call, แชร์พิกัด, กดส่งรูปที่ Preview, สแกนจ่าย)
+  useEffect(() => {
+    const onCyrusChatQr = (e) => {
+      const { amount, note } = e.detail || {};
+      sendQrRequestToChat(amount, note);
+    };
+    const onCyrusChatAction = (e) => {
+      const { action, liveMinutes } = e.detail || {};
+      if (action === 'VOICE_CALL' && room?.peer_account_id) {
+        setActiveCall({ callType: 'VOICE', peerId: room.peer_account_id, peerName: title });
+      } else if (action === 'VIDEO_CALL' && room?.peer_account_id) {
+        setActiveCall({ callType: 'VIDEO', peerId: room.peer_account_id, peerName: title });
+      } else if (action === 'SHARE_LOCATION') {
+        handleSendLocation(Number(liveMinutes || 0));
+      } else if (action === 'SEND_PENDING_MEDIA') {
+        handleConfirmSendMedia();
+      } else if (action === 'OPEN_SCAN_QR') {
+        setShowScanQrModal(true);
+      } else if (action === 'OPEN_GALLERY') {
+        imgInputRef.current?.click();
+      } else if (action === 'OPEN_VIDEO') {
+        vidInputRef.current?.click();
+      }
+    };
+    window.addEventListener('cyrusChatQrRequest', onCyrusChatQr);
+    window.addEventListener('cyrusChatAction', onCyrusChatAction);
+    return () => {
+      window.removeEventListener('cyrusChatQrRequest', onCyrusChatQr);
+      window.removeEventListener('cyrusChatAction', onCyrusChatAction);
+    };
+  }, [room?.room_id, room?.peer_account_id, title, myId, pendingMedia, isUploading]);
+
+  // 7. ป้องกันการแคปหน้าจอสำหรับข้อความลับ
+  useEffect(() => {
+    const hideSecret = () => setRevealedMsgId(null);
+    const onKeyUp = (e) => { if (e.key === 'PrintScreen') hideSecret(); };
+    window.addEventListener('blur', hideSecret);
+    document.addEventListener('visibilitychange', hideSecret);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('blur', hideSecret);
+      document.removeEventListener('visibilitychange', hideSecret);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, []);
+
+  // 8. โหลดสติกเกอร์
+  useEffect(() => {
+    fetch(`${API_URL}/api/chat/stickers`)
+      .then((r) => r.json())
+      .then((d) => { if (d.success) setStickers(d.data || []); })
+      .catch(() => {});
+  }, []);
+
+  // 9. โหลดข้อความและสถานะเพื่อนในห้อง
+  useEffect(() => {
+    if (!room?.room_id) return;
+    setMessages([]);
+    setNeedFriendMsg('');
+    setFriendStatus('ACCEPTED');
+    setFriendRequesterId(null);
+    lastIdRef.current = 0;
+
+    const fetchMessages = async (isFirst = false) => {
+      try {
+        const res = await fetch(
+          `${API_URL}/api/chat/rooms/${room.room_id}/messages?account_id=${myId}&after_id=${isFirst ? 0 : lastIdRef.current}`
+        );
+        const data = await res.json();
+        if (data.success) {
+          if (data.max_other_read_at) setMaxOtherReadAt(data.max_other_read_at);
+          if (data.friend_status) setFriendStatus(data.friend_status);
+          setFriendRequesterId(data.friend_requester_id || null);
+
+          if (Array.isArray(data.data) && data.data.length > 0) {
+            setMessages((prev) => {
+              const existingIds = new Set(prev.map((m) => m.message_id));
+              const fresh = data.data.filter((m) => !existingIds.has(m.message_id));
+              return [...prev.filter((m) => !String(m.message_id).startsWith('tmp-')), ...fresh];
+            });
+            lastIdRef.current = data.data[data.data.length - 1].message_id;
+            setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: isFirst ? 'auto' : 'smooth' }), 50);
+          }
+        }
+      } catch {}
+    };
+
+    fetchMessages(true);
+    const timer = setInterval(() => fetchMessages(false), 2500);
+    return () => clearInterval(timer);
+  }, [room?.room_id, myId]);
+
+  // 10. ดักรับสายโทรเข้า (WebRTC Signaling Polling)
+  useEffect(() => {
+    if (!myId) return;
+    const pollCall = async () => {
+      try {
+        const res = await fetch(`${API_URL}/api/chat/call/signal?account_id=${myId}`);
+        const d = await res.json();
+        if (!d.success || !Array.isArray(d.signals)) return;
+        for (const sig of d.signals) {
+          if (sig.type === 'OFFER') {
+            setActiveCall({
+              callType: sig.call_type || 'VOICE',
+              incomingOffer: sig.payload,
+              peerId: sig.from_account_id,
+              peerName: sig.from_name || 'สายเรียกเข้า'
+            });
+          } else {
+            window.dispatchEvent(new CustomEvent('banraoCallSignal', { detail: sig }));
+          }
+        }
+      } catch {}
+    };
+    const t = setInterval(pollCall, 2000);
+    return () => clearInterval(t);
+  }, [myId]);
+
+  // 11. ส่งคำขอเป็นเพื่อน & ตอบรับ / ไม่รับ / บล็อก
   const handleSendFriendRequest = async () => {
     if (!room?.peer_account_id) return;
     try {
@@ -209,7 +338,6 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
     } catch {}
   };
 
-  // ตอบรับ / ไม่รับ / บล็อก คำขอเป็นเพื่อนจากในห้องแชท
   const handleRespondFriendInChat = async (action) => {
     if (!friendRequesterId) return;
     try {
@@ -227,7 +355,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
     } catch {}
   };
 
-  // ลบข้อความ
+  // 12. ลบข้อความ, ฟังเสียงอ่าน, พูดเป็นข้อความ
   const handleDeleteMessage = async (messageId, isMe) => {
     const mode = isMe && window.confirm('ต้องการยกเลิกข้อความสำหรับทุกคนหรือไม่? (กด Cancel เพื่อลบเฉพาะฝั่งเรา)') ? 'EVERYONE' : 'ME';
     try {
@@ -238,49 +366,6 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
     } catch {}
   };
 
-  // อัปโหลดรูป (สูงสุด 20 รูป), วิดีโอ (จำกัดขนาด), หรือไฟล์ทั่วไป
-  const handleFilesUpload = async (files, type) => {
-    const list = Array.from(files || []).slice(0, type === 'IMAGE_GROUP' ? 20 : 1);
-    if (list.length === 0) return;
-
-    if (type === 'VIDEO' && list[0].size > MAX_VIDEO_MB * 1024 * 1024) {
-      return alert(`วิดีโอต้องมีขนาดไม่เกิน ${MAX_VIDEO_MB} MB`);
-    }
-
-    setIsUploading(true);
-    try {
-      const uploadedUrls = [];
-      for (const file of list) {
-        const fd = new FormData();
-        fd.append('file', file);
-        fd.append('image', file);
-        const res = await fetch(R2_UPLOAD_URL, { method: 'POST', body: fd });
-        const data = await res.json();
-        const url = data.url || data.imageUrl || data.data?.url;
-        if (url) uploadedUrls.push(url);
-      }
-      if (uploadedUrls.length > 0) {
-        const meta = type === 'FILE' ? { file_name: list[0].name, file_size: list[0].size } : {};
-        await sendMessage(type, '', uploadedUrls, meta);
-      }
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
-  // ส่งพิกัดตำแหน่งปัจจุบัน
-  const handleSendLocation = () => {
-    if (!navigator.geolocation) return alert('อุปกรณ์ไม่รองรับ GPS');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude: lat, longitude: lng } = pos.coords;
-        sendMessage('LOCATION', `พิกัดตำแหน่ง (${lat.toFixed(5)}, ${lng.toFixed(5)})`, [], { lat, lng, is_live: false });
-      },
-      () => alert('ไม่สามารถดึงพิกัดได้ กรุณาเปิด GPS')
-    );
-  };
-
-  // ฟังเสียงอ่านข้อความ
   const speakText = (msgText) => {
     if (!msgText) return;
     if (audioRef.current) audioRef.current.pause();
@@ -290,7 +375,6 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
     audio.play().catch(() => {});
   };
 
-  // พูดเป็นข้อความ
   const startVoiceToText = () => {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) return alert('เบราว์เซอร์นี้ไม่รองรับการแปลงเสียงเป็นข้อความ');
@@ -304,9 +388,6 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
     };
     rec.start();
   };
-
-  const title = room.room_type === 'DIRECT' ? (room.peer_name || 'ผู้ใช้งาน') : room.room_name;
-
   return (
     <div className="bchat-main select-none" onContextMenu={(e) => e.preventDefault()}>
       {/* Header ห้องแชท */}
@@ -333,7 +414,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
-              onClick={() => alert(`กำลังเริ่มโทรเสียงหา ${title}...`)}
+              onClick={() => setActiveCall({ callType: 'VOICE', peerId: room.peer_account_id, peerName: title })}
               className="p-2 rounded-full text-emerald-700 hover:bg-emerald-50"
               title="โทรเสียง (Voice Call)"
             >
@@ -341,7 +422,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
             </button>
             <button
               type="button"
-              onClick={() => alert(`กำลังเริ่ม Video Call หา ${title}...`)}
+              onClick={() => setActiveCall({ callType: 'VIDEO', peerId: room.peer_account_id, peerName: title })}
               className="p-2 rounded-full text-sky-700 hover:bg-sky-50"
               title="วิดีโอคอล (Video Call)"
             >
@@ -358,25 +439,13 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
             <>
               <span className="font-extrabold">🔔 คำขอเป็นเพื่อนใหม่จาก {title}</span>
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleRespondFriendInChat('ACCEPT')}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold"
-                >
+                <button type="button" onClick={() => handleRespondFriendInChat('ACCEPT')} className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold">
                   รับเพื่อน
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleRespondFriendInChat('REJECT')}
-                  className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold"
-                >
+                <button type="button" onClick={() => handleRespondFriendInChat('REJECT')} className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold">
                   ไม่รับ
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleRespondFriendInChat('BLOCK')}
-                  className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold"
-                >
+                <button type="button" onClick={() => handleRespondFriendInChat('BLOCK')} className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold">
                   บล็อก
                 </button>
               </div>
@@ -388,11 +457,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
           ) : (
             <>
               <span>{needFriendMsg || 'ต้องเพิ่มเพื่อนและรออีกฝ่ายตอบรับก่อน จึงจะส่งข้อความหรือโทรหากันได้'}</span>
-              <button
-                type="button"
-                onClick={handleSendFriendRequest}
-                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold flex items-center gap-1 shrink-0"
-              >
+              <button type="button" onClick={handleSendFriendRequest} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold flex items-center gap-1 shrink-0">
                 <UserPlus size={12} /> เพิ่มเพื่อน
               </button>
             </>
@@ -440,15 +505,16 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
                   </a>
                 )}
 
+                {/* พิกัดแผนที่เปิดนำทางในแอป */}
                 {m.message_type === 'LOCATION' && m.metadata?.lat && (
-                  <a
-                    href={`https://www.google.com/maps?q=${m.metadata.lat},${m.metadata.lng}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 underline mb-1"
+                  <button
+                    type="button"
+                    onClick={() => setActiveMapLoc({ ...m.metadata, label: m.content || 'พิกัดจากแชท' })}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-extrabold text-emerald-800 hover:bg-emerald-100 mb-1"
                   >
-                    <MapPin size={14} /> เปิดดูตำแหน่งบนแผนที่
-                  </a>
+                    <MapPin size={15} className="text-rose-600" />
+                    <span>{m.metadata?.is_live ? '🔴 ดูตำแหน่งเรียลไทม์ & นำทางในแอป' : '🗺️ เปิดแผนที่นำทางในแอป'}</span>
+                  </button>
                 )}
 
                 {m.message_type === 'STICKER' && media[0] && (
@@ -511,7 +577,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
                   </div>
                 )}
 
-                {/* เนื้อหาข้อความ: โหมดปกติ vs โหมดลับ (กดค้างดวงตาเพื่อดู ปล่อยมือปิดทันที) */}
+                {/* เนื้อหาข้อความ: ปกติ vs โหมดลับ (กดค้างดวงตาเพื่อดู) */}
                 {m.content && (
                   isSecret ? (
                     <div className="flex items-center gap-2 py-0.5">
@@ -535,7 +601,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
                   )
                 )}
 
-                {/* แถบเครื่องมือท้ายข้อความ */}
+                {/* ท้ายข้อความ: ลำโพง + ลบ + เวลา + สถานะอ่าน */}
                 <div className="bchat-meta">
                   {m.content && (
                     <button type="button" onClick={() => speakText(m.content)} title="ฟังเสียงอ่านข้อความ" className="hover:text-emerald-700">
@@ -608,38 +674,60 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
         </div>
       )}
 
-      {/* Modal จ่ายเงินจากการ์ด QR ในแชท */}
-      {chatPayData && (
-        <QrPayModal
-          currentUser={currentUser}
-          initialPayData={chatPayData}
-          onClose={() => setChatPayData(null)}
-          onTransferSuccess={(slip) => {
-            sendMessage(
-              'TRANSFER',
-              `โอนเงิน ${Number(slip.amount).toLocaleString()} บาท${slip.note ? ` (${slip.note})` : ''}`,
-              [],
-              slip
-            );
-          }}
-        />
+      {/* แถบ Preview รูปภาพ/วิดีโอก่อนส่ง */}
+      {pendingMedia.length > 0 && (
+        <div className="p-2.5 bg-slate-50 border-t border-slate-200 space-y-2">
+          <div className="flex items-center justify-between text-xs font-extrabold text-slate-700">
+            <span>เลือกแล้ว {pendingMedia.length} รายการ</span>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setPendingMedia([])} className="text-rose-600">ยกเลิก</button>
+              <button
+                type="button"
+                disabled={isUploading}
+                onClick={handleConfirmSendMedia}
+                className="px-3 py-1 rounded-lg bg-emerald-600 text-white"
+              >
+                {isUploading ? 'กำลังส่ง...' : `ส่งเลย (${pendingMedia.length})`}
+              </button>
+            </div>
+          </div>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {pendingMedia.map((item, idx) => (
+              <div key={idx} className="relative shrink-0">
+                {item.type === 'VIDEO' ? (
+                  <video src={item.previewUrl} className="w-16 h-16 rounded-lg object-cover border" />
+                ) : (
+                  <img src={item.previewUrl} alt="" className="w-16 h-16 rounded-lg object-cover border" />
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPendingMedia((prev) => prev.filter((_, i) => i !== idx))}
+                  className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-bold"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
-      {/* Modal สแกน QR จ่ายจากปุ่ม + */}
-      {showScanQrModal && (
-        <QrPayModal
-          currentUser={currentUser}
-          defaultTab="scan"
-          onClose={() => setShowScanQrModal(false)}
-          onTransferSuccess={(slip) => {
-            sendMessage(
-              'TRANSFER',
-              `โอนเงิน ${Number(slip.amount).toLocaleString()} บาท${slip.note ? ` (${slip.note})` : ''}`,
-              [],
-              slip
-            );
-          }}
-        />
+      {/* เมนูเลือกแชร์พิกัด นิ่ง vs เรียลไทม์ */}
+      {showLocationMenu && (
+        <div className="p-2.5 bg-emerald-50 border-t border-emerald-200 flex flex-wrap gap-1.5 text-xs font-bold">
+          <button type="button" onClick={() => handleSendLocation(0)} className="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800">
+            📍 แชร์พิกัดปัจจุบัน
+          </button>
+          <button type="button" onClick={() => handleSendLocation(15)} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white">
+            🔴 เรียลไทม์ 15 นาที
+          </button>
+          <button type="button" onClick={() => handleSendLocation(60)} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white">
+            🔴 เรียลไทม์ 1 ชม.
+          </button>
+          <button type="button" onClick={() => handleSendLocation(480)} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white">
+            🔴 เรียลไทม์ 8 ชม.
+          </button>
+        </div>
       )}
 
       {/* ถาดเครื่องมือขยายออกเมื่อกดปุ่ม + */}
@@ -658,7 +746,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
           <button type="button" onClick={() => { fileInputRef.current?.click(); setShowAttachMenu(false); }} className="p-2 rounded-xl bg-indigo-50 text-indigo-700 flex flex-col items-center gap-1">
             <Paperclip size={18} /><span>ส่งไฟล์</span>
           </button>
-          <button type="button" onClick={() => { handleSendLocation(); setShowAttachMenu(false); }} className="p-2 rounded-xl bg-rose-50 text-rose-700 flex flex-col items-center gap-1">
+          <button type="button" onClick={() => { setShowLocationMenu((v) => !v); setShowAttachMenu(false); }} className="p-2 rounded-xl bg-rose-50 text-rose-700 flex flex-col items-center gap-1">
             <MapPin size={18} /><span>พิกัด</span>
           </button>
           <button type="button" onClick={() => { setShowStickers((s) => !s); setShowAttachMenu(false); }} className="p-2 rounded-xl bg-amber-50 text-amber-700 flex flex-col items-center gap-1">
@@ -678,9 +766,9 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
         className="bchat-input-bar flex items-center gap-1.5 px-2 py-2"
         onSubmit={(e) => { e.preventDefault(); sendMessage('TEXT', text); }}
       >
-        <input ref={imgInputRef} type="file" accept="image/*" multiple hidden onChange={(e) => handleFilesUpload(e.target.files, 'IMAGE_GROUP')} />
-        <input ref={vidInputRef} type="file" accept="video/*" hidden onChange={(e) => handleFilesUpload(e.target.files, 'VIDEO')} />
-        <input ref={fileInputRef} type="file" hidden onChange={(e) => handleFilesUpload(e.target.files, 'FILE')} />
+        <input ref={imgInputRef} type="file" accept="image/*" multiple hidden onChange={(e) => handleSelectMedia(e.target.files, 'IMAGE_GROUP')} />
+        <input ref={vidInputRef} type="file" accept="video/*" hidden onChange={(e) => handleSelectMedia(e.target.files, 'VIDEO')} />
+        <input ref={fileInputRef} type="file" hidden onChange={(e) => handleSelectMedia(e.target.files, 'FILE')} />
 
         <button
           type="button"
@@ -712,6 +800,46 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
           {isUploading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
         </button>
       </form>
+
+      {/* Modals: จ่ายจากการ์ด QR, สแกนจ่าย, แผนที่นำทางในแอป, โทรเสียง/Video Call */}
+      {chatPayData && (
+        <QrPayModal
+          currentUser={currentUser}
+          initialPayData={chatPayData}
+          onClose={() => setChatPayData(null)}
+          onTransferSuccess={(slip) => {
+            sendMessage('TRANSFER', `โอนเงิน ${Number(slip.amount).toLocaleString()} บาท${slip.note ? ` (${slip.note})` : ''}`, [], slip);
+          }}
+        />
+      )}
+
+      {showScanQrModal && (
+        <QrPayModal
+          currentUser={currentUser}
+          defaultTab="scan"
+          onClose={() => setShowScanQrModal(false)}
+          onTransferSuccess={(slip) => {
+            sendMessage('TRANSFER', `โอนเงิน ${Number(slip.amount).toLocaleString()} บาท${slip.note ? ` (${slip.note})` : ''}`, [], slip);
+          }}
+        />
+      )}
+
+      {activeMapLoc && (
+        <ChatLocationModal locationData={activeMapLoc} onClose={() => setActiveMapLoc(null)} />
+      )}
+
+      {activeCall && (
+        <ChatCallModal
+          myId={myId}
+          myName={currentUser?.first_name || 'ผู้ใช้งาน'}
+          peerId={activeCall.peerId}
+          peerName={activeCall.peerName}
+          roomId={room.room_id}
+          callType={activeCall.callType}
+          incomingOffer={activeCall.incomingOffer}
+          onClose={() => setActiveCall(null)}
+        />
+      )}
     </div>
   );
 }
