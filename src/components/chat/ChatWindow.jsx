@@ -1,29 +1,63 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Send, Image, Video, Mic, Volume2, ChevronLeft, Check, CheckCheck, Loader2 } from 'lucide-react';
+import {
+  Send, Image, Video, Mic, Volume2, ChevronLeft, Check, CheckCheck,
+  Loader2, Lock, Unlock, Eye, Trash2, Paperclip, MapPin, Smile, UserPlus
+} from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
-// ✏️ ปรับ Endpoint อัปโหลด R2 ให้ตรงกับของ server.js (เช่น /api/upload-image)
 const R2_UPLOAD_URL = `${API_URL}/api/upload-image`;
+const MAX_VIDEO_MB = 30;
 
 export default function ChatWindow({ room, currentUser, onBack, onMessageSent }) {
   const [messages, setMessages] = useState([]);
   const [maxOtherReadAt, setMaxOtherReadAt] = useState(null);
   const [text, setText] = useState('');
+  const [displayMode, setDisplayMode] = useState('NORMAL'); // NORMAL | SECRET
+  const [revealedMsgId, setRevealedMsgId] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [needFriendMsg, setNeedFriendMsg] = useState('');
+  const [stickers, setStickers] = useState([]);
+  const [showStickers, setShowStickers] = useState(false);
 
   const lastIdRef = useRef(0);
   const bottomRef = useRef(null);
   const audioRef = useRef(null);
   const imgInputRef = useRef(null);
   const vidInputRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   const myId = String(currentUser?.account_id || '');
 
-  // โหลดครั้งแรกเมื่อเปลี่ยนห้อง + รีเฟรชเร็วเฉพาะข้อความใหม่ทุก 2.5 วิ
+  // ป้องกันการแคปหน้าจอ: ปิดข้อความลับทันทีเมื่อสลับหน้าต่างหรือกด PrintScreen
+  useEffect(() => {
+    const hideSecret = () => setRevealedMsgId(null);
+    const onKeyUp = (e) => {
+      if (e.key === 'PrintScreen') hideSecret();
+    };
+    window.addEventListener('blur', hideSecret);
+    document.addEventListener('visibilitychange', hideSecret);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('blur', hideSecret);
+      document.removeEventListener('visibilitychange', hideSecret);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, []);
+
+  // โหลดสติกเกอร์จากฐานข้อมูล
+  useEffect(() => {
+    fetch(`${API_URL}/api/chat/stickers`)
+      .then((r) => r.json())
+      .then((d) => { if (d.success) setStickers(d.data || []); })
+      .catch(() => {});
+  }, []);
+
+  // โหลดข้อความในห้อง
   useEffect(() => {
     if (!room?.room_id) return;
     setMessages([]);
+    setNeedFriendMsg('');
     lastIdRef.current = 0;
 
     const fetchMessages = async (isFirst = false) => {
@@ -52,8 +86,8 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
     return () => clearInterval(timer);
   }, [room?.room_id, myId]);
 
-  // ส่งข้อความแบบ Optimistic (ขึ้นหน้าจอทันทีไม่ต้องรอ)
-  const sendMessage = async (type = 'TEXT', content = '', mediaUrls = []) => {
+  // ส่งข้อความ
+  const sendMessage = async (type = 'TEXT', content = '', mediaUrls = [], metadata = {}) => {
     if (type === 'TEXT' && !content.trim()) return;
     const tempId = `tmp-${Date.now()}`;
     const optimistic = {
@@ -62,6 +96,8 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
       message_type: type,
       content,
       media_urls: mediaUrls,
+      display_mode: displayMode,
+      metadata,
       created_at: new Date().toISOString()
     };
     setMessages((prev) => [...prev, optimistic]);
@@ -72,9 +108,21 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
       const res = await fetch(`${API_URL}/api/chat/rooms/${room.room_id}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sender_account_id: myId, message_type: type, content, media_urls: mediaUrls })
+        body: JSON.stringify({
+          sender_account_id: myId,
+          message_type: type,
+          content,
+          media_urls: mediaUrls,
+          display_mode: displayMode,
+          metadata
+        })
       });
       const data = await res.json();
+      if (data.require_friend) {
+        setMessages((prev) => prev.filter((m) => m.message_id !== tempId));
+        setNeedFriendMsg(data.message || 'ต้องเป็นเพื่อนกันก่อนถึงจะส่งข้อความได้');
+        return;
+      }
       if (data.success && data.data) {
         lastIdRef.current = Math.max(lastIdRef.current, data.data.message_id);
         setMessages((prev) => prev.map((m) => (m.message_id === tempId ? data.data : m)));
@@ -83,10 +131,40 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
     } catch {}
   };
 
-  // อัปโหลดรูป (สูงสุด 20 รูป) หรือวิดีโอขึ้น R2
+  // ส่งคำขอเป็นเพื่อน
+  const handleSendFriendRequest = async () => {
+    if (!room?.peer_account_id) return;
+    try {
+      const res = await fetch(`${API_URL}/api/chat/friends/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ my_account_id: myId, target_account_id: room.peer_account_id })
+      });
+      const data = await res.json();
+      setNeedFriendMsg(data.message || 'ส่งคำขอเป็นเพื่อนแล้ว');
+    } catch {}
+  };
+
+  // ลบข้อความ (เฉพาะฝั่งเรา)
+  const handleDeleteMessage = async (messageId, isMe) => {
+    const mode = isMe && window.confirm('ต้องการยกเลิกข้อความสำหรับทุกคนหรือไม่? (กด Cancel เพื่อลบเฉพาะฝั่งเรา)') ? 'EVERYONE' : 'ME';
+    try {
+      await fetch(`${API_URL}/api/chat/rooms/${room.room_id}/messages/${messageId}?account_id=${myId}&mode=${mode}`, {
+        method: 'DELETE'
+      });
+      setMessages((prev) => prev.filter((m) => m.message_id !== messageId));
+    } catch {}
+  };
+
+  // อัปโหลดรูป (สูงสุด 20 รูป), วิดีโอ (จำกัดขนาด), หรือไฟล์ทั่วไป
   const handleFilesUpload = async (files, type) => {
     const list = Array.from(files || []).slice(0, type === 'IMAGE_GROUP' ? 20 : 1);
     if (list.length === 0) return;
+
+    if (type === 'VIDEO' && list[0].size > MAX_VIDEO_MB * 1024 * 1024) {
+      return alert(`วิดีโอต้องมีขนาดไม่เกิน ${MAX_VIDEO_MB} MB`);
+    }
+
     setIsUploading(true);
     try {
       const uploadedUrls = [];
@@ -99,13 +177,28 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
         const url = data.url || data.imageUrl || data.data?.url;
         if (url) uploadedUrls.push(url);
       }
-      if (uploadedUrls.length > 0) await sendMessage(type, '', uploadedUrls);
+      if (uploadedUrls.length > 0) {
+        const meta = type === 'FILE' ? { file_name: list[0].name, file_size: list[0].size } : {};
+        await sendMessage(type, '', uploadedUrls, meta);
+      }
     } finally {
       setIsUploading(false);
     }
   };
 
-  // อ่านข้อความเป็นเสียง (TTS ภาษาไทย)
+  // ส่งพิกัดตำแหน่งปัจจุบัน
+  const handleSendLocation = () => {
+    if (!navigator.geolocation) return alert('อุปกรณ์ไม่รองรับ GPS');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+        sendMessage('LOCATION', `พิกัดตำแหน่ง (${lat.toFixed(5)}, ${lng.toFixed(5)})`, [], { lat, lng, is_live: false });
+      },
+      () => alert('ไม่สามารถดึงพิกัดได้ กรุณาเปิด GPS')
+    );
+  };
+
+  // ฟังเสียงอ่านข้อความ (ใช้ได้แม้ข้อความถูกซ่อนในโหมดลับ)
   const speakText = (msgText) => {
     if (!msgText) return;
     if (audioRef.current) audioRef.current.pause();
@@ -115,7 +208,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
     audio.play().catch(() => {});
   };
 
-  // แปลงเสียงพูดเป็นข้อความ (Speech-to-Text ภาษาไทย)
+  // พูดเป็นข้อความ
   const startVoiceToText = () => {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) return alert('เบราว์เซอร์นี้ไม่รองรับการแปลงเสียงเป็นข้อความ');
@@ -133,24 +226,42 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
   const title = room.room_type === 'DIRECT' ? (room.peer_name || 'ผู้ใช้งาน') : room.room_name;
 
   return (
-    <div className="bchat-main">
+    <div className="bchat-main select-none" onContextMenu={(e) => e.preventDefault()}>
       {/* Header ห้องแชท */}
-      <div className="flex items-center gap-2.5 px-3 py-2.5 bg-white/80 border-b border-slate-200/70">
-        <button type="button" onClick={onBack} className="md:hidden p-1.5 rounded-full hover:bg-slate-100">
-          <ChevronLeft size={18} />
-        </button>
-        <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-700 font-bold flex items-center justify-center overflow-hidden shrink-0">
-          {room.peer_avatar || room.room_avatar ? (
-            <img src={room.peer_avatar || room.room_avatar} alt="" className="w-full h-full object-cover" />
-          ) : (title || 'ช').charAt(0)}
-        </div>
-        <div className="min-w-0">
-          <div className="font-extrabold text-slate-800 truncate text-[13px]">{title}</div>
-          <div className="text-[11px] text-emerald-700">
-            {room.room_type === 'VILLAGE_OFFICIAL' ? `กลุ่มหมู่บ้าน • สมาชิก ${room.member_count || 0} คน` : 'ออนไลน์'}
+      <div className="flex items-center justify-between px-3 py-2.5 bg-white/80 border-b border-slate-200/70">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button type="button" onClick={onBack} className="md:hidden p-1.5 rounded-full hover:bg-slate-100">
+            <ChevronLeft size={18} />
+          </button>
+          <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-700 font-bold flex items-center justify-center overflow-hidden shrink-0">
+            {room.peer_avatar || room.room_avatar ? (
+              <img src={room.peer_avatar || room.room_avatar} alt="" className="w-full h-full object-cover" />
+            ) : (title || 'ช').charAt(0)}
+          </div>
+          <div className="min-w-0">
+            <div className="font-extrabold text-slate-800 truncate text-[13px]">{title}</div>
+            <div className="text-[11px] text-emerald-700 flex items-center gap-1">
+              <Lock size={10} /> เข้ารหัส AES-256
+            </div>
           </div>
         </div>
       </div>
+
+      {/* แถบแจ้งเตือนถ้ายังไม่ได้เป็นเพื่อนกัน */}
+      {needFriendMsg && (
+        <div className="px-3 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2 text-xs text-amber-900">
+          <span>{needFriendMsg}</span>
+          {room.room_type === 'DIRECT' && (
+            <button
+              type="button"
+              onClick={handleSendFriendRequest}
+              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold flex items-center gap-1 shrink-0"
+            >
+              <UserPlus size={12} /> เพิ่มเพื่อน
+            </button>
+          )}
+        </div>
+      )}
 
       {/* รายการข้อความ */}
       <div className="bchat-messages">
@@ -158,23 +269,23 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
           const isMe = String(m.sender_account_id) === myId;
           const isRead = isMe && maxOtherReadAt && new Date(maxOtherReadAt) >= new Date(m.created_at);
           const media = Array.isArray(m.media_urls) ? m.media_urls : [];
+          const isSecret = m.display_mode === 'SECRET';
+          const isRevealed = revealedMsgId === m.message_id;
 
           return (
             <div key={m.message_id} className={`bchat-row ${isMe ? 'me' : 'other'}`}>
               {!isMe && (
                 <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold flex items-center justify-center overflow-hidden shrink-0 border border-white shadow-xs">
-                  {m.sender_avatar ? (
-                    <img src={m.sender_avatar} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    (m.sender_name || 'ส').charAt(0)
-                  )}
+                  {m.sender_avatar ? <img src={m.sender_avatar} alt="" className="w-full h-full object-cover" /> : (m.sender_name || 'ส').charAt(0)}
                 </div>
               )}
-              <div className="bchat-bubble">
+
+              <div className="bchat-bubble relative group">
                 {!isMe && room.room_type !== 'DIRECT' && (
                   <div className="bchat-sender-name">{m.sender_name || 'สมาชิก'}</div>
                 )}
 
+                {/* รูปภาพ / วิดีโอ / ไฟล์ / พิกัด / สติกเกอร์ */}
                 {m.message_type === 'IMAGE_GROUP' && media.length > 0 && (
                   <div className="bchat-img-grid">
                     {media.map((url, idx) => (
@@ -187,14 +298,61 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
                   <video src={media[0]} controls className="max-w-[220px] rounded-lg mb-1" />
                 )}
 
-                {m.content && <div>{m.content}</div>}
+                {m.message_type === 'FILE' && media[0] && (
+                  <a href={media[0]} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-xs underline text-sky-700 font-bold mb-1">
+                    <Paperclip size={13} /> {m.metadata?.file_name || 'ดาวน์โหลดไฟล์แนบ'}
+                  </a>
+                )}
 
+                {m.message_type === 'LOCATION' && m.metadata?.lat && (
+                  <a
+                    href={`https://www.google.com/maps?q=${m.metadata.lat},${m.metadata.lng}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 underline mb-1"
+                  >
+                    <MapPin size={14} /> เปิดดูตำแหน่งบนแผนที่
+                  </a>
+                )}
+
+                {m.message_type === 'STICKER' && media[0] && (
+                  <img src={media[0]} alt="sticker" className="w-24 h-24 object-contain" />
+                )}
+
+                {/* เนื้อหาข้อความ: โหมดปกติ vs โหมดลับ (กดค้างดวงตาเพื่อดู ปล่อยมือปิดทันที) */}
+                {m.content && (
+                  isSecret ? (
+                    <div className="flex items-center gap-2 py-0.5">
+                      <span className={isRevealed ? 'font-medium' : 'tracking-widest text-slate-500 select-none'}>
+                        {isRevealed ? m.content : '🔒 ••••••••••••'}
+                      </span>
+                      <button
+                        type="button"
+                        onPointerDown={() => setRevealedMsgId(m.message_id)}
+                        onPointerUp={() => setRevealedMsgId(null)}
+                        onPointerLeave={() => setRevealedMsgId(null)}
+                        onPointerCancel={() => setRevealedMsgId(null)}
+                        title="กดค้างเพื่อดูข้อความ (ปล่อยมือปิดทันที)"
+                        className="p-1 rounded-full bg-slate-800/10 hover:bg-slate-800/20 text-slate-700 touch-none"
+                      >
+                        <Eye size={14} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div>{m.content}</div>
+                  )
+                )}
+
+                {/* แถบเครื่องมือท้ายข้อความ: ลำโพงฟังเสียง + ลบข้อความ + เวลา + สถานะอ่าน */}
                 <div className="bchat-meta">
                   {m.content && (
-                    <button type="button" onClick={() => speakText(m.content)} title="ฟังเสียงอ่าน" className="hover:text-emerald-700">
+                    <button type="button" onClick={() => speakText(m.content)} title="ฟังเสียงอ่านข้อความ" className="hover:text-emerald-700">
                       <Volume2 size={12} />
                     </button>
                   )}
+                  <button type="button" onClick={() => handleDeleteMessage(m.message_id, isMe)} title="ลบข้อความ" className="hover:text-rose-600">
+                    <Trash2 size={11} />
+                  </button>
                   <span>
                     {new Date(m.created_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
                   </span>
@@ -211,29 +369,69 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
         <div ref={bottomRef} />
       </div>
 
-      {/* แถบพิมพ์ข้อความ + ปุ่มแนบไฟล์ R2 + พูดเป็นข้อความ */}
+      {/* ถาดเลือกสติกเกอร์ */}
+      {showStickers && (
+        <div className="p-2 bg-white border-t border-slate-200 flex gap-2 overflow-x-auto">
+          {stickers.length === 0 ? (
+            <span className="text-xs text-slate-400 px-2 py-1">ยังไม่มีสติกเกอร์ในตาราง chat_stickers</span>
+          ) : (
+            stickers.map((st) => (
+              <button
+                key={st.sticker_id}
+                type="button"
+                onClick={() => { sendMessage('STICKER', '', [st.image_url]); setShowStickers(false); }}
+                className="p-1 hover:bg-slate-100 rounded-lg shrink-0"
+              >
+                <img src={st.image_url} alt={st.title} className="w-12 h-12 object-contain" />
+              </button>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* แถบพิมพ์ข้อความ */}
       <form
         className="bchat-input-bar"
         onSubmit={(e) => { e.preventDefault(); sendMessage('TEXT', text); }}
       >
         <input ref={imgInputRef} type="file" accept="image/*" multiple hidden onChange={(e) => handleFilesUpload(e.target.files, 'IMAGE_GROUP')} />
         <input ref={vidInputRef} type="file" accept="video/*" hidden onChange={(e) => handleFilesUpload(e.target.files, 'VIDEO')} />
+        <input ref={fileInputRef} type="file" hidden onChange={(e) => handleFilesUpload(e.target.files, 'FILE')} />
 
-        <button type="button" disabled={isUploading} onClick={() => imgInputRef.current?.click()} className="p-2 rounded-full text-emerald-700 hover:bg-emerald-50" title="ส่งรูป (สูงสุด 20 รูป)">
-          {isUploading ? <Loader2 size={17} className="animate-spin" /> : <Image size={17} />}
+        {/* สวิตช์สลับโหมดปกติ / โหมดลับ */}
+        <button
+          type="button"
+          onClick={() => setDisplayMode((prev) => (prev === 'NORMAL' ? 'SECRET' : 'NORMAL'))}
+          className={`p-2 rounded-full ${displayMode === 'SECRET' ? 'bg-amber-100 text-amber-700' : 'text-slate-500 hover:bg-slate-100'}`}
+          title={displayMode === 'SECRET' ? 'โหมดลับสูงสุด (กดค้างดวงตาเพื่อดู)' : 'โหมดข้อความปกติ'}
+        >
+          {displayMode === 'SECRET' ? <Lock size={16} /> : <Unlock size={16} />}
         </button>
-        <button type="button" disabled={isUploading} onClick={() => vidInputRef.current?.click()} className="p-2 rounded-full text-sky-700 hover:bg-sky-50" title="ส่งวิดีโอ">
-          <Video size={17} />
+
+        <button type="button" disabled={isUploading} onClick={() => imgInputRef.current?.click()} className="p-1.5 rounded-full text-emerald-700 hover:bg-emerald-50" title="ส่งรูป (สูงสุด 20 รูป)">
+          {isUploading ? <Loader2 size={16} className="animate-spin" /> : <Image size={16} />}
         </button>
-        <button type="button" onClick={startVoiceToText} className={`p-2 rounded-full ${isListening ? 'bg-red-100 text-red-600 animate-pulse' : 'text-slate-600 hover:bg-slate-100'}`} title="พูดเป็นข้อความ">
-          <Mic size={17} />
+        <button type="button" disabled={isUploading} onClick={() => vidInputRef.current?.click()} className="p-1.5 rounded-full text-sky-700 hover:bg-sky-50" title="ส่งวิดีโอ (ไม่เกิน 30MB)">
+          <Video size={16} />
+        </button>
+        <button type="button" disabled={isUploading} onClick={() => fileInputRef.current?.click()} className="p-1.5 rounded-full text-indigo-700 hover:bg-indigo-50" title="ส่งไฟล์">
+          <Paperclip size={16} />
+        </button>
+        <button type="button" onClick={handleSendLocation} className="p-1.5 rounded-full text-rose-600 hover:bg-rose-50" title="ส่งตำแหน่งที่ตั้ง">
+          <MapPin size={16} />
+        </button>
+        <button type="button" onClick={() => setShowStickers((s) => !s)} className="p-1.5 rounded-full text-amber-600 hover:bg-amber-50" title="สติกเกอร์">
+          <Smile size={16} />
+        </button>
+        <button type="button" onClick={startVoiceToText} className={`p-1.5 rounded-full ${isListening ? 'bg-red-100 text-red-600 animate-pulse' : 'text-slate-600 hover:bg-slate-100'}`} title="พูดเป็นข้อความ">
+          <Mic size={16} />
         </button>
 
         <input
           type="text"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={isListening ? 'กำลังฟังเสียงพูด...' : 'พิมพ์ข้อความ...'}
+          placeholder={displayMode === 'SECRET' ? '🔒 พิมพ์ข้อความลับ...' : (isListening ? 'กำลังฟังเสียงพูด...' : 'พิมพ์ข้อความ...')}
           className="bchat-input"
         />
 

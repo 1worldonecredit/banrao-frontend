@@ -67,6 +67,33 @@ export default function ChatPage() {
     } catch {}
   };
 
+    // รับคำสั่งจากไซรัสให้เปิดห้องแชทเดี่ยวของเป้าหมายทันที (รองรับทั้งตอนอยู่หน้าแชทแล้ว และเพิ่งย้ายมา)
+  useEffect(() => {
+    if (!myId) return;
+
+    const openTargetFromCyrus = (targetAccountId) => {
+      if (!targetAccountId) return;
+      handleStartDirectChat(targetAccountId);
+    };
+
+    // กรณีเพิ่งถูกไซรัสพามาที่หน้า /chat
+    const pendingTarget = sessionStorage.getItem('cyrus_pending_chat_target');
+    if (pendingTarget) {
+      sessionStorage.removeItem('cyrus_pending_chat_target');
+      openTargetFromCyrus(pendingTarget);
+    }
+
+    // กรณีอยู่หน้า /chat อยู่แล้ว
+    const onCyrusOpenChat = (e) => {
+      const targetId = e.detail?.target_account_id;
+      if (targetId) openTargetFromCyrus(targetId);
+    };
+
+    window.addEventListener('cyrusOpenDirectChat', onCyrusOpenChat);
+    return () => window.removeEventListener('cyrusOpenDirectChat', onCyrusOpenChat);
+  }, [myId]);
+
+
   const kw = search.toLowerCase();
 
   const filteredRooms = rooms.filter((r) => {

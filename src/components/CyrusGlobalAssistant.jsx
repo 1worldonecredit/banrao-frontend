@@ -14,6 +14,8 @@ import CyrusInfoCard from "./CyrusInfoCard";
 import CyrusHudStage from "./CyrusHudStage";
 import CyrusVoiceEnrollModal from "./CyrusVoiceEnrollModal";
 import { loadVoicePrint } from "../utils/cyrusVoicePrint";
+import { announceMoneyIn } from '../utils/banraoVoice';
+
 import {
   extractChildInfoFromSpeech,
   rememberChildProfile,
@@ -596,6 +598,36 @@ export default function CyrusGlobalAssistant() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, isZeroUiMode, isLoggedIn]);
+
+      // ตรวจจับยอดเงินเข้าแบบเรียลไทม์ -> ประกาศเสียง "คุณ... มียอดเงินเข้า ... บาท"
+  const lastBalanceRef = useRef(null);
+  useEffect(() => {
+    if (!isLoggedIn || !accountId) return;
+    const checkIncomingMoney = async () => {
+      try {
+        const res = await fetch(`${API_URL}/api/wallets/my-all?account_id=${accountId}`);
+        const data = await res.json();
+        if (!data?.success || !Array.isArray(data.wallets) || data.wallets.length === 0) return;
+
+        // เลือกกระเป๋าส่วนตัว (PERSONAL) หรือกระเป๋าใบแรก
+        const personalWallet =
+          data.wallets.find((w) => w.owner_type === 'PERSONAL') || data.wallets[0];
+        const currentBal = Number(personalWallet?.balance ?? NaN);
+        if (!Number.isFinite(currentBal)) return;
+
+        if (lastBalanceRef.current !== null && currentBal > lastBalanceRef.current) {
+          const diff = Number((currentBal - lastBalanceRef.current).toFixed(2));
+          announceMoneyIn({ myName: cleanName, amount: diff });
+        }
+        lastBalanceRef.current = currentBal;
+      } catch {}
+    };
+    checkIncomingMoney();
+    const timer = setInterval(checkIncomingMoney, 8000);
+    return () => clearInterval(timer);
+  }, [isLoggedIn, accountId, cleanName]);
+
+
 
   const requestDynamicChallenge = useCallback(async () => {
     if (!accountId) return;
