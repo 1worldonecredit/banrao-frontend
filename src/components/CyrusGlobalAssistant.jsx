@@ -803,6 +803,33 @@ export default function CyrusGlobalAssistant() {
         speakText(reply, true);
         return;
       }
+            // 1.2) คำสั่งเสียง "โอนเงิน" -> พาไปหน้าโอนเงินทันที (ไม่ต้องถาม PIN ซ้ำในไซรัส เพราะมี PIN ตอนกดยืนยันโอนจริงอยู่แล้ว)
+      if (/(ต้องการโอนเงิน|โอนเงินให้|โอนเงินไปหา|โอนเงินไป|อยากโอนเงิน)/i.test(cleanText)) {
+        const amtMatch = cleanText.replace(/,/g, '').match(/(\d+(?:\.\d+)?)/);
+        const amount = amtMatch ? Number(amtMatch[1]) : 0;
+        const noteMatch = cleanText.match(/(?:ค่า|หมายเหตุ)\s*(.+)/i);
+        const note = noteMatch ? noteMatch[1].trim() : '';
+
+        setShowPinPad(false);
+        setShowVerifyChoice(false);
+        navigate('/wallet');
+        setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent('cyrusWalletAction', {
+              detail: { action: 'PREPARE_TRANSFER', amount, note }
+            })
+          );
+        }, 300);
+
+        const reply =
+          amount > 0
+            ? `เปิดหน้าโอนเงินยอด ${amount.toLocaleString()} บาทให้เรียบร้อยแล้วค่ะ ตรวจสอบบัญชีปลายทางแล้วกดยืนยันใส่ PIN ได้เลยนะคะ`
+            : 'เปิดหน้าโอนเงินให้เรียบร้อยแล้วค่ะ เลือกบัญชีปลายทางและยอดเงินได้เลยนะคะ';
+        setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+        speakText(reply, true);
+        return;
+      }
+
 
               // 1.3) คำสั่งเสียง สร้าง QR รับเงิน (ระบุยอด + ค่าอะไร) และ สแกน QR จ่าย
       if (/(สร้าง\s*qr|สร้างคิวอาร์|ขอ\s*qr|รับเงินด้วย\s*qr)/i.test(cleanText)) {
