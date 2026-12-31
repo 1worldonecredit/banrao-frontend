@@ -12,6 +12,7 @@ const R2_UPLOAD_URL = `${API_URL}/api/upload-image`;
 const MAX_VIDEO_MB = 30;
 
 export default function ChatWindow({ room, currentUser, onBack, onMessageSent }) {
+    const myId = String(currentUser?.account_id || '');
   const [messages, setMessages] = useState([]);
   const [maxOtherReadAt, setMaxOtherReadAt] = useState(null);
   const [text, setText] = useState('');
@@ -80,7 +81,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
   const vidInputRef = useRef(null);
   const fileInputRef = useRef(null);
 
-  const myId = String(currentUser?.account_id || '');
+
 
   // ป้องกันการแคปหน้าจอ: ปิดข้อความลับทันทีเมื่อสลับหน้าต่างหรือกด PrintScreen
   useEffect(() => {
