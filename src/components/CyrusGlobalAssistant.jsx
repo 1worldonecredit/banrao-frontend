@@ -803,32 +803,101 @@ export default function CyrusGlobalAssistant() {
         speakText(reply, true);
         return;
       }
-            // 1.2) คำสั่งเสียง "โอนเงิน" -> พาไปหน้าโอนเงินทันที (ไม่ต้องถาม PIN ซ้ำในไซรัส เพราะมี PIN ตอนกดยืนยันโอนจริงอยู่แล้ว)
-      if (/(ต้องการโอนเงิน|โอนเงินให้|โอนเงินไปหา|โอนเงินไป|อยากโอนเงิน)/i.test(cleanText)) {
-        const amtMatch = cleanText.replace(/,/g, '').match(/(\d+(?:\.\d+)?)/);
-        const amount = amtMatch ? Number(amtMatch[1]) : 0;
-        const noteMatch = cleanText.match(/(?:ค่า|หมายเหตุ)\s*(.+)/i);
-        const note = noteMatch ? noteMatch[1].trim() : '';
+           
+            // 1.2) โฟลว์โอนเงินด้วยเสียงแบบครบขั้นตอน (หาเลขบัญชี -> ตรวจสอบ -> ถามโน๊ตถ้ายังไม่มี -> Preview สลิป -> ยืนยัน)
+      if (pendingVoiceTransferRef.current?.step === 'AWAIT_NOTE') {
+        const draft = pendingVoiceTransferRef.current;
+        const noteText = cleanText
+          .replace(/^(เพิ่มโน๊ต|เพิ่มโน้ต|โน๊ตว่า|โน้ตว่า|บันทึกว่า|เพื่อ|ค่า|เข้าไปว่า|เข้าไป)\s*/i, '')
+          .trim();
+        const finalNote = /^(ไม่ใส่|ไม่มี|ข้าม)$/i.test(noteText) ? '' : noteText;
 
-        setShowPinPad(false);
-        setShowVerifyChoice(false);
-        navigate('/wallet');
-        setTimeout(() => {
-          window.dispatchEvent(
-            new CustomEvent('cyrusWalletAction', {
-              detail: { action: 'PREPARE_TRANSFER', amount, note }
-            })
-          );
-        }, 300);
-
-        const reply =
-          amount > 0
-            ? `เปิดหน้าโอนเงินยอด ${amount.toLocaleString()} บาทให้เรียบร้อยแล้วค่ะ ตรวจสอบบัญชีปลายทางแล้วกดยืนยันใส่ PIN ได้เลยนะคะ`
-            : 'เปิดหน้าโอนเงินให้เรียบร้อยแล้วค่ะ เลือกบัญชีปลายทางและยอดเงินได้เลยนะคะ';
+        pendingVoiceTransferRef.current = { ...draft, note: finalNote, step: 'AWAIT_CONFIRM' };
+        window.dispatchEvent(
+          new CustomEvent('cyrusWalletAction', {
+            detail: { action: 'PREVIEW_SLIP', code: draft.code, amount: draft.amount, note: finalNote }
+          })
+        );
+        const reply = `เปิดหน้าตรวจสอบสลิปแล้วค่ะ กำลังจะโอนเงินให้ ${draft.name} จำนวน ${draft.amount.toLocaleString()} บาท${finalNote ? ` เพื่อ${finalNote}` : ''} ยืนยันการโอนโดยกดใส่รหัส PIN 6 หลักบนหน้าจอได้เลยนะคะ`;
         setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
         speakText(reply, true);
         return;
       }
+
+      if (/(ทำรายการโอน|ต้องการโอนเงิน|โอนเงินให้|โอนเงินไปหา|โอนเงินไป|อยากโอนเงิน)/i.test(cleanText)) {
+        const amtMatch = cleanText.replace(/,/g, '').match(/(\d+(?:\.\d+)?)/);
+        const amount = amtMatch ? Number(amtMatch[1]) : 0;
+        const noteMatch = cleanText.match(/(?:ค่า|เพื่อ|โน๊ตว่า|โน้ตว่า|หมายเหตุ)\s*(.+)/i);
+        const note = noteMatch ? noteMatch[1].replace(/\d+(?:,\d+)*(?:\.\d+)?\s*บาท?/g, '').trim() : '';
+
+        // แกะชื่อผู้รับจากประโยค เช่น "โอนเงินให้ไอริน 2,000"
+        const nameMatch = cleanText.match(/(?:ให้|ไปหา|ไปที่)\s*([^\d\s]+(?:\s+[^\d\s]+)?)/i);
+        const rawTargetName = nameMatch
+          ? nameMatch[1].replace(/(บาท|ค่า|เพื่อ|โน๊ต|โน้ต).*$/i, '').trim()
+          : '';
+
+        setShowPinPad(false);
+        setShowVerifyChoice(false);
+        navigate('/wallet');
+
+        // ค้นหาเลขบัญชี BR-XXXXXXXXXX ของผู้รับจากสมาชิกในหมู่บ้านอัตโนมัติ
+        let foundCode = '';
+        let foundName = rawTargetName;
+        if (rawTargetName && accountId) {
+          try {
+            const memRes = await fetch(`${API_URL}/api/chat/village-members?account_id=${accountId}`).then((r) => r.json());
+            const list = memRes.data || [];
+            const person = list.find((m) => String(m.full_name || '').includes(rawTargetName));
+            if (person?.account_id) {
+              foundName = person.full_name;
+              const wRes = await fetch(`${API_URL}/api/wallets/my-all?account_id=${person.account_id}`).then((r) => r.json());
+              const targetW = wRes?.wallets?.find((w) => w.owner_type === 'PERSONAL') || wRes?.wallets?.[0];
+              if (targetW?.public_code) foundCode = targetW.public_code;
+            }
+          } catch {}
+        }
+
+        // กรณีบอกโน๊ตมาตั้งแต่แรก -> กรอกครบและเปิด Preview สลิปทันที
+        if (foundCode && amount > 0 && note) {
+          pendingVoiceTransferRef.current = { code: foundCode, name: foundName, amount, note, step: 'AWAIT_CONFIRM' };
+          setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent('cyrusWalletAction', {
+                detail: { action: 'PREVIEW_SLIP', code: foundCode, amount, note }
+              })
+            );
+          }, 350);
+          const reply = `พบบัญชีคุณ${foundName} แล้วค่ะ เปิดสลิปโอนเงิน ${amount.toLocaleString()} บาท เพื่อ${note} ให้เรียบร้อยแล้ว ยืนยันใส่ PIN 6 หลักบนหน้าจอได้เลยนะคะ`;
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          speakText(reply, true);
+          return;
+        }
+
+        // กรณีเจอบัญชีและยอดเงิน แต่ยังไม่ได้บอกโน๊ต -> กรอกเลขบัญชี+ตรวจสอบ แล้วถามโน๊ต
+        setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent('cyrusWalletAction', {
+              detail: { action: 'PREPARE_TRANSFER', code: foundCode, amount, note }
+            })
+          );
+        }, 350);
+
+        if (foundCode && amount > 0) {
+          pendingVoiceTransferRef.current = { code: foundCode, name: foundName, amount, note: '', step: 'AWAIT_NOTE' };
+          const reply = `พบบัญชีคุณ${foundName} ยอดโอน ${amount.toLocaleString()} บาทค่ะ จะให้โน๊ตว่าโอนเพื่ออะไรคะ?`;
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          speakText(reply, true);
+          return;
+        }
+
+        const reply = amount > 0
+          ? `เปิดหน้าโอนเงินยอด ${amount.toLocaleString()} บาทให้แล้วค่ะ กรุณาระบุเลขบัญชีปลายทางและตรวจสอบได้เลยนะคะ`
+          : 'เปิดหน้าโอนเงินให้เรียบร้อยแล้วค่ะ';
+        setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+        speakText(reply, true);
+        return;
+      }
+
 
 
               // 1.3) คำสั่งเสียง สร้าง QR รับเงิน (ระบุยอด + ค่าอะไร) และ สแกน QR จ่าย

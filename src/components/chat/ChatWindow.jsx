@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Send, Image, Video, Mic, Volume2, ChevronLeft, Check, CheckCheck,
-  Loader2, Lock, Unlock, Eye, Trash2, Paperclip, MapPin, Smile, UserPlus
+  Loader2, Lock, Unlock, Eye, Trash2, Paperclip, MapPin, Smile, UserPlus,
+  QrCode, CheckCircle2, Plus, Phone, ScanLine
 } from 'lucide-react';
-import { QrCode, CheckCircle2 } from 'lucide-react'; // หรือเติม QrCode, CheckCircle2 เข้าไปในวงเล็บ lucide-react เดิม
 import QrPayModal from '../wallet/QrPayModal';
 
 
@@ -23,7 +23,11 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
   const [needFriendMsg, setNeedFriendMsg] = useState('');
   const [stickers, setStickers] = useState([]);
   const [showStickers, setShowStickers] = useState(false);
-    const [showQrForm, setShowQrForm] = useState(false);
+  const [showQrForm, setShowQrForm] = useState(false);
+
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [showScanQrModal, setShowScanQrModal] = useState(false);
+
   const [qrAmt, setQrAmt] = useState('');
   const [qrNote, setQrNote] = useState('');
   const [chatPayData, setChatPayData] = useState(null); // เปิด Modal ใส่ PIN จ่ายจากในแชท
@@ -282,7 +286,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
   return (
     <div className="bchat-main select-none" onContextMenu={(e) => e.preventDefault()}>
       {/* Header ห้องแชท */}
-      <div className="flex items-center justify-between px-3 py-2.5 bg-white/80 border-b border-slate-200/70">
+            <div className="flex items-center justify-between px-3 py-2.5 bg-white/80 border-b border-slate-200/70">
         <div className="flex items-center gap-2.5 min-w-0">
           <button type="button" onClick={onBack} className="md:hidden p-1.5 rounded-full hover:bg-slate-100">
             <ChevronLeft size={18} />
@@ -299,7 +303,30 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
             </div>
           </div>
         </div>
+
+        {/* ปุ่มโทรเสียง และ Video Call ด้านขวา */}
+        {room.room_type === 'DIRECT' && (
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => alert(`กำลังเริ่มโทรเสียงหา ${title}...`)}
+              className="p-2 rounded-full text-emerald-700 hover:bg-emerald-50"
+              title="โทรเสียง (Voice Call)"
+            >
+              <Phone size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => alert(`กำลังเริ่ม Video Call หา ${title}...`)}
+              className="p-2 rounded-full text-sky-700 hover:bg-sky-50"
+              title="วิดีโอคอล (Video Call)"
+            >
+              <Video size={18} />
+            </button>
+          </div>
+        )}
       </div>
+
 
       {/* แถบแจ้งเตือนถ้ายังไม่ได้เป็นเพื่อนกัน */}
       {needFriendMsg && (
