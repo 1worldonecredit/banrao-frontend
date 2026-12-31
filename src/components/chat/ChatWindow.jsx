@@ -7,6 +7,8 @@ import {
 import QrPayModal from '../wallet/QrPayModal';
 import ChatLocationModal from './ChatLocationModal';
 import ChatCallModal from './ChatCallModal';
+import ChatImageViewerModal from './ChatImageViewerModal';
+
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 const MAX_VIDEO_MB = 30;
@@ -41,6 +43,8 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
   const [showLocationMenu, setShowLocationMenu] = useState(false);
   const [activeMapLoc, setActiveMapLoc] = useState(null);
   const [activeCall, setActiveCall] = useState(null); // { callType, incomingOffer, peerId, peerName }
+  const [viewerState, setViewerState] = useState(null); // { images: [], index: 0 }
+
 
   const lastIdRef = useRef(0);
   const bottomRef = useRef(null);
@@ -185,17 +189,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
       for (const item of pendingMedia) {
         let uploadedUrl = '';
 
-        // วิธีที่ 1: ส่งแบบ FormData ไป /api/upload-image
-        try {
-          const fd = new FormData();
-          fd.append('file', item.file);
-          fd.append('image', item.file);
-          const r1 = await fetch(`${API_URL}/api/upload-image`, { method: 'POST', body: fd });
-          if (r1.ok) {
-            const d1 = await r1.json();
-            uploadedUrl = d1.url || d1.imageUrl || d1.data?.url || '';
-          }
-        } catch {}
+       
 
         // วิธีที่ 2 (สำรอง): ย่อรูปเป็น Base64 ส่งไป /api/upload-slip
         if (!uploadedUrl) {
@@ -540,13 +534,20 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
                   <div className="bchat-sender-name">{m.sender_name || 'สมาชิก'}</div>
                 )}
 
-                {m.message_type === 'IMAGE_GROUP' && media.length > 0 && (
-                  <div className="bchat-img-grid">
+                  {m.message_type === 'IMAGE_GROUP' && media.length > 0 && (
+                  <div className={`grid gap-1.5 mb-1 ${media.length === 1 ? 'grid-cols-1 max-w-[220px]' : 'grid-cols-2 w-[220px]'}`}>
                     {media.map((url, idx) => (
-                      <img key={idx} src={url} alt="" onClick={() => window.open(url, '_blank')} />
+                      <img
+                        key={idx}
+                        src={url}
+                        alt=""
+                        onClick={() => setViewerState({ images: media, index: idx })}
+                        className={`w-full rounded-lg object-cover cursor-pointer border border-white/60 ${media.length === 1 ? 'max-h-[240px]' : 'h-[105px]'}`}
+                      />
                     ))}
                   </div>
                 )}
+
 
                 {m.message_type === 'VIDEO' && media[0] && (
                   <video src={media[0]} controls className="max-w-[220px] rounded-lg mb-1" />
@@ -902,6 +903,15 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
           onClose={() => setActiveCall(null)}
         />
       )}
+            {viewerState && (
+        <ChatImageViewerModal
+          images={viewerState.images}
+          initialIndex={viewerState.index}
+          myId={myId}
+          onClose={() => setViewerState(null)}
+        />
+      )}
+
     </div>
   );
 }

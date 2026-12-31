@@ -842,6 +842,27 @@ export default function CyrusGlobalAssistant() {
           speakText(reply, true);
           return;
         }
+                if (/^(ขยายภาพ|ซูมเข้า|ซูมภาพ)$/i.test(cleanText)) {
+          window.dispatchEvent(new CustomEvent('cyrusImageAction', { detail: { action: 'ZOOM_IN' } }));
+          return;
+        }
+        if (/^(ย่อภาพ|ซูมออก)$/i.test(cleanText)) {
+          window.dispatchEvent(new CustomEvent('cyrusImageAction', { detail: { action: 'ZOOM_OUT' } }));
+          return;
+        }
+        if (/^(ต่อไป|ภาพต่อไป|รูปต่อไป|เลื่อนไป)$/i.test(cleanText)) {
+          window.dispatchEvent(new CustomEvent('cyrusImageAction', { detail: { action: 'NEXT' } }));
+          return;
+        }
+        if (/^(ก่อนหน้า|ภาพก่อนหน้า|รูปก่อนหน้า|ย้อนกลับ)$/i.test(cleanText)) {
+          window.dispatchEvent(new CustomEvent('cyrusImageAction', { detail: { action: 'PREV' } }));
+          return;
+        }
+        if (/^(ปิดภาพ|ปิดรูป|ปิดหน้าต่าง)$/i.test(cleanText)) {
+          window.dispatchEvent(new CustomEvent('cyrusImageAction', { detail: { action: 'CLOSE' } }));
+          return;
+        }
+
       }
 
 
