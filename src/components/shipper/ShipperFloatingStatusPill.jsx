@@ -175,6 +175,9 @@ export default function ShipperFloatingStatusPill({ profileState, speakCyrus }) 
       }, 60);
     }
   };
+    // ซ่อนปุ่มลอยวันใช้งานเมื่ออยู่ในหน้าแชท
+  if (window.location.pathname.startsWith('/chat')) return null;
+
 
   return (
     <div
