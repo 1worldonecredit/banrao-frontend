@@ -18,6 +18,33 @@ export default function ChatPage() {
   const [search, setSearch] = useState('');
   const [showAddFriend, setShowAddFriend] = useState(false);
 
+    const [pendingFriends, setPendingFriends] = useState([]);
+
+  const loadPendingFriends = useCallback(async () => {
+    if (!myId) return;
+    try {
+      const res = await fetch(`${API_URL}/api/chat/friends/pending?account_id=${myId}`);
+      const data = await res.json();
+      if (data.success) setPendingFriends(data.data || []);
+    } catch {}
+  }, [myId]);
+
+  const handleRespondFriend = async (requesterId, action) => {
+    try {
+      const res = await fetch(`${API_URL}/api/chat/friends/respond`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ my_account_id: myId, requester_id: requesterId, action })
+      });
+      const data = await res.json();
+      if (data.success) {
+        loadPendingFriends();
+        loadRooms();
+      }
+    } catch {}
+  };
+
+
   const loadRooms = useCallback(async () => {
     if (!myId) return;
     try {
