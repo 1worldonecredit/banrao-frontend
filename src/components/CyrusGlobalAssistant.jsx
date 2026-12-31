@@ -804,6 +804,47 @@ export default function CyrusGlobalAssistant() {
         return;
       }
 
+            // 1.0) คำสั่งเสียงควบคุมห้องแชทปัจจุบัน (โทรเลย, วิดีโอคอลเลย, แชร์พิกัด/เรียลไทม์, ส่งรูปเลย)
+      if (location.pathname.startsWith('/chat')) {
+        if (/^(โทรเลย|เริ่มโทร|โทรเสียงเลย)$/i.test(cleanText)) {
+          window.dispatchEvent(new CustomEvent('cyrusChatAction', { detail: { action: 'VOICE_CALL' } }));
+          const reply = 'กำลังเริ่มโทรเสียงให้ค่ะ';
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          speakText(reply, true);
+          return;
+        }
+        if (/^(วิดีโอคอลเลย|เปิดวิดีโอคอล|โทรวิดีโอเลย)$/i.test(cleanText)) {
+          window.dispatchEvent(new CustomEvent('cyrusChatAction', { detail: { action: 'VIDEO_CALL' } }));
+          const reply = 'กำลังเริ่ม Video Call ให้ค่ะ';
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          speakText(reply, true);
+          return;
+        }
+        if (/(แชร์พิกัด|ส่งพิกัด|แชร์ตำแหน่ง|ส่งตำแหน่ง)/i.test(cleanText)) {
+          const minMatch = cleanText.match(/(\d+)\s*(นาที|ชั่วโมง|ชม)/i);
+          let liveMinutes = 0;
+          if (/เรียลไทม์|สด/i.test(cleanText) || minMatch) {
+            const num = minMatch ? Number(minMatch[1]) : 15;
+            liveMinutes = minMatch && /ชั่วโมง|ชม/i.test(minMatch[2]) ? num * 60 : num;
+          }
+          window.dispatchEvent(new CustomEvent('cyrusChatAction', { detail: { action: 'SHARE_LOCATION', liveMinutes } }));
+          const reply = liveMinutes > 0
+            ? `แชร์ตำแหน่งเรียลไทม์ ${liveMinutes} นาที เข้าห้องแชทให้เรียบร้อยแล้วค่ะ`
+            : 'แชร์พิกัดปัจจุบันเข้าห้องแชทให้เรียบร้อยแล้วค่ะ';
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          speakText(reply, true);
+          return;
+        }
+        if (/^(ส่งรูปเลย|ส่งวิดีโอเลย|ส่งเลย)$/i.test(cleanText)) {
+          window.dispatchEvent(new CustomEvent('cyrusChatAction', { detail: { action: 'SEND_PENDING_MEDIA' } }));
+          const reply = 'กำลังส่งไฟล์ที่เลือกไว้เข้าห้องแชทให้ค่ะ';
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          speakText(reply, true);
+          return;
+        }
+      }
+
+
               // 1.1) คำสั่งเสียงแชทครบทุกคำ (โทรหา, Video หา, chat หา/ถึง, ส่งข้อความถึง/ให้, ส่งภาพ/Video ให้, ค้นหา, ตอบกลับ)
       const chatVoiceMatch = cleanText.match(
         /(โทรหา|โทรเสียงหา|วิดีโอหา|video\s*หา|วิดีโอคอลหา|ส่งภาพให้|ส่งรูปให้|ส่งวิดีโอให้|ส่ง\s*video\s*ให้|ส่งข้อความถึง|ส่งข้อความให้|ส่งข้อความหา|ตอบกลับ|chat\s*หา|chat\s*ถึง|แชทหา|แชทถึง|ทักหา|คุยกับ|ติดต่อ|เปิดแชท|ค้นหา)\s*(.+)/i
