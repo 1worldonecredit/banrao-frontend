@@ -150,3 +150,36 @@
     display: none !important;
   }
 }
+/* ฟิกห้องแชทบนมือถือให้ติด Top Navbar และ Bottom Navbar เลื่อนได้เฉพาะกล่องข้อความ */
+@media (max-width: 767px) {
+  .bchat-wrapper,
+  .bchat-shell,
+  .bchat-container {
+    position: fixed !important;
+    top: 64px !important;
+    bottom: 72px !important;
+    left: 0 !important;
+    right: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    overflow: hidden !important;
+    z-index: 20 !important;
+  }
+
+  .bchat-main {
+    height: 100% !important;
+    max-height: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+  }
+
+  .bchat-messages {
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+}

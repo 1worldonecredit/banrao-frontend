@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { PhoneOff, Mic, MicOff, Video, VideoOff, PhoneIncoming } from 'lucide-react';
+import { PhoneOff, Mic, MicOff, Video, VideoOff, PhoneIncoming, RefreshCw } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 const ICE_SERVERS = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
@@ -10,13 +10,14 @@ export default function ChatCallModal({
   peerId,
   peerName,
   roomId,
-  callType = 'VOICE', // 'VOICE' | 'VIDEO'
-  incomingOffer = null, // ถ้าเป็นสายเข้าจะมี object offer
+  callType = 'VOICE',
+  incomingOffer = null,
   onClose
 }) {
-  const [status, setStatus] = useState(incomingOffer ? 'RINGING' : 'CALLING'); // RINGING | CALLING | CONNECTED
+  const [status, setStatus] = useState(incomingOffer ? 'RINGING' : 'CALLING');
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(callType === 'VIDEO');
+  const [errMsg, setErrMsg] = useState('');
 
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
@@ -53,10 +54,17 @@ export default function ChatCallModal({
   };
 
   const initPeer = async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: callType === 'VIDEO'
-    });
+    setErrMsg('');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('เบราว์เซอร์นี้ไม่รองรับการโทร (ต้องเปิดผ่าน HTTPS เช่น Safari/Chrome)');
+    }
+
+    const constraints =
+      callType === 'VIDEO'
+        ? { audio: true, video: { facingMode: 'user' } }
+        : { audio: true, video: false };
+
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
     localStreamRef.current = stream;
     if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
@@ -68,6 +76,7 @@ export default function ChatCallModal({
     pc.ontrack = (e) => {
       if (remoteVideoRef.current && e.streams[0]) {
         remoteVideoRef.current.srcObject = e.streams[0];
+        remoteVideoRef.current.play?.().catch(() => {});
       }
     };
 
@@ -78,24 +87,29 @@ export default function ChatCallModal({
     return pc;
   };
 
-  // กรณีเป็นฝ่ายโทรออก -> สร้าง Offer ส่งทันที
+  const startOutgoingCall = async () => {
+    try {
+      setStatus('CALLING');
+      const pc = await initPeer();
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await sendSignal('OFFER', offer);
+    } catch (err) {
+      setErrMsg(
+        err?.name === 'NotAllowedError'
+          ? 'คุณยังไม่ได้อนุญาตสิทธิ์ไมโครโฟน/กล้อง กรุณากดอนุญาตในการตั้งค่าเว็บแล้วกดลองใหม่'
+          : err?.message || 'ไม่สามารถเชื่อมต่อไมโครโฟนหรือกล้องได้'
+      );
+    }
+  };
+
   useEffect(() => {
-    if (incomingOffer) return;
-    (async () => {
-      try {
-        const pc = await initPeer();
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        await sendSignal('OFFER', offer);
-      } catch {
-        alert('ไม่สามารถเข้าถึงไมโครโฟนหรือกล้องได้ กรุณาอนุญาตสิทธิ์บนเบราว์เซอร์');
-        onClose();
-      }
-    })();
+    if (!incomingOffer) {
+      startOutgoingCall();
+    }
     return cleanup;
   }, []);
 
-  // รับสายเข้า
   const handleAcceptCall = async () => {
     try {
       const pc = await initPeer();
@@ -104,13 +118,15 @@ export default function ChatCallModal({
       await pc.setLocalDescription(answer);
       await sendSignal('ANSWER', answer);
       setStatus('CONNECTED');
-    } catch {
-      alert('ไม่สามารถเปิดไมโครโฟนหรือกล้องได้');
-      onClose();
+    } catch (err) {
+      setErrMsg(
+        err?.name === 'NotAllowedError'
+          ? 'กรุณาอนุญาตสิทธิ์ไมโครโฟน/กล้องบนเบราว์เซอร์ก่อนรับสาย'
+          : err?.message || 'ไม่สามารถเปิดไมโครโฟนหรือกล้องได้'
+      );
     }
   };
 
-  // รับสัญญาณ ANSWER / ICE / HANGUP ระหว่างโทร
   useEffect(() => {
     const onSignalEvent = async (e) => {
       const sig = e.detail;
@@ -163,9 +179,20 @@ export default function ChatCallModal({
         <div className="text-sm text-slate-300 mt-1">
           {status === 'RINGING' ? 'กำลังโทรเข้า...' : status === 'CALLING' ? 'กำลังเรียกสาย...' : 'กำลังสนทนา'}
         </div>
+        {errMsg && (
+          <div className="mt-3 px-4 py-2 rounded-xl bg-rose-900/80 border border-rose-500 text-xs text-rose-100 max-w-xs mx-auto space-y-2">
+            <div>{errMsg}</div>
+            <button
+              type="button"
+              onClick={incomingOffer ? handleAcceptCall : startOutgoingCall}
+              className="px-3 py-1 rounded-lg bg-white text-rose-700 font-extrabold inline-flex items-center gap-1"
+            >
+              <RefreshCw size={12} /> ลองขอสิทธิ์อีกครั้ง
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* วิดีโอคู่สนทนา + วิดีโอเรา */}
       <div className="relative w-full max-w-md flex-1 my-4 rounded-3xl overflow-hidden bg-slate-900 flex items-center justify-center">
         <video
           ref={remoteVideoRef}
@@ -189,7 +216,6 @@ export default function ChatCallModal({
         )}
       </div>
 
-      {/* ปุ่มควบคุม */}
       <div className="flex items-center gap-5 mb-4 z-10">
         {status === 'RINGING' ? (
           <>

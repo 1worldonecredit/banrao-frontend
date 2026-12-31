@@ -146,9 +146,36 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
     }));
     setPendingMedia((prev) => (type === 'IMAGE_GROUP' ? [...prev, ...items].slice(0, 20) : items));
   };
+  // ย่อรูปภาพฝั่งเครื่องก่อนอัปโหลด (แก้ปัญหาไฟล์รูปไอโฟนใหญ่เกิน)
+  const compressImageToDataUrl = (file) =>
+    new Promise((resolve, reject) => {
+      const img = new window.Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const MAX = 1280;
+        let { width, height } = img;
+        if (width > MAX || height > MAX) {
+          if (width > height) {
+            height = Math.round((height * MAX) / width);
+            width = MAX;
+          } else {
+            width = Math.round((width * MAX) / height);
+            height = MAX;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+      img.src = url;
+    });
 
-  // 4. อัปโหลดขึ้น R2 (/api/upload-slip) แล้วส่งเข้าแชทจริง
-  const handleConfirmSendMedia = async () => {
+  // อัปโหลดขึ้น R2 แล้วส่งเข้าแชทพร้อมข้อความ (caption) ในปุ่มส่งเดียว
+  const handleConfirmSendMedia = async (captionText = '') => {
     if (pendingMedia.length === 0 || isUploading) return;
     setIsUploading(true);
     try {
@@ -156,35 +183,61 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
       const uploadedUrls = [];
 
       for (const item of pendingMedia) {
-        const dataUrl = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = reject;
-          reader.readAsDataURL(item.file);
-        });
+        let uploadedUrl = '';
 
-        const res = await fetch(`${API_URL}/api/upload-slip`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ data_url: dataUrl, file_name: item.file.name })
-        });
-        const d = await res.json();
-        if (d.success && d.url) uploadedUrls.push(d.url);
+        // วิธีที่ 1: ส่งแบบ FormData ไป /api/upload-image
+        try {
+          const fd = new FormData();
+          fd.append('file', item.file);
+          fd.append('image', item.file);
+          const r1 = await fetch(`${API_URL}/api/upload-image`, { method: 'POST', body: fd });
+          if (r1.ok) {
+            const d1 = await r1.json();
+            uploadedUrl = d1.url || d1.imageUrl || d1.data?.url || '';
+          }
+        } catch {}
+
+        // วิธีที่ 2 (สำรอง): ย่อรูปเป็น Base64 ส่งไป /api/upload-slip
+        if (!uploadedUrl) {
+          const dataUrl =
+            item.type === 'IMAGE_GROUP'
+              ? await compressImageToDataUrl(item.file)
+              : await new Promise((res, rej) => {
+                  const reader = new FileReader();
+                  reader.onload = () => res(reader.result);
+                  reader.onerror = rej;
+                  reader.readAsDataURL(item.file);
+                });
+
+          const r2 = await fetch(`${API_URL}/api/upload-slip`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ data_url: dataUrl, file_name: item.file.name })
+          });
+          if (r2.ok) {
+            const d2 = await r2.json();
+            uploadedUrl = d2.url || d2.imageUrl || d2.data?.url || '';
+          }
+        }
+
+        if (uploadedUrl) uploadedUrls.push(uploadedUrl);
       }
 
       if (uploadedUrls.length > 0) {
         const meta = mediaType === 'FILE' ? { file_name: pendingMedia[0].file.name, file_size: pendingMedia[0].file.size } : {};
-        await sendMessage(mediaType, '', uploadedUrls, meta);
+        await sendMessage(mediaType, captionText.trim(), uploadedUrls, meta);
         setPendingMedia([]);
+        setText('');
       } else {
-        alert('อัปโหลดไฟล์ไม่สำเร็จ กรุณาลองใหม่');
+        alert('อัปโหลดไฟล์ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
       }
-    } catch {
-      alert('เกิดข้อผิดพลาดระหว่างอัปโหลดไฟล์');
+    } catch (err) {
+      alert(`อัปโหลดไม่สำเร็จ: ${err?.message || 'กรุณาลองใหม่'}`);
     } finally {
       setIsUploading(false);
     }
   };
+
 
   // 5. แชร์พิกัด (นิ่ง หรือ เรียลไทม์ 15 / 60 / 480 นาที)
   const handleSendLocation = (liveMinutes = 0) => {
@@ -762,9 +815,17 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
       )}
 
       {/* แถบพิมพ์ข้อความ */}
+           {/* แถบพิมพ์ข้อความ */}
       <form
         className="bchat-input-bar flex items-center gap-1.5 px-2 py-2"
-        onSubmit={(e) => { e.preventDefault(); sendMessage('TEXT', text); }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (pendingMedia.length > 0) {
+            handleConfirmSendMedia(text);
+          } else {
+            sendMessage('TEXT', text);
+          }
+        }}
       >
         <input ref={imgInputRef} type="file" accept="image/*" multiple hidden onChange={(e) => handleSelectMedia(e.target.files, 'IMAGE_GROUP')} />
         <input ref={vidInputRef} type="file" accept="video/*" hidden onChange={(e) => handleSelectMedia(e.target.files, 'VIDEO')} />
@@ -800,6 +861,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
           {isUploading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
         </button>
       </form>
+
 
       {/* Modals: จ่ายจากการ์ด QR, สแกนจ่าย, แผนที่นำทางในแอป, โทรเสียง/Video Call */}
       {chatPayData && (
