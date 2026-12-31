@@ -571,65 +571,77 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
 
 
       {/* แถบพิมพ์ข้อความ */}
+            {/* ถาดเครื่องมือขยายออกเมื่อกดปุ่ม + */}
+      {showAttachMenu && (
+        <div className="p-3 bg-white border-t border-slate-200 grid grid-cols-4 gap-2 text-[11px] font-bold text-slate-700">
+          <button type="button" onClick={() => { setDisplayMode((p) => (p === 'NORMAL' ? 'SECRET' : 'NORMAL')); setShowAttachMenu(false); }} className={`p-2 rounded-xl flex flex-col items-center gap-1 ${displayMode === 'SECRET' ? 'bg-amber-100 text-amber-800' : 'bg-slate-50'}`}>
+            {displayMode === 'SECRET' ? <Lock size={18} /> : <Unlock size={18} />}
+            <span>{displayMode === 'SECRET' ? 'โหมดลับ' : 'ปกติ'}</span>
+          </button>
+          <button type="button" onClick={() => { imgInputRef.current?.click(); setShowAttachMenu(false); }} className="p-2 rounded-xl bg-emerald-50 text-emerald-700 flex flex-col items-center gap-1">
+            <Image size={18} /><span>รูปภาพ</span>
+          </button>
+          <button type="button" onClick={() => { vidInputRef.current?.click(); setShowAttachMenu(false); }} className="p-2 rounded-xl bg-sky-50 text-sky-700 flex flex-col items-center gap-1">
+            <Video size={18} /><span>วิดีโอ</span>
+          </button>
+          <button type="button" onClick={() => { fileInputRef.current?.click(); setShowAttachMenu(false); }} className="p-2 rounded-xl bg-indigo-50 text-indigo-700 flex flex-col items-center gap-1">
+            <Paperclip size={18} /><span>ส่งไฟล์</span>
+          </button>
+          <button type="button" onClick={() => { handleSendLocation(); setShowAttachMenu(false); }} className="p-2 rounded-xl bg-rose-50 text-rose-700 flex flex-col items-center gap-1">
+            <MapPin size={18} /><span>พิกัด</span>
+          </button>
+          <button type="button" onClick={() => { setShowStickers((s) => !s); setShowAttachMenu(false); }} className="p-2 rounded-xl bg-amber-50 text-amber-700 flex flex-col items-center gap-1">
+            <Smile size={18} /><span>สติกเกอร์</span>
+          </button>
+          <button type="button" onClick={() => { setShowQrForm((v) => !v); setShowAttachMenu(false); }} className="p-2 rounded-xl bg-teal-50 text-teal-700 flex flex-col items-center gap-1">
+            <QrCode size={18} /><span>QR รับเงิน</span>
+          </button>
+          <button type="button" onClick={() => { setShowScanQrModal(true); setShowAttachMenu(false); }} className="p-2 rounded-xl bg-slate-900 text-amber-300 flex flex-col items-center gap-1">
+            <ScanLine size={18} /><span>สแกนจ่าย</span>
+          </button>
+        </div>
+      )}
+
+      {/* แถบพิมพ์ข้อความ (โหมดมือถือพิมพ์ได้กว้างเต็มที่) */}
       <form
-        className="bchat-input-bar"
+        className="bchat-input-bar flex items-center gap-1.5 px-2 py-2"
         onSubmit={(e) => { e.preventDefault(); sendMessage('TEXT', text); }}
       >
         <input ref={imgInputRef} type="file" accept="image/*" multiple hidden onChange={(e) => handleFilesUpload(e.target.files, 'IMAGE_GROUP')} />
         <input ref={vidInputRef} type="file" accept="video/*" hidden onChange={(e) => handleFilesUpload(e.target.files, 'VIDEO')} />
         <input ref={fileInputRef} type="file" hidden onChange={(e) => handleFilesUpload(e.target.files, 'FILE')} />
 
-        {/* สวิตช์สลับโหมดปกติ / โหมดลับ */}
         <button
           type="button"
-          onClick={() => setDisplayMode((prev) => (prev === 'NORMAL' ? 'SECRET' : 'NORMAL'))}
-          className={`p-2 rounded-full ${displayMode === 'SECRET' ? 'bg-amber-100 text-amber-700' : 'text-slate-500 hover:bg-slate-100'}`}
-          title={displayMode === 'SECRET' ? 'โหมดลับสูงสุด (กดค้างดวงตาเพื่อดู)' : 'โหมดข้อความปกติ'}
+          onClick={() => setShowAttachMenu((v) => !v)}
+          className={`p-2 rounded-full shrink-0 transition ${showAttachMenu ? 'bg-emerald-600 text-white rotate-45' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
+          title="เมนูเพิ่มเติม"
         >
-          {displayMode === 'SECRET' ? <Lock size={16} /> : <Unlock size={16} />}
-        </button>
-
-        <button type="button" disabled={isUploading} onClick={() => imgInputRef.current?.click()} className="p-1.5 rounded-full text-emerald-700 hover:bg-emerald-50" title="ส่งรูป (สูงสุด 20 รูป)">
-          {isUploading ? <Loader2 size={16} className="animate-spin" /> : <Image size={16} />}
-        </button>
-        <button type="button" disabled={isUploading} onClick={() => vidInputRef.current?.click()} className="p-1.5 rounded-full text-sky-700 hover:bg-sky-50" title="ส่งวิดีโอ (ไม่เกิน 30MB)">
-          <Video size={16} />
-        </button>
-        <button type="button" disabled={isUploading} onClick={() => fileInputRef.current?.click()} className="p-1.5 rounded-full text-indigo-700 hover:bg-indigo-50" title="ส่งไฟล์">
-          <Paperclip size={16} />
-        </button>
-        <button type="button" onClick={handleSendLocation} className="p-1.5 rounded-full text-rose-600 hover:bg-rose-50" title="ส่งตำแหน่งที่ตั้ง">
-          <MapPin size={16} />
-        </button>
-        <button type="button" onClick={() => setShowStickers((s) => !s)} className="p-1.5 rounded-full text-amber-600 hover:bg-amber-50" title="สติกเกอร์">
-          <Smile size={16} />
-        </button>
-                {/* ปุ่มสร้าง QR รับเงินส่งเข้าแชท */}
-        <button
-          type="button"
-          onClick={() => setShowQrForm((v) => !v)}
-          className="p-1.5 rounded-full text-emerald-700 hover:bg-emerald-50"
-          title="สร้าง QR รับเงินส่งเข้าแชท"
-        >
-          <QrCode size={16} />
-        </button>
-
-        <button type="button" onClick={startVoiceToText} className={`p-1.5 rounded-full ${isListening ? 'bg-red-100 text-red-600 animate-pulse' : 'text-slate-600 hover:bg-slate-100'}`} title="พูดเป็นข้อความ">
-          <Mic size={16} />
+          <Plus size={18} />
         </button>
 
         <input
           type="text"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={displayMode === 'SECRET' ? '🔒 พิมพ์ข้อความลับ...' : (isListening ? 'กำลังฟังเสียงพูด...' : 'พิมพ์ข้อความ...')}
-          className="bchat-input"
+          placeholder={displayMode === 'SECRET' ? '🔒 พิมพ์ข้อความลับ...' : (isListening ? 'กำลังฟัง...' : 'พิมพ์ข้อความ...')}
+          className="bchat-input flex-1 min-w-0"
         />
 
-        <button type="submit" className="p-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shrink-0">
-          <Send size={16} />
+        <button
+          type="button"
+          onClick={startVoiceToText}
+          className={`p-2 rounded-full shrink-0 ${isListening ? 'bg-red-100 text-red-600 animate-pulse' : 'text-slate-600 hover:bg-slate-100'}`}
+          title="พูดเป็นข้อความ"
+        >
+          <Mic size={17} />
+        </button>
+
+        <button type="submit" disabled={isUploading} className="p-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shrink-0">
+          {isUploading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
         </button>
       </form>
+
     </div>
   );
 }

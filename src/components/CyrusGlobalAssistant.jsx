@@ -803,6 +803,100 @@ export default function CyrusGlobalAssistant() {
         speakText(reply, true);
         return;
       }
+
+              // 1.1) คำสั่งเสียงแชทครบทุกคำ (โทรหา, Video หา, chat หา/ถึง, ส่งข้อความถึง/ให้, ส่งภาพ/Video ให้, ค้นหา, ตอบกลับ)
+      const chatVoiceMatch = cleanText.match(
+        /(โทรหา|โทรเสียงหา|วิดีโอหา|video\s*หา|วิดีโอคอลหา|ส่งภาพให้|ส่งรูปให้|ส่งวิดีโอให้|ส่ง\s*video\s*ให้|ส่งข้อความถึง|ส่งข้อความให้|ส่งข้อความหา|ตอบกลับ|chat\s*หา|chat\s*ถึง|แชทหา|แชทถึง|ทักหา|คุยกับ|ติดต่อ|เปิดแชท|ค้นหา)\s*(.+)/i
+      );
+
+      if (chatVoiceMatch && !/(ร้าน|แผนที่|แอดมิน|ระบบ|สินค้า|เมนู)/i.test(chatVoiceMatch[2])) {
+        const actionWord = chatVoiceMatch[1].toLowerCase();
+        const restText = chatVoiceMatch[2].trim();
+
+        // แยกชื่อผู้รับ กับ เนื้อหาข้อความ (กรณีมีคำว่า "ว่า ...")
+        const msgSplit = restText.split(/\s*ว่า\s*/i);
+        const rawName = (msgSplit[0] || '')
+          .replace(/^(คุณ|พี่|น้อง|ลุง|ป้า|ผู้ใหญ่|กำนัน)\s*/i, '')
+          .trim()
+          .toLowerCase();
+        const messageBody = msgSplit.length > 1 ? msgSplit.slice(1).join(' ว่า ').trim() : '';
+
+        if (rawName && accountId) {
+          try {
+            const [roomsRes, memRes] = await Promise.all([
+              fetch(`${API_URL}/api/chat/rooms?account_id=${accountId}`).then((r) => r.json()).catch(() => ({ data: [] })),
+              fetch(`${API_URL}/api/chat/village-members?account_id=${accountId}`).then((r) => r.json()).catch(() => ({ data: [] }))
+            ]);
+
+            const directRooms = (roomsRes.data || []).filter((r) => r.room_type === 'DIRECT');
+            const membersList = memRes.data || [];
+
+            const foundRoom = directRooms.find((r) => String(r.peer_name || '').toLowerCase().includes(rawName));
+            const foundMember = membersList.find((m) => String(m.full_name || '').toLowerCase().includes(rawName));
+
+            const targetId = foundRoom?.peer_account_id || foundMember?.account_id;
+            const targetName = foundRoom?.peer_name || foundMember?.full_name;
+
+            if (targetId) {
+              // เปิดห้องแชทเป้าหมาย
+              sessionStorage.setItem('cyrus_pending_chat_target', String(targetId));
+              if (!location.pathname.startsWith('/chat')) {
+                navigate('/chat');
+              } else {
+                window.dispatchEvent(
+                  new CustomEvent('cyrusOpenDirectChat', { detail: { target_account_id: String(targetId) } })
+                );
+              }
+
+              // กรณีมีข้อความ "ว่า ..." -> ยิงส่งข้อความเข้าห้องแชทจริงทันที
+              if (messageBody) {
+                const dirRes = await fetch(`${API_URL}/api/chat/direct`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ my_account_id: accountId, target_account_id: targetId })
+                }).then((r) => r.json());
+
+                if (dirRes?.success && dirRes?.room?.room_id) {
+                  const sendRes = await fetch(`${API_URL}/api/chat/rooms/${dirRes.room.room_id}/messages`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      sender_account_id: accountId,
+                      message_type: 'TEXT',
+                      content: messageBody,
+                      display_mode: 'NORMAL'
+                    })
+                  }).then((r) => r.json());
+
+                  const reply = sendRes?.require_friend
+                    ? `ยังส่งข้อความถึงคุณ${targetName} ไม่ได้ค่ะ เพราะยังไม่ได้เป็นเพื่อนกัน กดปุ่มเพิ่มเพื่อนบนหน้าจอได้เลยนะคะ`
+                    : `ส่งข้อความถึงคุณ${targetName} ว่า "${messageBody}" เรียบร้อยแล้วค่ะ`;
+                  setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+                  speakText(reply, true);
+                  return;
+                }
+              }
+
+              // ตอบกลับตามประเภทคำสั่ง
+              let reply = `เปิดห้องแชทคุณ${targetName} ให้เรียบร้อยแล้วค่ะ จะให้โทรผ่านแชท หรือส่งข้อความคะ?`;
+              if (/โทร/.test(actionWord)) {
+                reply = `เปิดห้องแชทคุณ${targetName} แล้วค่ะ กดปุ่มรูปโทรศัพท์มุมขวาบนเพื่อเริ่มโทรเสียงได้เลยนะคะ`;
+              } else if (/วิดีโอ|video/.test(actionWord) && /หา|คอล/.test(actionWord)) {
+                reply = `เปิดห้องแชทคุณ${targetName} แล้วค่ะ กดปุ่มรูปกล้องวิดีโอมุมขวาบนเพื่อเริ่ม Video Call ได้เลยนะคะ`;
+              } else if (/ส่งภาพ|ส่งรูป/.test(actionWord)) {
+                reply = `เปิดห้องแชทคุณ${targetName} แล้วค่ะ กดปุ่มบวกด้านล่างแล้วเลือกรูปภาพได้เลยนะคะ`;
+              } else if (/ส่งวิดีโอ|ส่ง\s*video/.test(actionWord)) {
+                reply = `เปิดห้องแชทคุณ${targetName} แล้วค่ะ กดปุ่มบวกด้านล่างแล้วเลือกวิดีโอได้เลยนะคะ`;
+              }
+
+              setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+              speakText(reply, true);
+              return;
+            }
+          } catch {}
+        }
+      }
+
            
             // 1.2) โฟลว์โอนเงินด้วยเสียงแบบครบขั้นตอน (หาเลขบัญชี -> ตรวจสอบ -> ถามโน๊ตถ้ายังไม่มี -> Preview สลิป -> ยืนยัน)
       if (pendingVoiceTransferRef.current?.step === 'AWAIT_NOTE') {
