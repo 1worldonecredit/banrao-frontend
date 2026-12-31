@@ -6,13 +6,12 @@ import {
 } from 'lucide-react';
 import QrPayModal from '../wallet/QrPayModal';
 
-
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 const R2_UPLOAD_URL = `${API_URL}/api/upload-image`;
 const MAX_VIDEO_MB = 30;
 
 export default function ChatWindow({ room, currentUser, onBack, onMessageSent }) {
-    const myId = String(currentUser?.account_id || '');
+  const myId = String(currentUser?.account_id || '');
   const [messages, setMessages] = useState([]);
   const [maxOtherReadAt, setMaxOtherReadAt] = useState(null);
   const [text, setText] = useState('');
@@ -21,16 +20,23 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
   const [isUploading, setIsUploading] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [needFriendMsg, setNeedFriendMsg] = useState('');
+  const [friendStatus, setFriendStatus] = useState('ACCEPTED'); // NONE | PENDING | ACCEPTED | BLOCKED
+  const [friendRequesterId, setFriendRequesterId] = useState(null);
   const [stickers, setStickers] = useState([]);
   const [showStickers, setShowStickers] = useState(false);
   const [showQrForm, setShowQrForm] = useState(false);
-
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [showScanQrModal, setShowScanQrModal] = useState(false);
-
   const [qrAmt, setQrAmt] = useState('');
   const [qrNote, setQrNote] = useState('');
-  const [chatPayData, setChatPayData] = useState(null); // เปิด Modal ใส่ PIN จ่ายจากในแชท
+  const [chatPayData, setChatPayData] = useState(null);
+
+  const lastIdRef = useRef(0);
+  const bottomRef = useRef(null);
+  const audioRef = useRef(null);
+  const imgInputRef = useRef(null);
+  const vidInputRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   // ฟังก์ชันส่งการ์ด QR รับเงินเข้าห้องแชทนี้
   const sendQrRequestToChat = async (amountVal, noteVal = '') => {
@@ -77,16 +83,6 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
     return () => window.removeEventListener('cyrusChatQrRequest', onCyrusChatQr);
   }, [room?.room_id, myId]);
 
-
-  const lastIdRef = useRef(0);
-  const bottomRef = useRef(null);
-  const audioRef = useRef(null);
-  const imgInputRef = useRef(null);
-  const vidInputRef = useRef(null);
-  const fileInputRef = useRef(null);
-
-
-
   // ป้องกันการแคปหน้าจอ: ปิดข้อความลับทันทีเมื่อสลับหน้าต่างหรือกด PrintScreen
   useEffect(() => {
     const hideSecret = () => setRevealedMsgId(null);
@@ -111,11 +107,13 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
       .catch(() => {});
   }, []);
 
-  // โหลดข้อความในห้อง
+  // โหลดข้อความและสถานะเพื่อนในห้อง
   useEffect(() => {
     if (!room?.room_id) return;
     setMessages([]);
     setNeedFriendMsg('');
+    setFriendStatus('ACCEPTED');
+    setFriendRequesterId(null);
     lastIdRef.current = 0;
 
     const fetchMessages = async (isFirst = false) => {
@@ -126,6 +124,9 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
         const data = await res.json();
         if (data.success) {
           if (data.max_other_read_at) setMaxOtherReadAt(data.max_other_read_at);
+          if (data.friend_status) setFriendStatus(data.friend_status);
+          setFriendRequesterId(data.friend_requester_id || null);
+
           if (Array.isArray(data.data) && data.data.length > 0) {
             setMessages((prev) => {
               const existingIds = new Set(prev.map((m) => m.message_id));
@@ -179,6 +180,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
       if (data.require_friend) {
         setMessages((prev) => prev.filter((m) => m.message_id !== tempId));
         setNeedFriendMsg(data.message || 'ต้องเป็นเพื่อนกันก่อนถึงจะส่งข้อความได้');
+        if (friendStatus === 'ACCEPTED') setFriendStatus('NONE');
         return;
       }
       if (data.success && data.data) {
@@ -199,11 +201,33 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
         body: JSON.stringify({ my_account_id: myId, target_account_id: room.peer_account_id })
       });
       const data = await res.json();
-      setNeedFriendMsg(data.message || 'ส่งคำขอเป็นเพื่อนแล้ว');
+      if (data.success) {
+        setFriendStatus(data.status || 'PENDING');
+        if ((data.status || 'PENDING') === 'PENDING') setFriendRequesterId(myId);
+        setNeedFriendMsg(data.message || 'ส่งคำขอเป็นเพื่อนแล้ว');
+      }
     } catch {}
   };
 
-  // ลบข้อความ (เฉพาะฝั่งเรา)
+  // ตอบรับ / ไม่รับ / บล็อก คำขอเป็นเพื่อนจากในห้องแชท
+  const handleRespondFriendInChat = async (action) => {
+    if (!friendRequesterId) return;
+    try {
+      const res = await fetch(`${API_URL}/api/chat/friends/respond`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ my_account_id: myId, requester_id: friendRequesterId, action })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setFriendStatus(data.status || (action === 'ACCEPT' ? 'ACCEPTED' : 'NONE'));
+        setNeedFriendMsg('');
+        if (onMessageSent) onMessageSent();
+      }
+    } catch {}
+  };
+
+  // ลบข้อความ
   const handleDeleteMessage = async (messageId, isMe) => {
     const mode = isMe && window.confirm('ต้องการยกเลิกข้อความสำหรับทุกคนหรือไม่? (กด Cancel เพื่อลบเฉพาะฝั่งเรา)') ? 'EVERYONE' : 'ME';
     try {
@@ -256,7 +280,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
     );
   };
 
-  // ฟังเสียงอ่านข้อความ (ใช้ได้แม้ข้อความถูกซ่อนในโหมดลับ)
+  // ฟังเสียงอ่านข้อความ
   const speakText = (msgText) => {
     if (!msgText) return;
     if (audioRef.current) audioRef.current.pause();
@@ -286,7 +310,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
   return (
     <div className="bchat-main select-none" onContextMenu={(e) => e.preventDefault()}>
       {/* Header ห้องแชท */}
-            <div className="flex items-center justify-between px-3 py-2.5 bg-white/80 border-b border-slate-200/70">
+      <div className="flex items-center justify-between px-3 py-2.5 bg-white/80 border-b border-slate-200/70">
         <div className="flex items-center gap-2.5 min-w-0">
           <button type="button" onClick={onBack} className="md:hidden p-1.5 rounded-full hover:bg-slate-100">
             <ChevronLeft size={18} />
@@ -327,19 +351,51 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
         )}
       </div>
 
-
-      {/* แถบแจ้งเตือนถ้ายังไม่ได้เป็นเพื่อนกัน */}
-      {needFriendMsg && (
-        <div className="px-3 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2 text-xs text-amber-900">
-          <span>{needFriendMsg}</span>
-          {room.room_type === 'DIRECT' && (
-            <button
-              type="button"
-              onClick={handleSendFriendRequest}
-              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold flex items-center gap-1 shrink-0"
-            >
-              <UserPlus size={12} /> เพิ่มเพื่อน
-            </button>
+      {/* แถบสถานะเพื่อน: คำขอเป็นเพื่อนใหม่ (รับ/ไม่รับ/บล็อก) หรือ ปุ่มเพิ่มเพื่อน */}
+      {room.room_type === 'DIRECT' && friendStatus !== 'ACCEPTED' && (
+        <div className="px-3 py-2.5 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+          {friendStatus === 'PENDING' && friendRequesterId && friendRequesterId !== myId ? (
+            <>
+              <span className="font-extrabold">🔔 คำขอเป็นเพื่อนใหม่จาก {title}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleRespondFriendInChat('ACCEPT')}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold"
+                >
+                  รับเพื่อน
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRespondFriendInChat('REJECT')}
+                  className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold"
+                >
+                  ไม่รับ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRespondFriendInChat('BLOCK')}
+                  className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold"
+                >
+                  บล็อก
+                </button>
+              </div>
+            </>
+          ) : friendStatus === 'PENDING' ? (
+            <span className="font-bold text-amber-800">⏳ ส่งคำขอเป็นเพื่อนแล้ว รออีกฝ่ายตอบรับ</span>
+          ) : friendStatus === 'BLOCKED' ? (
+            <span className="font-bold text-rose-700">🚫 บัญชีนี้ถูกบล็อก ไม่สามารถติดต่อกันได้</span>
+          ) : (
+            <>
+              <span>{needFriendMsg || 'ต้องเพิ่มเพื่อนและรออีกฝ่ายตอบรับก่อน จึงจะส่งข้อความหรือโทรหากันได้'}</span>
+              <button
+                type="button"
+                onClick={handleSendFriendRequest}
+                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold flex items-center gap-1 shrink-0"
+              >
+                <UserPlus size={12} /> เพิ่มเพื่อน
+              </button>
+            </>
           )}
         </div>
       )}
@@ -366,7 +422,6 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
                   <div className="bchat-sender-name">{m.sender_name || 'สมาชิก'}</div>
                 )}
 
-                {/* รูปภาพ / วิดีโอ / ไฟล์ / พิกัด / สติกเกอร์ */}
                 {m.message_type === 'IMAGE_GROUP' && media.length > 0 && (
                   <div className="bchat-img-grid">
                     {media.map((url, idx) => (
@@ -399,7 +454,8 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
                 {m.message_type === 'STICKER' && media[0] && (
                   <img src={media[0]} alt="sticker" className="w-24 h-24 object-contain" />
                 )}
-                                {/* การ์ด QR รับเงินในแชท */}
+
+                {/* การ์ด QR รับเงินในแชท */}
                 {m.message_type === 'QR_REQUEST' && (
                   <div className="p-3 rounded-xl bg-white border border-emerald-200 text-center space-y-1.5 min-w-[200px] shadow-xs">
                     <div className="text-[11px] font-extrabold text-emerald-700">📲 QR เรียกเก็บเงิน</div>
@@ -455,7 +511,6 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
                   </div>
                 )}
 
-
                 {/* เนื้อหาข้อความ: โหมดปกติ vs โหมดลับ (กดค้างดวงตาเพื่อดู ปล่อยมือปิดทันที) */}
                 {m.content && (
                   isSecret ? (
@@ -480,7 +535,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
                   )
                 )}
 
-                {/* แถบเครื่องมือท้ายข้อความ: ลำโพงฟังเสียง + ลบข้อความ + เวลา + สถานะอ่าน */}
+                {/* แถบเครื่องมือท้ายข้อความ */}
                 <div className="bchat-meta">
                   {m.content && (
                     <button type="button" onClick={() => speakText(m.content)} title="ฟังเสียงอ่านข้อความ" className="hover:text-emerald-700">
@@ -526,7 +581,8 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
         </div>
       )}
 
-            {showQrForm && (
+      {/* ฟอร์มสร้าง QR รับเงินส่งเข้าแชท */}
+      {showQrForm && (
         <div className="p-2.5 bg-emerald-50 border-t border-emerald-200 flex flex-wrap items-center gap-2 text-xs">
           <input
             type="number"
@@ -552,13 +608,13 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
         </div>
       )}
 
+      {/* Modal จ่ายเงินจากการ์ด QR ในแชท */}
       {chatPayData && (
         <QrPayModal
           currentUser={currentUser}
           initialPayData={chatPayData}
           onClose={() => setChatPayData(null)}
           onTransferSuccess={(slip) => {
-            // โอนเสร็จ -> ส่งการ์ดสลิปเข้าห้องแชทนี้ทันที!
             sendMessage(
               'TRANSFER',
               `โอนเงิน ${Number(slip.amount).toLocaleString()} บาท${slip.note ? ` (${slip.note})` : ''}`,
@@ -569,9 +625,24 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
         />
       )}
 
+      {/* Modal สแกน QR จ่ายจากปุ่ม + */}
+      {showScanQrModal && (
+        <QrPayModal
+          currentUser={currentUser}
+          defaultTab="scan"
+          onClose={() => setShowScanQrModal(false)}
+          onTransferSuccess={(slip) => {
+            sendMessage(
+              'TRANSFER',
+              `โอนเงิน ${Number(slip.amount).toLocaleString()} บาท${slip.note ? ` (${slip.note})` : ''}`,
+              [],
+              slip
+            );
+          }}
+        />
+      )}
 
-      {/* แถบพิมพ์ข้อความ */}
-            {/* ถาดเครื่องมือขยายออกเมื่อกดปุ่ม + */}
+      {/* ถาดเครื่องมือขยายออกเมื่อกดปุ่ม + */}
       {showAttachMenu && (
         <div className="p-3 bg-white border-t border-slate-200 grid grid-cols-4 gap-2 text-[11px] font-bold text-slate-700">
           <button type="button" onClick={() => { setDisplayMode((p) => (p === 'NORMAL' ? 'SECRET' : 'NORMAL')); setShowAttachMenu(false); }} className={`p-2 rounded-xl flex flex-col items-center gap-1 ${displayMode === 'SECRET' ? 'bg-amber-100 text-amber-800' : 'bg-slate-50'}`}>
@@ -602,7 +673,7 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
         </div>
       )}
 
-      {/* แถบพิมพ์ข้อความ (โหมดมือถือพิมพ์ได้กว้างเต็มที่) */}
+      {/* แถบพิมพ์ข้อความ */}
       <form
         className="bchat-input-bar flex items-center gap-1.5 px-2 py-2"
         onSubmit={(e) => { e.preventDefault(); sendMessage('TEXT', text); }}
@@ -641,7 +712,6 @@ export default function ChatWindow({ room, currentUser, onBack, onMessageSent })
           {isUploading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
         </button>
       </form>
-
     </div>
   );
 }
