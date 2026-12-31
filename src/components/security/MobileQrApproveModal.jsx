@@ -14,6 +14,7 @@ export default function MobileQrApproveModal({ token, onClose }) {
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
+  const fileInputRef = useRef(null);
   const streamRef = useRef(null);
   const scanTimerRef = useRef(null);
   const stoppedRef = useRef(false);
@@ -62,14 +63,67 @@ export default function MobileQrApproveModal({ token, onClose }) {
     }
   };
 
+  // สแกน QR จากการถ่ายรูปด้วยกล้องมือถือจริง (ใช้ได้ 100% บน iPhone ทุกเบราว์เซอร์)
+  const handlePhotoQr = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setErr('');
+    setBusy(true);
+    const imgUrl = URL.createObjectURL(file);
+
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = imgUrl;
+      });
+
+      const canvas = canvasRef.current;
+      if (!canvas) throw new Error('no canvas');
+
+      const maxDim = 1200;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.floor(img.width * scale));
+      const h = Math.max(1, Math.floor(img.height * scale));
+      canvas.width = w;
+      canvas.height = h;
+
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, w, h);
+      const imageData = ctx.getImageData(0, 0, w, h);
+      const decoded = jsQR(imageData.data, w, h, { inversionAttempts: 'attemptBoth' });
+      const raw = decoded?.data ? String(decoded.data).trim() : '';
+
+      if (!raw.startsWith('BANRAO_LOGIN:')) {
+        setErr('ไม่พบ QR ของบ้านเราในภาพ กรุณาถ่ายให้เห็นกรอบ QR ชัดขึ้น หรือกรอกรหัส 6 หลักครับ');
+        return;
+      }
+
+      await submitScan({ qr_payload: raw });
+    } catch {
+      setErr('อ่านภาพไม่สำเร็จ กรุณาลองถ่ายใหม่หรือกรอกรหัส 6 หลักครับ');
+    } finally {
+      URL.revokeObjectURL(imgUrl);
+      setBusy(false);
+    }
+  };
+
   const startCamera = async () => {
     stopCamera();
     setCamErr('');
     setErr('');
     scanningLockRef.current = false;
 
+    if (!window.isSecureContext) {
+      setCamErr('เว็บไม่ได้เปิดผ่าน HTTPS กรุณาเปิด https://banrao.life หรือกดปุ่ม "ถ่ายรูปสแกน QR" ด้านล่างครับ');
+      return;
+    }
+
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCamErr('เบราว์เซอร์นี้ไม่รองรับการเปิดกล้อง กรุณากรอกรหัส 6 หลักด้านล่างแทนครับ');
+      setCamErr('เบราว์เซอร์นี้จำกัดกล้องสด (แนะนำเปิดด้วย Safari หรือกดปุ่ม "ถ่ายรูปสแกน QR" ด้านล่างครับ)');
       return;
     }
 
@@ -124,7 +178,6 @@ export default function MobileQrApproveModal({ token, onClose }) {
               try { navigator.vibrate?.(120); } catch {}
               const ok = await submitScan({ qr_payload: raw });
               if (ok) return;
-              // ถ้า QR หมดอายุ ให้ปลดล็อกสแกนต่อหลังเว้นจังหวะ 1.5 วินาที
               setTimeout(() => {
                 scanningLockRef.current = false;
               }, 1500);
@@ -140,9 +193,9 @@ export default function MobileQrApproveModal({ token, onClose }) {
       scanTimerRef.current = setTimeout(scanFrame, 500);
     } catch (e) {
       if (e?.name === 'NotAllowedError') {
-        setCamErr('ยังไม่ได้อนุญาตสิทธิ์กล้อง กรุณากดอนุญาตกล้องในการตั้งค่าเว็บแล้วกดเปิดกล้องอีกครั้ง');
+        setCamErr('ยังไม่ได้อนุญาตสิทธิ์กล้อง กรุณากดอนุญาตกล้องในการตั้งค่าเว็บ หรือกดปุ่ม "ถ่ายรูปสแกน QR" ด้านล่างครับ');
       } else {
-        setCamErr('ไม่สามารถเปิดกล้องได้ กรุณากรอกรหัส 6 หลักด้านล่างแทนครับ');
+        setCamErr('ไม่สามารถเปิดกล้องสดได้ กดปุ่ม "ถ่ายรูปสแกน QR" ด้านล่างแทนได้เลยครับ');
       }
     }
   };
@@ -200,6 +253,14 @@ export default function MobileQrApproveModal({ token, onClose }) {
           {!challenge ? (
             <>
               <canvas ref={canvasRef} className="hidden" />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handlePhotoQr}
+                className="hidden"
+              />
 
               {!camErr ? (
                 <div className="rounded-2xl overflow-hidden bg-black aspect-square relative">
@@ -221,13 +282,24 @@ export default function MobileQrApproveModal({ token, onClose }) {
                     <Camera size={16} className="shrink-0 mt-0.5" />
                     <span>{camErr}</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={startCamera}
-                    className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
-                  >
-                    <RefreshCw size={13} /> ลองเปิดกล้องอีกครั้ง
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5"
+                    >
+                      <Camera size={14} /> ถ่ายรูปสแกน QR
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={startCamera}
+                      className="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <RefreshCw size={13} /> ลองกล้องสดอีกครั้ง
+                    </button>
+                  </div>
                 </div>
               )}
 
