@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, QrCode, Monitor, CheckCircle2, Ban, Camera } from 'lucide-react';
+import { X, QrCode, Monitor, CheckCircle2, Ban, Camera, RefreshCw } from 'lucide-react';
+import jsQR from 'jsqr';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 
@@ -7,16 +8,30 @@ export default function MobileQrApproveModal({ token, onClose }) {
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState(null);
   const [err, setErr] = useState('');
+  const [camErr, setCamErr] = useState('');
+  const [camReady, setCamReady] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [camSupported, setCamSupported] = useState(false);
+
   const videoRef = useRef(null);
+  const canvasRef = useRef(null);
   const streamRef = useRef(null);
+  const scanTimerRef = useRef(null);
+  const stoppedRef = useRef(false);
+  const scanningLockRef = useRef(false);
 
   const stopCamera = () => {
+    if (scanTimerRef.current) {
+      clearTimeout(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setCamReady(false);
   };
 
   const submitScan = async (payload) => {
@@ -25,53 +40,118 @@ export default function MobileQrApproveModal({ token, onClose }) {
     try {
       const res = await fetch(`${API_URL}/api/device-auth/qr/scan`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
         body: JSON.stringify(payload)
       });
       const d = await res.json();
-      if (!d.success) return setErr(d.message || 'ไม่พบคำขอหรือ QR หมดอายุ');
+      if (!d.success) {
+        setErr(d.message || 'ไม่พบคำขอหรือ QR หมดอายุ');
+        return false;
+      }
       stopCamera();
       setChallenge(d.challenge);
+      return true;
     } catch {
       setErr('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ');
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  useEffect(() => {
-    if (!('BarcodeDetector' in window)) return;
-    setCamSupported(true);
-    let stopped = false;
+  const startCamera = async () => {
+    stopCamera();
+    setCamErr('');
+    setErr('');
+    scanningLockRef.current = false;
 
-    (async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-        if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
-        streamRef.current = stream;
-        if (videoRef.current) videoRef.current.srcObject = stream;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCamErr('เบราว์เซอร์นี้ไม่รองรับการเปิดกล้อง กรุณากรอกรหัส 6 หลักด้านล่างแทนครับ');
+      return;
+    }
 
-        const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-        const scanLoop = async () => {
-          if (stopped || !videoRef.current || challenge) return;
-          try {
-            const codes = await detector.detect(videoRef.current);
-            const raw = codes?.[0]?.rawValue || '';
-            if (raw.startsWith('BANRAO_LOGIN:')) {
-              await submitScan({ qr_payload: raw });
-              return;
-            }
-          } catch {}
-          setTimeout(scanLoop, 500);
-        };
-        setTimeout(scanLoop, 700);
-      } catch {
-        setCamSupported(false);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 720 },
+          height: { ideal: 720 }
+        },
+        audio: false
+      });
+
+      if (stoppedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
       }
-    })();
 
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => {});
+      }
+      setCamReady(true);
+
+      const scanFrame = async () => {
+        if (stoppedRef.current || !streamRef.current) return;
+
+        const video = videoRef.current;
+        const canvas = canvasRef.current;
+
+        if (!scanningLockRef.current && video && canvas && video.readyState >= 2 && video.videoWidth > 0) {
+          const maxDim = 640;
+          const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
+          const w = Math.max(1, Math.floor(video.videoWidth * scale));
+          const h = Math.max(1, Math.floor(video.videoHeight * scale));
+
+          if (canvas.width !== w) canvas.width = w;
+          if (canvas.height !== h) canvas.height = h;
+
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (ctx) {
+            ctx.drawImage(video, 0, 0, w, h);
+            const imageData = ctx.getImageData(0, 0, w, h);
+            const decoded = jsQR(imageData.data, w, h, {
+              inversionAttempts: 'attemptBoth'
+            });
+
+            const raw = decoded?.data ? String(decoded.data).trim() : '';
+            if (raw.startsWith('BANRAO_LOGIN:')) {
+              scanningLockRef.current = true;
+              try { navigator.vibrate?.(120); } catch {}
+              const ok = await submitScan({ qr_payload: raw });
+              if (ok) return;
+              // ถ้า QR หมดอายุ ให้ปลดล็อกสแกนต่อหลังเว้นจังหวะ 1.5 วินาที
+              setTimeout(() => {
+                scanningLockRef.current = false;
+              }, 1500);
+            }
+          }
+        }
+
+        if (!stoppedRef.current && streamRef.current) {
+          scanTimerRef.current = setTimeout(scanFrame, 250);
+        }
+      };
+
+      scanTimerRef.current = setTimeout(scanFrame, 500);
+    } catch (e) {
+      if (e?.name === 'NotAllowedError') {
+        setCamErr('ยังไม่ได้อนุญาตสิทธิ์กล้อง กรุณากดอนุญาตกล้องในการตั้งค่าเว็บแล้วกดเปิดกล้องอีกครั้ง');
+      } else {
+        setCamErr('ไม่สามารถเปิดกล้องได้ กรุณากรอกรหัส 6 หลักด้านล่างแทนครับ');
+      }
+    }
+  };
+
+  useEffect(() => {
+    stoppedRef.current = false;
+    startCamera();
     return () => {
-      stopped = true;
+      stoppedRef.current = true;
       stopCamera();
     };
   }, []);
@@ -82,7 +162,10 @@ export default function MobileQrApproveModal({ token, onClose }) {
     try {
       const res = await fetch(`${API_URL}/api/device-auth/qr/respond`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
         body: JSON.stringify({ challenge_id: challenge.challenge_id, action })
       });
       const d = await res.json();
@@ -100,25 +183,58 @@ export default function MobileQrApproveModal({ token, onClose }) {
           <div className="flex items-center gap-2 font-extrabold text-sm">
             <QrCode size={18} className="text-emerald-400" /> สแกนอนุมัติเข้าคอมพิวเตอร์
           </div>
-          <button type="button" onClick={() => { stopCamera(); onClose(); }} className="p-1 text-slate-300"><X size={18} /></button>
+          <button
+            type="button"
+            onClick={() => {
+              stoppedRef.current = true;
+              stopCamera();
+              onClose();
+            }}
+            className="p-1 text-slate-300"
+          >
+            <X size={18} />
+          </button>
         </div>
 
         <div className="p-5 space-y-4">
           {!challenge ? (
             <>
-              {camSupported ? (
+              <canvas ref={canvasRef} className="hidden" />
+
+              {!camErr ? (
                 <div className="rounded-2xl overflow-hidden bg-black aspect-square relative">
-                  <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-                  <div className="absolute inset-8 border-2 border-emerald-400 rounded-2xl pointer-events-none" />
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-8 border-2 border-emerald-400 rounded-2xl pointer-events-none shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
+                  <div className="absolute bottom-2.5 inset-x-0 text-center text-[11px] font-bold text-white drop-shadow">
+                    {camReady ? 'ส่องกรอบสีเขียวไปที่ QR บนหน้าจอคอมพิวเตอร์' : 'กำลังเปิดกล้อง...'}
+                  </div>
                 </div>
               ) : (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
-                  <Camera size={16} className="shrink-0" /> เบราว์เซอร์นี้ไม่รองรับสแกน QR อัตโนมัติ ให้กรอกรหัส 6 หลักที่แสดงใต้ QR บนคอมฯ ได้เลยครับ
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2.5">
+                  <div className="flex items-start gap-2">
+                    <Camera size={16} className="shrink-0 mt-0.5" />
+                    <span>{camErr}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={startCamera}
+                    className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw size={13} /> ลองเปิดกล้องอีกครั้ง
+                  </button>
                 </div>
               )}
 
               <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-700">หรือกรอกรหัส 6 หลักใต้ QR บนหน้าคอมฯ</label>
+                <label className="text-xs font-bold text-slate-700">
+                  หรือกรอกรหัส 6 หลักใต้ QR บนหน้าคอมฯ
+                </label>
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -151,10 +267,20 @@ export default function MobileQrApproveModal({ token, onClose }) {
                 <div className="text-slate-600 pt-1">ยืนยันอนุญาตให้เครื่องนี้เข้าสู่ระบบบ้านเราใช่หรือไม่?</div>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <button type="button" disabled={busy} onClick={() => handleRespond('REJECT')} className="py-2.5 rounded-xl bg-rose-600 text-white font-black text-xs flex items-center justify-center gap-1">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleRespond('REJECT')}
+                  className="py-2.5 rounded-xl bg-rose-600 text-white font-black text-xs flex items-center justify-center gap-1"
+                >
                   <Ban size={15} /> ไม่ใช่! เตะออก
                 </button>
-                <button type="button" disabled={busy} onClick={() => handleRespond('APPROVE')} className="py-2.5 rounded-xl bg-emerald-600 text-white font-black text-xs flex items-center justify-center gap-1">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleRespond('APPROVE')}
+                  className="py-2.5 rounded-xl bg-emerald-600 text-white font-black text-xs flex items-center justify-center gap-1"
+                >
                   <CheckCircle2 size={15} /> อนุมัติเข้าสู่ระบบ
                 </button>
               </div>
