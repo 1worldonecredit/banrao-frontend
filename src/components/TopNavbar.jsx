@@ -1,19 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { LogIn, Menu, Wallet, Sparkles, Award, Diamond, Crown } from 'lucide-react';
+import { LogIn, LogOut, Menu, Wallet, Award, Diamond, Crown, QrCode } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import NotificationBell from './NotificationBell';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.banrao.life';
 
+// แสดงป้ายแพ็กเกจเฉพาะระดับ Silver / Diamond / VIP (เอา Free ออกแล้วเพื่อไม่ให้แถบแน่น)
 const PACKAGE_BADGE_MAP = {
-  FREE: {
-    label: 'Free',
-    Icon: Sparkles,
-    bg: '#f1f5f9',
-    color: '#334155',
-    border: '1px solid #cbd5e1'
-  },
   SILVER: {
     label: 'Silver',
     Icon: Award,
@@ -50,7 +44,7 @@ const TopNavbar = () => {
     }
   });
 
-  // ซิงค์ข้อมูลอัตโนมัติเมื่อมีการอัปเดตโปรไฟล์ รูปภาพ หรือระดับแพ็กเกจ
+  // ซิงค์ข้อมูลอัตโนมัติเมื่อมีการอัปเดตโปรไฟล์ รูปภาพ ระดับแพ็กเกจ หรือเข้า/ออกจากระบบ
   useEffect(() => {
     const syncUser = () => {
       try {
@@ -61,12 +55,13 @@ const TopNavbar = () => {
     };
     window.addEventListener('storage', syncUser);
     window.addEventListener('userDataUpdated', syncUser);
+    window.addEventListener('banraoAuthChanged', syncUser);
     return () => {
       window.removeEventListener('storage', syncUser);
       window.removeEventListener('userDataUpdated', syncUser);
+      window.removeEventListener('banraoAuthChanged', syncUser);
     };
   }, []);
-
 
   // ดึงยอดเงินล่าสุดจากเซิร์ฟเวอร์มาซิงค์บน Navbar อัตโนมัติเมื่อเปิดหน้าเว็บ
   useEffect(() => {
@@ -78,7 +73,14 @@ const TopNavbar = () => {
       .then((data) => {
         if (!active || !data?.success || !Array.isArray(data.wallets) || data.wallets.length === 0) return;
         const latestBal = Number(data.wallets[0].balance || 0);
-        const current = JSON.parse(localStorage.getItem('userData') || '{}');
+        let current = null;
+        try {
+          current = JSON.parse(localStorage.getItem('userData') || 'null');
+        } catch {
+          return;
+        }
+        // กันกรณีเพิ่งกดออกจากระบบแล้วผล fetch เก่าตอบกลับมาเขียน localStorage ซ้ำ
+        if (!current || !(current.account_id || current.id)) return;
         if (Number(current.wallet_balance || 0) !== latestBal) {
           const updated = { ...current, wallet_balance: latestBal };
           localStorage.setItem('userData', JSON.stringify(updated));
@@ -89,12 +91,21 @@ const TopNavbar = () => {
     return () => { active = false; };
   }, [userData?.account_id, userData?.id]);
 
-
   const isLoggedIn = Boolean(userData && (userData.account_id || userData.id));
   const walletBalance = Number(userData?.wallet_balance || 0);
   const rawTier = String(userData?.package_tier || 'FREE').toUpperCase();
-  const pkgBadge = PACKAGE_BADGE_MAP[rawTier] || PACKAGE_BADGE_MAP.FREE;
-  const PackageIcon = pkgBadge.Icon;
+  const pkgBadge = PACKAGE_BADGE_MAP[rawTier] || null;
+  const PackageIcon = pkgBadge?.Icon || null;
+
+  const handleOpenQrApprove = () => {
+    window.dispatchEvent(new Event('banraoOpenQrApprove'));
+  };
+
+  const handleLogoutClick = () => {
+    if (window.confirm('ต้องการออกจากระบบใช่หรือไม่?')) {
+      window.dispatchEvent(new Event('banraoLogout'));
+    }
+  };
 
   return (
     <>
@@ -107,78 +118,93 @@ const TopNavbar = () => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '8px 14px',
+          gap: '6px',
+          padding: '8px 10px',
           backgroundColor: '#ffffff',
           borderBottom: '1px solid #e2e8f0',
           boxShadow: '0 2px 10px rgba(15, 23, 42, 0.05)'
         }}
       >
-        {/* ฝั่งซ้าย: ปุ่มเมนู 3 ขีด + โลโก้ BAN RAO */}
-        <div className="nav-group" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        {/* ฝั่งซ้าย: ปุ่มเมนู 3 ขีด + ปุ่มสแกน QR เข้าคอมพิวเตอร์ */}
+        <div className="nav-group" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
           <button
+            type="button"
             className="btn-icon"
             onClick={() => setIsSidebarOpen(true)}
+            title="เมนู"
+            aria-label="เปิดเมนู"
             style={{
               background: '#f1f5f9',
               border: 'none',
               borderRadius: '10px',
-              width: '38px',
-              height: '38px',
+              width: '34px',
+              height: '34px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               cursor: 'pointer',
-              color: '#0f172a'
+              color: '#0f172a',
+              flexShrink: 0
             }}
           >
-            <Menu size={22} />
+            <Menu size={20} />
           </button>
 
-          <h2
-            className="nav-logo"
-            onClick={() => navigate('/dashboard')}
-            style={{
-              margin: 0,
-              fontSize: '18px',
-              fontWeight: 900,
-              letterSpacing: '0.5px',
-              background: 'linear-gradient(135deg, #dc2626, #ea580c)',
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-              cursor: 'pointer'
-            }}
-          >
-             {/* BAN RAO  */}
-          </h2>
+          {isLoggedIn && (
+            <button
+              type="button"
+              onClick={handleOpenQrApprove}
+              title="สแกน QR เข้าคอมพิวเตอร์"
+              aria-label="สแกน QR เข้าคอมพิวเตอร์"
+              style={{
+                background: 'linear-gradient(135deg, #ecfdf5, #d1fae5)',
+                border: '1px solid #6ee7b7',
+                borderRadius: '10px',
+                width: '34px',
+                height: '34px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                color: '#047857',
+                flexShrink: 0
+              }}
+            >
+              <QrCode size={18} />
+            </button>
+          )}
         </div>
 
-        {/* ฝั่งขวา: Badge แพ็กเกจ + ยอดเงิน + กระดิ่งแจ้งเตือน + รูปโปรไฟล์ (หรือปุ่มล็อกอิน) */}
-        <div className="nav-group" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        {/* ฝั่งขวา: Badge แพ็กเกจ (ซ่อน Free) + ยอดเงิน + กระดิ่ง + ปุ่มออกจากระบบ + รูปโปรไฟล์ */}
+        <div className="nav-group" style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
           {isLoggedIn ? (
             <>
-              {/* 🏅 ป้าย Icon ระดับแพ็กเกจ (Free / Silver / Diamond / VIP) */}
-              <button
-                type="button"
-                onClick={() => navigate('/packages')}
-                title={`แพ็กเกจปัจจุบัน: ${userData?.package_name || pkgBadge.label} (กดเพื่อดูหรือเปลี่ยนแพ็กเกจ)`}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '5px 10px',
-                  borderRadius: '999px',
-                  border: pkgBadge.border,
-                  background: pkgBadge.bg,
-                  color: pkgBadge.color,
-                  fontSize: '12px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                <PackageIcon size={14} />
-                <span>{pkgBadge.label}</span>
-              </button>
+              {/* 🏅 ป้ายระดับแพ็กเกจ (เฉพาะ Silver / Diamond / VIP) */}
+              {pkgBadge && PackageIcon && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/packages')}
+                  title={`แพ็กเกจปัจจุบัน: ${userData?.package_name || pkgBadge.label} (กดเพื่อดูหรือเปลี่ยนแพ็กเกจ)`}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '3px',
+                    padding: '4px 6px',
+                    borderRadius: '999px',
+                    border: pkgBadge.border,
+                    background: pkgBadge.bg,
+                    color: pkgBadge.color,
+                    fontSize: '10.5px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0
+                  }}
+                >
+                  <PackageIcon size={12} />
+                  <span>{pkgBadge.label}</span>
+                </button>
+              )}
 
               {/* 💰 ป้ายแสดงยอดเงิน */}
               <button
@@ -188,24 +214,49 @@ const TopNavbar = () => {
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '6px',
-                  padding: '6px 12px',
+                  gap: '4px',
+                  padding: '5px 8px',
                   borderRadius: '999px',
                   border: '1px solid #a7f3d0',
                   background: 'linear-gradient(135deg, #ecfdf5, #d1fae5)',
                   color: '#065f46',
-                  fontSize: '13px',
+                  fontSize: '11.5px',
                   fontWeight: 800,
                   cursor: 'pointer',
-                  boxShadow: '0 2px 6px rgba(16, 185, 129, 0.15)'
+                  whiteSpace: 'nowrap',
+                  boxShadow: '0 2px 6px rgba(16, 185, 129, 0.15)',
+                  flexShrink: 0
                 }}
               >
-                <Wallet size={15} color="#059669" />
+                <Wallet size={13} color="#059669" />
                 <span>฿{walletBalance.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </button>
 
               {/* 🔔 กระดิ่งแจ้งเตือน (พร้อมระบบอ่านออกเสียงภาษาไทย) */}
               <NotificationBell />
+
+              {/* 🚪 ปุ่มออกจากระบบ (มีกล่องยืนยันกันกดพลาด + ยกเลิก Session หลังบ้านจริง) */}
+              <button
+                type="button"
+                onClick={handleLogoutClick}
+                title="ออกจากระบบ"
+                aria-label="ออกจากระบบ"
+                style={{
+                  background: '#fff1f2',
+                  border: '1px solid #fecdd3',
+                  borderRadius: '50%',
+                  width: '32px',
+                  height: '32px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  color: '#e11d48',
+                  flexShrink: 0
+                }}
+              >
+                <LogOut size={15} />
+              </button>
 
               {/* 👤 รูปโปรไฟล์ผู้ใช้งาน (กดเพื่อไปหน้า Profile) */}
               <button
@@ -221,15 +272,16 @@ const TopNavbar = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)'
+                  boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)',
+                  flexShrink: 0
                 }}
               >
                 <img
                   src={userData?.userImage || '/profile-img.jpg'}
                   alt="Profile"
                   style={{
-                    width: '34px',
-                    height: '34px',
+                    width: '30px',
+                    height: '30px',
                     borderRadius: '50%',
                     objectFit: 'cover',
                     border: '2px solid #ffffff',
@@ -241,6 +293,7 @@ const TopNavbar = () => {
           ) : (
             /* ปุ่มเข้าสู่ระบบ (แสดงเมื่อยังไม่ได้ล็อกอิน) */
             <button
+              type="button"
               className="btn-icon btn-login"
               onClick={() => navigate('/login')}
               style={{

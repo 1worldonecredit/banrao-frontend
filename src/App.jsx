@@ -1,5 +1,7 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute';
+import { API_URL } from './config';
 
 // ==========================================
 // 1. ส่วนนำเข้า (Import) หน้าต่างๆ (Pages)
@@ -65,44 +67,185 @@ import CustomerDeliveryTrackerPill from './components/shop/CustomerDeliveryTrack
 import CyrusGlobalAssistant from './components/CyrusGlobalAssistant';
 import MerchantVoiceStudio from './pages/MerchantVoiceStudio';
 
+// ระบบรับสายกลาง และแจ้งเตือนความปลอดภัย/สแกน QR เข้าคอมฯ
+import GlobalCallListener from './components/chat/GlobalCallListener';
+import GlobalSecurityAlertListener from './components/security/GlobalSecurityAlertListener';
+
 function Guard({ children, allowedRoles = null }) {
   return <ProtectedRoute allowedRoles={allowedRoles}>{children}</ProtectedRoute>;
 }
-function hasActiveSession() {
+
+function cleanTokenValue(val) {
+  return val && val !== 'undefined' && val !== 'null' ? String(val).trim() : '';
+}
+
+function readAuthSnapshot() {
   try {
-    const token = localStorage.getItem('token');
+    const token = cleanTokenValue(localStorage.getItem('token'));
+    const sessionToken = cleanTokenValue(localStorage.getItem('session_token'));
     const rawUserData = localStorage.getItem('userData');
+    let user = null;
+
     if (rawUserData) {
-      const user = JSON.parse(rawUserData);
-      if (user && (user.account_id || user.id || user.username || token)) {
-        return true;
+      const parsedUser = JSON.parse(rawUserData);
+      if (parsedUser && typeof parsedUser === 'object') {
+        user = {
+          ...parsedUser,
+          account_id: parsedUser.account_id || parsedUser.id || ''
+        };
       }
     }
-    if (token && token !== 'undefined' && token !== 'null') {
-      return true;
+
+    if (user && (user.account_id || user.username || token || sessionToken)) {
+      return {
+        loggedIn: true,
+        token: token || sessionToken,
+        sessionToken,
+        user
+      };
+    }
+
+    if (token || sessionToken) {
+      return {
+        loggedIn: true,
+        token: token || sessionToken,
+        sessionToken,
+        user: null
+      };
     }
 
     const raw =
       localStorage.getItem('banrao_auth_session') ||
       localStorage.getItem('cyrus_trust_session_v1') ||
       sessionStorage.getItem('banrao_auth_session');
-    if (!raw) return false;
+    if (!raw) return { loggedIn: false, token: '', sessionToken: '', user: null };
+
     const parsed = JSON.parse(raw);
-    const fallbackToken = parsed?.session_token || parsed?.token || parsed?.access_token;
-    const accountId = parsed?.account_id || parsed?.user?.account_id;
-    if (!fallbackToken && !accountId) return false;
-    if (parsed?.expires_at && new Date(parsed.expires_at).getTime() <= Date.now()) {
-      return false;
+    const fallbackToken = cleanTokenValue(
+      parsed?.session_token || parsed?.token || parsed?.access_token
+    );
+    const fallbackUser = parsed?.user || (parsed?.account_id ? parsed : null);
+    const accountId = fallbackUser?.account_id || parsed?.account_id;
+
+    if (!fallbackToken && !accountId) {
+      return { loggedIn: false, token: '', sessionToken: '', user: null };
     }
-    return true;
+    if (parsed?.expires_at && new Date(parsed.expires_at).getTime() <= Date.now()) {
+      return { loggedIn: false, token: '', sessionToken: '', user: null };
+    }
+
+    return {
+      loggedIn: true,
+      token: fallbackToken,
+      sessionToken: cleanTokenValue(parsed?.session_token),
+      user: fallbackUser
+        ? { ...fallbackUser, account_id: fallbackUser.account_id || fallbackUser.id || accountId || '' }
+        : null
+    };
   } catch {
-    return false;
+    return { loggedIn: false, token: '', sessionToken: '', user: null };
   }
 }
 
+function clearAuthStorage() {
+  try {
+    localStorage.removeItem('token');
+    localStorage.removeItem('session_token');
+    localStorage.removeItem('userData');
+    localStorage.removeItem('banrao_auth_session');
+    localStorage.removeItem('cyrus_trust_session_v1');
+    sessionStorage.removeItem('banrao_auth_session');
+  } catch {}
+  window.dispatchEvent(new Event('userDataUpdated'));
+  window.dispatchEvent(new Event('banraoAuthChanged'));
+}
+
+// ตัวรันระบบส่วนกลางภายใน BrowserRouter (ใช้ navigate ได้และรับคำสั่ง Logout กลาง)
+function AppGlobalRuntime({ authState, onSyncAuth }) {
+  const navigate = useNavigate();
+
+  const handleForceLogout = useCallback(() => {
+    clearAuthStorage();
+    onSyncAuth();
+    navigate('/login', { replace: true });
+  }, [navigate, onSyncAuth]);
+
+  const handleLogout = useCallback(async () => {
+    const activeToken = cleanTokenValue(authState.token || localStorage.getItem('token'));
+    const activeSessionToken = cleanTokenValue(
+      authState.sessionToken || localStorage.getItem('session_token')
+    );
+
+    if (activeToken || activeSessionToken) {
+      try {
+        const headers = {};
+        if (activeToken) headers.Authorization = `Bearer ${activeToken}`;
+        if (activeSessionToken) headers['x-session-token'] = activeSessionToken;
+        await fetch(`${API_URL}/api/device-auth/logout`, {
+          method: 'POST',
+          headers
+        });
+      } catch {
+        // ออกจากระบบฝั่งเครื่องต่อได้แม้เน็ตหลุด
+      }
+    }
+
+    handleForceLogout();
+  }, [authState.token, authState.sessionToken, handleForceLogout]);
+
+  // รองรับการสั่งออกจากระบบจากหน้าใดก็ได้ด้วย event: window.dispatchEvent(new Event('banraoLogout'))
+  useEffect(() => {
+    const onLogoutEvent = () => handleLogout();
+    const onForceLogoutEvent = () => handleForceLogout();
+    window.addEventListener('banraoLogout', onLogoutEvent);
+    window.addEventListener('banraoForceLogout', onForceLogoutEvent);
+    return () => {
+      window.removeEventListener('banraoLogout', onLogoutEvent);
+      window.removeEventListener('banraoForceLogout', onForceLogoutEvent);
+    };
+  }, [handleLogout, handleForceLogout]);
+
+  return (
+    <>
+      {authState.loggedIn && <CustomerDeliveryTrackerPill />}
+      {authState.loggedIn && authState.user?.account_id && (
+        <GlobalCallListener currentUser={authState.user} />
+      )}
+      {authState.loggedIn && authState.token && (
+        <GlobalSecurityAlertListener
+          token={authState.token}
+          onForceLogout={handleForceLogout}
+        />
+      )}
+      <CyrusGlobalAssistant />
+    </>
+  );
+}
 
 function App() {
-  const loggedIn = hasActiveSession();
+  const [authState, setAuthState] = useState(() => readAuthSnapshot());
+
+  const syncAuth = useCallback(() => {
+    setAuthState(readAuthSnapshot());
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('userDataUpdated', syncAuth);
+    window.addEventListener('banraoAuthChanged', syncAuth);
+    window.addEventListener('storage', syncAuth);
+    return () => {
+      window.removeEventListener('userDataUpdated', syncAuth);
+      window.removeEventListener('banraoAuthChanged', syncAuth);
+      window.removeEventListener('storage', syncAuth);
+    };
+  }, [syncAuth]);
+
+  // ขอสิทธิ์จัดเก็บข้อมูลถาวรเมื่อผู้ใช้ล็อกอินอยู่ (ช่วยลดโอกาสเบราว์เซอร์ลบ localStorage เอง)
+  useEffect(() => {
+    if (authState.loggedIn && navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
+  }, [authState.loggedIn]);
 
   return (
     <BrowserRouter>
@@ -221,11 +364,10 @@ function App() {
         <Route path="/merchant-studio" element={<Guard><MerchantVoiceStudio /></Guard>} />
 
         {/* เส้นทางไม่พบหน้า ให้กลับไปหน้าแรก/Login */}
-        <Route path="*" element={<Navigate to={loggedIn ? '/dashboard' : '/login'} replace />} />
+        <Route path="*" element={<Navigate to={authState.loggedIn ? '/dashboard' : '/login'} replace />} />
       </Routes>
 
-      {loggedIn && <CustomerDeliveryTrackerPill />}
-      <CyrusGlobalAssistant />
+      <AppGlobalRuntime authState={authState} onSyncAuth={syncAuth} />
     </BrowserRouter>
   );
 }
